@@ -683,8 +683,8 @@
     if (isOpp && /選出|出して|だして|ダシテ|出す|先発|連れ|持って|選ぶ|えらぶ|来そう|きそう/.test(q)) {
       const r = pctx.oppPick && pctx.oppPick();
       if (!r) return ret(p('相手の選出を見込めませんでした。'));
-      const ord = r.order.map(i => pctx.op[i]);
-      let h = p(`相手の立場でモデルを動かすと、選出は<b>${ord.slice(0, 3).map(s => esc(this.sn(s))).join('・')}</b>、先発は<b>${esc(this.sn(pctx.op[r.leadIdx]))}</b>が多そうです。`);
+      let h = p(`相手の立場でモデルを動かすと、選出は<b>${r.top.map(i => esc(this.sn(pctx.op[i]))).join('・')}</b>、先発は<b>${esc(this.sn(pctx.op[r.leadIdx]))}</b>が多そうです。`);
+      if (r.megaNote && r.megaNote.kind === 'swap') h += mini(`相手も、メガシンカしそうな${esc(this.sn(pctx.op[r.megaNote.in]))}を入れてくると見込んでいます(上位勢は9割近くの対戦でメガシンカのポケモンを選出しています)。`);
       h += list(r.order.map(i => `${esc(this.sn(pctx.op[i]))}: 選ばれやすさ ${pc(r.bring[i])}・先発らしさ ${pc(r.lead[i])}`));
       return ret(h + mini('相手からはあなたの技や持ち物は見えないので、種族と上位勢の傾向だけで見込んでいます。'));
     }
@@ -704,6 +704,7 @@
       const L = pctx.my.filter(m => m.mega).map(m => `あなたの${esc(this.sn(m.species))} → <b>${esc(this.sn(m.mega))}</b>(${esc(this.tl(this.D.species[m.mega].types))}・${esc(this.an(this.D.species[m.mega].ab[0]))})`);
       const O = pctx.op.map(sid => ({sid, lm: this.CF.likelyMega(sid)})).filter(x => x.lm && x.lm.p > 0).map(x => `相手の${esc(this.sn(x.sid))} → ${esc(this.sn(x.lm.to))}(上位勢の約${pc(x.lm.p)}がメガストーン${x.lm.p >= 0.5 ? '・メガシンカ後の姿で計算' : ''})`);
       let h = (L.length ? p('あなたのメガシンカ:') + list(L) : p('あなたのパーティには、メガストーンを持ったポケモンがいません。')) + (O.length ? p('相手のメガシンカの見込み:') + list(O) : p('相手には、メガシンカしそうなポケモンはいません。'));
+      h += this.megaPickNote(pctx);
       if (pctx.my.filter(m => m.mega).length > 1) h += mini('メガシンカできるのは1回の対戦で1匹だけです。選出に2匹入れても、メガシンカするのは先にした1匹だけです。');
       return ret(h + mini('選出の相性計算は、メガシンカ後のタイプ・特性・種族値で行っています。'));
     }
@@ -721,10 +722,15 @@
     if (named) return ret(line(named));
     if (/先発|はじめ|最初|初手/.test(q)) { const l = pctx.mons.find(m => m.isLead); return ret(l ? line(l) + mini('先発は、選んだ3匹のうち「先発らしさ」がいちばん高いポケモンです。') : p('先発が決まっていません。')); }
     if (/外|はず|選ばな|控え|入れな/.test(q)) return ret(pctx.mons.filter(m => !m.chosen).slice(0, 3).map(line).join('') || p('外したポケモンはいません。'));
-    if (/選出|理由|なぜ|なんで|どうして|おすすめ|どれ|誰|だれ/.test(q) || !ent.all.length) return ret(p(`おすすめの選出は<b>${pctx.mons.filter(m => m.chosen).map(m => esc(m.name)).join('・')}</b>です。`) + pctx.mons.filter(m => m.chosen).map(line).join(''));
+    if (/選出|理由|なぜ|なんで|どうして|おすすめ|どれ|誰|だれ/.test(q) || !ent.all.length) return ret(p(`おすすめの選出は<b>${pctx.mons.filter(m => m.chosen).map(m => esc(m.name)).join('・')}</b>です。`) + this.megaPickNote(pctx) + pctx.mons.filter(m => m.chosen).map(line).join(''));
     return null;
   };
 
+  P.megaPickNote = function (pctx) {
+    const mn = pctx.megaNote; if (!mn) return '';
+    if (mn.kind === 'swap') return p(`モデルの上位3匹にはメガシンカできるポケモンがいなかったので、<b>${esc(mn.names.in)}</b>(メガシンカ枠)を、3番目だった${esc(mn.names.out)}と入れ替えています。メガシンカは1回の対戦で1匹だけの大きな強化なので、かなり不利な相手でなければ選出に入れます。`);
+    return p(`${esc(mn.names.mon)}(メガシンカ)は、この相手には選ばれやすさがかなり低い(3番目の候補の4割未満)ので、メガシンカなしの選出にしています。`);
+  };
   // 前の版との互換(古い呼び方)
   P.answerBattle = function (q, ctx) { return this.answer(q, {view: 'battle', battle: ctx}); };
   P.answerPick = function (q, pctx) { return this.answer(q, {view: 'pick', pick: pctx}); };

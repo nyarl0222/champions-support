@@ -309,8 +309,21 @@ function pickResult(){
   try{extra=CF.previewFeatures({my:S.team.map(t=>{const s=sp(t.species);return{species:t.species,moves:t.moves.filter(Boolean),item:t.item||null,ability:t.ability,set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)}};}),op:op6.map(x=>({species:x}))});}catch(e){console.warn('preview calc',e);}
   const r=E.rankPreview(my,op6,extra);
   const order=my.map((_,i)=>i).sort((a,b)=>r.bring[b]-r.bring[a]);
-  const top=order.slice(0,3),lead=top.reduce((a,b)=>r.lead[b]>r.lead[a]?b:a,top[0]);
-  return{r,order,top,lead};
+  const {top,megaNote}=withMega(order,r.bring,my.map((_,i)=>i).filter(i=>S.team[i].mega));
+  const lead=top.reduce((a,b)=>r.lead[b]>r.lead[a]?b:a,top[0]);
+  return{r,order,top,lead,megaNote};
+}
+// メガシンカ枠: 選出の3匹に、メガストーンを持つポケモンをできるだけ入れる。
+// モデルの上位3匹にいなければ、いちばん選ばれやすいメガのポケモンを3番目と入れ替える。
+// ただし、その選ばれやすさが3番目の4割に届かない(この相手にはかなり不利な)ときは入れない。
+// (上位勢の対戦の検証: メガを入れる割合が88%→99%になり、上位勢との一致はほぼ変わらない)
+const MEGA_KEEP=0.4;
+function withMega(order,bring,mc){
+  let top=order.slice(0,3);
+  if(!mc.length||top.some(i=>mc.includes(i)))return{top,megaNote:null};
+  const best=mc.reduce((a,b)=>bring[b]>bring[a]?b:a),third=top[2];
+  if(bring[best]>=MEGA_KEEP*bring[third])return{top:[top[0],top[1],best],megaNote:{kind:'swap',in:best,out:third}};
+  return{top,megaNote:{kind:'skip',mon:best}};
 }
 // 相手の立場で選出のモデルを動かす(相手からは、こちらの種族だけが見える)
 function oppPickResult(){
@@ -318,8 +331,10 @@ function oppPickResult(){
   const op6=op.concat(Array(6-op.length).fill(op[0])),my=S.team.map(t=>t.species);
   let extra=null;try{extra=CF.previewFeatures({my:op6.map(x=>({species:x})),op:my.map(x=>({species:x}))});}catch(e){}
   const r=E.rankPreview(op6,my,extra),n=op.length;
-  const order=[...Array(n).keys()].sort((a,b)=>r.bring[b]-r.bring[a]),top=order.slice(0,3);
-  return{bring:r.bring,lead:r.lead,order,top,leadIdx:top.reduce((a,b)=>r.lead[b]>r.lead[a]?b:a,top[0])};
+  const order=[...Array(n).keys()].sort((a,b)=>r.bring[b]-r.bring[a]);
+  // 相手も、メガシンカしそうなポケモン(上位勢の半分以上がメガストーンを持たせている種族)を入れてくると見込む
+  const {top,megaNote}=withMega(order,r.bring,[...Array(n).keys()].filter(i=>{const lm=CF.likelyMega(op[i]);return lm&&lm.p>=.5;}));
+  return{bring:r.bring,lead:r.lead,order,top,megaNote,leadIdx:top.reduce((a,b)=>r.lead[b]>r.lead[a]?b:a,top[0])};
 }
 function renderPick(){
   const res=pickResult();
@@ -328,19 +343,23 @@ function renderPick(){
     return `<button class="slot ${s?'fill':''}" data-act="opp" data-i="${i}">${s?`<span class="nm">${esc(nm(s))}</span><span>${types(s)}</span>${mg?`<span class="note" style="margin:0">メガ→ ${types(mg)}</span>`:''}`:'<span class="note">相手の'+(i+1)+'匹目を選ぶ</span>'}</button>`;}).join('');
   let list='<p class="note">相手のポケモンを入れると、おすすめの選出が出ます。</p>';
   if(res){
-    list=res.order.map(i=>{const t=S.team[i],on=S.pick.sel.includes(i),ld=S.pick.lead===i;
-      return `<div class="pk ${on?'sel':''}"><div class="nm">${esc(nm(t.species))} ${types(t.species)} ${ld?'<span class="badge">先発</span>':''}</div>
+    const mn=res.megaNote;
+    const megaMsg=!mn?'':mn.kind==='swap'?`<p class="note"><b>メガシンカ枠</b>: メガシンカできる${esc(nm(S.team[mn.in].species))}を入れるため、${esc(nm(S.team[mn.out].species))}と入れ替えています。</p>`
+      :`<p class="warn">${esc(nm(S.team[mn.mon].species))}(メガシンカ)は、この相手にはかなり不利なので、メガシンカなしの選出にしています。</p>`;
+    list=megaMsg+res.order.map(i=>{const t=S.team[i],on=S.pick.sel.includes(i),ld=S.pick.lead===i;
+      return `<div class="pk ${on?'sel':''}"><div class="nm">${esc(nm(t.species))} ${types(t.species)} ${t.mega?'<span class="badge g">メガ</span>':''} ${ld?'<span class="badge">先発</span>':''}</div>
       <div class="pact"><button class="btn sm" data-act="psel" data-i="${i}">${on?'外す':'選ぶ'}</button>${on&&!ld?`<button class="btn sm" data-act="plead" data-i="${i}">先発に</button>`:''}</div>
       <div class="meter"><i style="width:${(res.r.bring[i]*100).toFixed(0)}%;background:${on?'var(--acc)':'var(--sub)'}"></i></div>
       <div class="rmeta" style="grid-column:1/2"><span>選ばれやすさ <b>${(res.r.bring[i]*100).toFixed(0)}%</b></span><span>先発らしさ <b>${(res.r.lead[i]*100).toFixed(0)}%</b></span></div></div>`;}).join('');
   }
   LASTPICK=res?{mons:res.order.map(i=>({name:nm(S.team[i].species),key:Explainer.kata(nm(S.team[i].species)),species:S.team[i].species,mega:S.team[i].mega||null,row:res.r.rows[i],bring:res.r.bring[i],lead:res.r.lead[i],chosen:S.pick.sel.includes(i),isLead:S.pick.lead===i})),nameOf:x=>nm(x),
+    megaNote:res.megaNote?Object.assign({},res.megaNote,{names:{in:res.megaNote.in!=null?nm(S.team[res.megaNote.in].species):null,out:res.megaNote.out!=null?nm(S.team[res.megaNote.out].species):null,mon:res.megaNote.mon!=null?nm(S.team[res.megaNote.mon].species):null}}):null,
     my:S.team.map(t=>({species:t.species,mega:t.mega||null,moves:t.moves.filter(Boolean),item:t.item||null,ability:t.ability,set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)}})),op:S.opp6.filter(Boolean),oppPick:oppPickResult}:null;
   const ready=S.pick&&S.pick.sel.length===3&&S.pick.sel.includes(S.pick.lead);
   $('v-pick').innerHTML=`<h2>相手の6匹</h2>${S.sampleOpp?'<p class="note">見本: 上位の対戦でよく見た6匹を入れてあります。</p>':''}
    <div class="slots">${opSlots}</div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="oppclear">相手をクリア</button></div>
    <h2>おすすめの選出</h2><div class="recs">${list}</div>
-   <p class="note">上位プレイヤーの選出をまねたモデルです(検証では3匹中平均2匹が上位勢と一致)。タップで入れ替えられます。</p>
+   <p class="note">上位プレイヤーの選出をまねたモデルです(検証では3匹中平均2匹が上位勢と一致)。メガストーンを持つポケモンは、かなり不利な相手でなければ選出に入れます。タップで入れ替えられます。</p>
    <div class="row" style="margin:12px 0"><button class="btn pri" data-act="start" ${ready?'':'disabled'}>この3匹で対戦を始める</button></div>`;
 }
 
