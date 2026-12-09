@@ -13,6 +13,8 @@
   const CAND_KEYS = ['cf_dmin', 'cf_dmax', 'cf_ko', 'cf_2hko', 'cf_first', 'cf_kofirst',
     'cf_sw_in', 'cf_sw_in_ko', 'cf_sw_out', 'cf_sw_out_ko', 'cf_sw_first'];
   const KEYS = STATE_KEYS.concat(CAND_KEYS);
+  const PV_KEYS = ['pc_off_mean', 'pc_off_max', 'pc_ohko', 'pc_2hko', 'pc_def_mean', 'pc_def_max', 'pc_ohkoed', 'pc_outspeed',
+    'pc_first_ko', 'pc_wins', 'pc_answer'];
 
   function CalcFeat(K, D) { this.K = K; this.D = D; }
   const P = CalcFeat.prototype;
@@ -138,6 +140,107 @@
     st.cf_my_best = mb; st.cf_my_ko = mk;
     return out;
   };
+
+  // ---- 選出: 自分の6匹 × 相手の6匹の総当たり ----
+  // pv: {my:[Mon...6], op:[Mon...6]}。技が分からないポケモンは上位勢がよく使う技で計算する
+  P.previewFeatures = function (pv) {
+    const F = {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}};
+    const my = pv.my.map(m => this.ok(m) ? this.spec(Object.assign({hp: 1}, m)) : null);
+    const op = pv.op.map(m => this.ok(m) ? this.spec(Object.assign({hp: 1}, m)) : null);
+    const myMv = pv.my.map(m => this.ok(m) ? this.likelyMoves(m) : []);
+    const opMv = pv.op.map(m => this.ok(m) ? this.likelyMoves(m) : []);
+    const best = (A, B, moves, meAtt) => { let mx = 0; for (const mid of moves) { const h = this.hit(A, B, mid, F, meAtt); if (h && h.max > mx) mx = h.max; } return mx; };
+    const off = [], dfn = [], fast = [];
+    for (let i = 0; i < my.length; i++) {
+      off.push([]); dfn.push([]); fast.push([]);
+      for (let j = 0; j < op.length; j++) {
+        if (!my[i] || !op[j]) { off[i].push(NaN); dfn[i].push(NaN); fast[i].push(NaN); continue; }
+        off[i].push(best(my[i], op[j], myMv[i], true));
+        dfn[i].push(best(op[j], my[i], opMv[j], false));
+        fast[i].push(this.order(my[i], op[j], F, {}, {}, 0, 0));
+      }
+    }
+    const nOp = op.length;
+    return my.map((_, i) => {
+      const f = {}; for (const k of PV_KEYS) f[k] = NaN;
+      if (!my[i]) return f;
+      const o = off[i].filter(x => !Number.isNaN(x)), d = dfn[i].filter(x => !Number.isNaN(x));
+      if (!o.length) return f;
+      f.pc_off_mean = o.reduce((a, b) => a + Math.min(b, 150), 0) / o.length;
+      f.pc_off_max = Math.max(...o);
+      f.pc_ohko = o.filter(x => x >= 100).length;
+      f.pc_2hko = o.filter(x => x >= 50).length;
+      f.pc_def_mean = d.reduce((a, b) => a + Math.min(b, 150), 0) / d.length;
+      f.pc_def_max = Math.max(...d);
+      f.pc_ohkoed = d.filter(x => x >= 100).length;
+      f.pc_outspeed = fast[i].filter(x => x === 1).length;
+      // 先に動いて一撃で倒せる相手の数、一方的に有利な相手の数
+      let firstKo = 0, wins = 0, answer = 0;
+      for (let j = 0; j < nOp; j++) {
+        if (Number.isNaN(off[i][j])) continue;
+        if (fast[i][j] === 1 && off[i][j] >= 100) firstKo++;
+        const myTurns = Math.ceil(100 / Math.max(off[i][j], 1)), opTurns = Math.ceil(100 / Math.max(dfn[i][j], 1));
+        if (myTurns < opTurns || (myTurns === opTurns && fast[i][j] === 1)) wins++;
+        // その相手に対して、自分の6匹の中でいちばん有利か
+        const score = k => off[k][j] - dfn[k][j];
+        if (my.every((_, k) => k === i || Number.isNaN(off[k][j]) || score(i) >= score(k))) answer++;
+      }
+      f.pc_first_ko = firstKo; f.pc_wins = wins; f.pc_answer = answer;
+      return f;
+    });
+  };
+
+  // ---- 1ターン先の試算 ----
+  // 相手は「今の自分の場のポケモンに一番効く技」を選びやすいとみなし、各候補の1ターン後のHP差の期待値を返す
+  P.lookahead = function (scn, tau) {
+    const out = scn.cands.map(() => 0);
+    const F = scn.field, me = scn.me.active, op = scn.op.active;
+    if (!this.ok(me) || !this.ok(op)) return out;
+    const meConds = F.meConds || {}, opConds = F.opConds || {};
+    const A = this.spec(me), O = this.spec(op);
+    const opMoves = this.likelyMoves(op);
+    const KO = 50; // 倒す・倒されるの重み(HPの%に換算)
+    const mean = r => r.exact ? r.list.reduce((a, b) => a + b, 0) / r.list.length : (r.min + r.max) / 2;
+    const koP = (r, cur) => r.exact ? r.list.filter(x => x >= cur).length / r.list.length : (r.min >= cur ? 1 : r.max < cur ? 0 : 0.5);
+    // 相手の技の選び方
+    const vsMe = opMoves.map(mid => { const r = this.K.rolls(O.spec, A.spec, mid, false, F, false); return r ? mean(r) / A.mx * 100 : 0; });
+    const t = tau || 15, mx = Math.max(0, ...vsMe);
+    let pb = vsMe.map(v => Math.exp((v - mx) / t)); const z = pb.reduce((a, b) => a + b, 0) || 1; pb = pb.map(x => x / z);
+    const opHp = O.cur / O.mx * 100, myHp = A.cur / A.mx * 100;
+    scn.cands.forEach((c, i) => {
+      if (!opMoves.length) return;
+      let v = 0;
+      opMoves.forEach((bmid, bi) => {
+        const pbi = pb[bi], bm = this.D.moves[bmid];
+        if (c.kind === 'switch') {
+          const b = scn.me.bench[c.b]; if (!this.ok(b)) return;
+          const Bs = this.spec(b); Bs.spec.boosts = {};
+          const hz = this.hazard(b, meConds) / 100 * Bs.mx;
+          const r = this.K.rolls(O.spec, Bs.spec, bmid, false, F, false);
+          const dm = r ? Math.min(Bs.cur, mean(r) + hz) : hz;
+          const ko = r ? koP(r, Math.max(0, Bs.cur - hz)) : 0;
+          // 交代先が受けるダメージ(交代先の最大HPに対する%)と、倒される危険
+          v += pbi * (-(dm / Bs.mx * 100) - KO * ko);
+          return;
+        }
+        const m = this.D.moves[c.id]; if (!m) return;
+        const first = this.order(A, O, F, meConds, opConds, m.pri || 0, bm.pri || 0);
+        const rb = this.K.rolls(O.spec, A.spec, bmid, false, F, false);
+        const dB = rb ? Math.min(myHp, mean(rb) / A.mx * 100) : 0, kB = rb ? koP(rb, A.cur) : 0;
+        let dA = 0, kA = 0;
+        if (m.cat !== 'Status') { const ra = this.K.rolls(A.spec, O.spec, c.id, false, F, true); if (ra) { dA = Math.min(opHp, mean(ra) / O.mx * 100); kA = koP(ra, O.cur); } }
+        // 先に動いた方が倒せば、後の方は動けない
+        const pFirst = first === 0.5 ? 0.5 : first;
+        const myDealt = pFirst * dA + (1 - pFirst) * (1 - kB) * dA;
+        const opDealt = (1 - pFirst) * dB + pFirst * (1 - kA) * dB;
+        const myKo = pFirst * kA + (1 - pFirst) * (1 - kB) * kA;
+        const opKo = (1 - pFirst) * kB + pFirst * (1 - kA) * kB;
+        v += pbi * (myDealt - opDealt + KO * (myKo - opKo));
+      });
+      out[i] = v;
+    });
+    return out;
+  };
   // 記録から絞り込んだ相手の型のうち、標準の型にいちばん近いもの(対戦時に使う)
   P.repSet = function (species, inf) {
     if (!inf || !inf.combos || !inf.combos.length) return null;
@@ -157,6 +260,6 @@
     }
     return best;
   };
-  CalcFeat.KEYS = KEYS; CalcFeat.STATE_KEYS = STATE_KEYS; CalcFeat.CAND_KEYS = CAND_KEYS;
+  CalcFeat.KEYS = KEYS; CalcFeat.STATE_KEYS = STATE_KEYS; CalcFeat.CAND_KEYS = CAND_KEYS; CalcFeat.PV_KEYS = PV_KEYS;
   if (typeof module !== 'undefined' && module.exports) module.exports = CalcFeat; else root.CalcFeat = CalcFeat;
 })(typeof self !== 'undefined' ? self : this);

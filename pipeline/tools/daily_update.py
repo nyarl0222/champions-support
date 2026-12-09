@@ -76,7 +76,7 @@ def main():
     ap.add_argument("--pokeapi", default="../pokeapi_csv")
     ap.add_argument("--min-rating", type=int, default=1250)
     ap.add_argument("--cur-max", type=int, default=3000)
-    ap.add_argument("--prev-max", type=int, default=1500)
+    ap.add_argument("--prev-max", type=int, default=5000)
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
     py = sys.executable

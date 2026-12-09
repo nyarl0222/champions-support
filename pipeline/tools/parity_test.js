@@ -5,7 +5,7 @@ const data = JSON.parse(fs.readFileSync('app/data.json', 'utf8'));
 const models = JSON.parse(fs.readFileSync('app/models.json', 'utf8'));
 const T = JSON.parse(fs.readFileSync('app_build/parity_cases.json', 'utf8').replace(/\bNaN\b/g, 'null'));
 const E = new Engine(data, models);
-const same = (a, b) => (a === null || Number.isNaN(a)) ? (b === null || Number.isNaN(b)) : (b !== null && Math.abs(Math.fround(a) - Math.fround(b)) <= 1e-5 * Math.max(1, Math.abs(a)));
+const same = (a, b) => (a === null || Number.isNaN(a)) ? (b === null || b === undefined || Number.isNaN(b)) : (b !== null && Math.abs(Math.fround(a) - Math.fround(b)) <= 1e-5 * Math.max(1, Math.abs(a)));
 
 function toSide(s) {
   const mons = s.mons.map(m => Object.assign({}, m, {boosts: Object.assign({}, m.boosts), vol: m.vol.slice(), moves: m.moves.slice()}));

@@ -136,7 +136,7 @@ def ja_species(sid, s, raw, sp_ja, forms):
 def compact_tree(node, nodes, leaves, cats):
     """LightGBMの木を、ブラウザで速くたどれる平たい配列にする。葉は負の番号 -(葉の番号+1)"""
     if "leaf_value" in node or "split_index" not in node:
-        leaves.append(node.get("leaf_value", 0.0))
+        leaves.append(float("%.7g" % node.get("leaf_value", 0.0)))
         return -len(leaves)
     i = len(nodes)
     nodes.append(None)
@@ -144,7 +144,7 @@ def compact_tree(node, nodes, leaves, cats):
         cats.append([int(x) for x in str(node["threshold"]).split("||")])
         thr, kind = len(cats) - 1, 1
     else:
-        thr, kind = float(node["threshold"]), 0
+        thr, kind = float("%.9g" % float(node["threshold"])), 0
     mt = {"None": 0, "Zero": 1, "NaN": 2}[node.get("missing_type", "None")]
     left = compact_tree(node["left_child"], nodes, leaves, cats)
     right = compact_tree(node["right_child"], nodes, leaves, cats)
@@ -199,6 +199,8 @@ def main():
     ap.add_argument("--usage-min-rating", type=int, default=1150)
     ap.add_argument("--format-name", default=None, help="画面に出すルール名(例: シングル Reg M-D)")
     ap.add_argument("--skip-models", action="store_true", help="学習の前に、計算の特徴量づくり用のデータだけ作る")
+    ap.add_argument("--look", type=float, default=3.0, help="1ターン先の試算の重み(ボット同士の対戦で決めた値)")
+    ap.add_argument("--look-tau", type=float, default=30.0)
     args = ap.parse_args()
 
     dex = Dex()
@@ -248,6 +250,7 @@ def main():
     rdirs = args.replays or [os.path.join("data", "replays", raw["format"])]
     usage, n_rep = usage_stats(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
     data["usage"] = usage
+    data["look"] = {"w": args.look, "tau": args.look_tau}
     jst = datetime.timezone(datetime.timedelta(hours=9))
     letter = raw["format"].rsplit("reg", 1)[-1].upper()
     fmt_name = args.format_name or (f"シングル Reg {letter[0]}-{letter[1:]}" if len(letter) >= 2 else raw["format"])

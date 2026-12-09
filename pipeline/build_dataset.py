@@ -10,6 +10,7 @@
 """
 import argparse
 import collections
+import hashlib
 import glob
 import json
 import os
@@ -55,6 +56,9 @@ class Collector:
         self.op_vocab = op_vocab
         self.battle_rows, self.battle_y, self.battle_g, self.battle_w = [], [], [], []
         self.pv_rows, self.pv_bring, self.pv_lead, self.pv_g, self.pv_w = [], [], [], [], []
+        self.pv_rid = []
+        self.pv_r = []
+        self.pv_scn = []  # 選出の相性計算用(グループと同じ順)
         self.battle_cols = None
         self.pv_cols = None
         self.gid = 0
@@ -153,6 +157,8 @@ class Collector:
             return
         lead_sp = base_of(self.dex, first_species.get((sid, lead.get(sid)), ""))
         rows = preview_features(self.dex, side.preview, op.preview, self.op_vocab)
+        # 自分の技・持ち物は「その試合で見えたか」が選出と結びつくので使わない(どちらも上位勢がよく使う技で計算する)
+        self.pv_scn.append({"my": [{"species": x} for x in side.preview], "op": [{"species": x} for x in op.preview]})
         if self.pv_cols is None:
             self.pv_cols = list(rows[0].keys())
         for s, r in zip(side.preview, rows):
@@ -162,9 +168,12 @@ class Collector:
             self.pv_lead.append(1 if b == lead_sp else 0)
             self.pv_g.append(self.pgid)
             self.pv_w.append(weight)
+            self.pv_rid.append(self.cur_rid)
+            self.pv_r.append(self.cur_rating)
         self.pgid += 1
 
     def process(self, rid, log, min_rating, fmt_weight):
+        self.cur_rid = rid
         lines = log.split("\n")
         final, first_species, lead = hindsight(lines)
         ratings = {s: final.sides[s].rating or 0 for s in ("p1", "p2")}
@@ -182,25 +191,26 @@ class Collector:
                 previewed = True
                 for s in ("p1", "p2"):
                     if use[s]:
+                        self.cur_rating = ratings[s]
                         self.add_preview(st, s, final, first_species, lead, weight[s])
             if st.turn >= 1 and cmd in ("switch", "move", "cant", "faint"):
                 sid, nick = split_ident(p[2]) if len(p) > 2 else (None, None)
                 if sid in pending:
                     if cmd == "switch":
                         if pending[sid]:
-                            self.commit(pending[sid], ("switch", nick), weight[sid], (rid, sid, "turn"))
+                            self.commit(pending[sid], ("switch", nick), weight[sid], (rid, sid, "turn", ratings[sid]))
                             pending[sid] = None
                         elif use[sid]:
                             # ひんし後やとんぼがえり後など、ターンの途中での交代先選び
                             dec = self.make_decision(st, sid, final, first_species, forced=True)
                             if dec:
-                                self.commit(dec, ("switch", nick), weight[sid], (rid, sid, "forced"))
+                                self.commit(dec, ("switch", nick), weight[sid], (rid, sid, "forced", ratings[sid]))
                     elif cmd == "move" and pending[sid]:
                         tags = [x for x in p[4:] if x.startswith("[from]")]
                         if tags:
                             self.stats["skip_locked"] += 1
                         else:
-                            self.commit(pending[sid], ("move", to_id(p[3])), weight[sid], (rid, sid, "turn"))
+                            self.commit(pending[sid], ("move", to_id(p[3])), weight[sid], (rid, sid, "turn", ratings[sid]))
                         pending[sid] = None
                     elif cmd in ("cant", "faint") and pending[sid]:
                         if st.sides[sid].active and st.sides[sid].active.nick == nick:
@@ -224,13 +234,18 @@ def main():
     ap.add_argument("--replays", default="data/replays")
     ap.add_argument("--out", default="data/dataset.npz")
     ap.add_argument("--vocab-size", type=int, default=120)
+    ap.add_argument("--limits", nargs="+", type=int, default=None, help="形式ごとに使うリプレイの最大数(0は全部)。レートの高い順に使う")
     args = ap.parse_args()
 
     dex = Dex()
     files = []
     weights = args.weights or [1.0] + [0.5] * (len(args.formats) - 1)
-    for fmt, w in zip(args.formats, weights):
+    limits = args.limits or [0] * len(args.formats)
+    for fmt, w, lim in zip(args.formats, weights, limits):
         fs = sorted(glob.glob(os.path.join(args.replays, fmt, "*.json")))
+        if lim:
+            fs = sorted(fs, key=lambda f: -(json.load(open(f, encoding="utf-8")).get("rating") or 0))[:lim]
+            fs = sorted(fs)
         print(f"{fmt}: {len(fs)} 件 (重み {w})")
         files += [(f, w) for f in fs]
 
@@ -250,12 +265,17 @@ def main():
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(files)} 処理")
 
-    # 検証用にリプレイ単位で15%を分けておく
-    rids = sorted({m[0] for m in col.groups_meta})
-    random.Random(0).shuffle(rids)
-    val = set(rids[: max(1, len(rids) * 15 // 100)])
-    bval = np.array([col.groups_meta[g][0] in val for g in col.battle_g], dtype=bool)
-
+    # 検証用: どの形式もリプレイの20%を、IDから決まる形で分けておく(どの実験でも同じ試合が検証になる)
+    # 精度は、今のレギュと1つ前のレギュ(最初の2つの形式)の検証用の試合で測る
+    def is_val(rid):
+        return int(hashlib.md5(rid.encode()).hexdigest(), 16) % 100 < 20
+    metric_fmts = set(args.formats[:2])
+    fmt_of = lambda rid: rid.rsplit("-", 1)[0]
+    bval = np.array([is_val(col.groups_meta[g][0]) for g in col.battle_g], dtype=bool)
+    pval = np.array([is_val(r) for r in col.pv_rid], dtype=bool)
+    bmet = np.array([fmt_of(col.groups_meta[g][0]) in metric_fmts for g in col.battle_g], dtype=bool)
+    bcur = np.array([fmt_of(col.groups_meta[g][0]) == args.formats[0] for g in col.battle_g], dtype=bool)
+    pmet = np.array([fmt_of(r) in metric_fmts for r in col.pv_rid], dtype=bool)
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     np.savez_compressed(
         args.out,
@@ -264,10 +284,15 @@ def main():
         battle_val=bval,
         pv_X=np.array(col.pv_rows, dtype=np.float32), pv_bring=np.array(col.pv_bring, dtype=np.int8),
         pv_lead=np.array(col.pv_lead, dtype=np.int8), pv_g=np.array(col.pv_g, dtype=np.int32),
-        pv_w=np.array(col.pv_w, dtype=np.float32),
+        pv_w=np.array(col.pv_w, dtype=np.float32), pv_val=pval, pv_r=np.array(col.pv_r, dtype=np.int32), pv_met=pmet,
+        battle_met=bmet, battle_cur=bcur,
+        battle_r=np.array([col.groups_meta[g][3] for g in col.battle_g], dtype=np.int32),
     )
     with open(os.path.join(os.path.dirname(args.out) or ".", "scenarios.jsonl"), "w", encoding="utf-8") as fo:
         for sc in col.scenarios:
+            fo.write(json.dumps(sc, ensure_ascii=False) + "\n")
+    with open(os.path.join(os.path.dirname(args.out) or ".", "pv_scenarios.jsonl"), "w", encoding="utf-8") as fo:
+        for sc in col.pv_scn:
             fo.write(json.dumps(sc, ensure_ascii=False) + "\n")
     meta = {"battle_cols": col.battle_cols, "pv_cols": col.pv_cols, "op_vocab": op_vocab,
             "min_rating": args.min_rating, "formats": args.formats,

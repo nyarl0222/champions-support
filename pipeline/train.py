@@ -38,8 +38,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/dataset.npz")
     ap.add_argument("--out", default="models")
-    ap.add_argument("--rounds", type=int, default=600)
+    ap.add_argument("--rounds", type=int, default=1500)
     ap.add_argument("--no-calc", action="store_true", help="計算の特徴量を使わない(比べるとき用)")
+    ap.add_argument("--leaves", type=int, default=255)
+    ap.add_argument("--lr", type=float, default=0.03)
+    ap.add_argument("--min-leaf", type=int, default=100)
+    ap.add_argument("--ff", type=float, default=0.5, help="feature_fraction")
+    ap.add_argument("--pv-leaves", type=int, default=31)
+    ap.add_argument("--no-pv-calc", action="store_true", help="選出の相性計算を使わない(比べるとき用)")
     args = ap.parse_args()
 
     D = np.load(args.data)
@@ -49,6 +55,7 @@ def main():
 
     # ---------------- 行動(技・交代) ----------------
     X, y, g, w, val = D["battle_X"], D["battle_y"], D["battle_g"], D["battle_w"], D["battle_val"]
+    br = D["battle_r"] if "battle_r" in D.files else np.full(len(y), 9999)
     # 正確なダメージ計算の特徴量(tools/calc_features.js)があれば足す
     cf_path = os.path.join(os.path.dirname(args.data) or ".", "calcfeat.bin")
     if os.path.exists(cf_path) and not args.no_calc:
@@ -61,8 +68,8 @@ def main():
         else:
             print("計算の特徴量の行数が合わないので使いません", CF.shape[0], X.shape[0])
     tr = ~val
-    params = dict(objective="lambdarank", learning_rate=0.03, num_leaves=63, min_data_in_leaf=40,
-                  feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0,
+    params = dict(objective="lambdarank", learning_rate=args.lr, num_leaves=args.leaves, min_data_in_leaf=args.min_leaf,
+                  feature_fraction=args.ff, bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0,
                   cat_smooth=20, min_data_per_group=30, max_cat_to_onehot=8, verbose=-1,
                   lambdarank_truncation_level=3, eval_at=[1])
     cat_idx = [bcols.index(c) for c in CAT_BATTLE]
@@ -73,16 +80,21 @@ def main():
                       feature_name=bcols, reference=dtr, free_raw_data=False)
     booster = lgb.train(params, dtr, num_boost_round=args.rounds, valid_sets=[dva],
                         callbacks=[lgb.early_stopping(60, verbose=False)])
-    sv = booster.predict(X[val], num_iteration=booster.best_iteration)
-    acc, n = top1(sv, y[val], g[val])
+    met = D["battle_met"] if "battle_met" in D.files else np.ones(len(y), bool)
+    cur = D["battle_cur"] if "battle_cur" in D.files else np.ones(len(y), bool)
+    ev = val & (br >= 1250) & met  # 物差し: 今と1つ前のレギュの検証用の試合での、レート1250以上のプレイヤーの判断
+    sv = booster.predict(X[ev], num_iteration=booster.best_iteration)
+    acc, n = top1(sv, y[ev], g[ev])
+    evc = val & (br >= 1250) & cur
+    acc_cur, n_cur = top1(booster.predict(X[evc], num_iteration=booster.best_iteration), y[evc], g[evc]) if evc.any() else (0, 0)
 
     # 比べるための単純なやり方
     ci = {c: i for i, c in enumerate(bcols)}
-    dmg = np.nan_to_num(X[val][:, ci["mv_dmg"]], nan=-1.0)
-    acc_dmg, _ = top1(dmg, y[val], g[val])
+    dmg = np.nan_to_num(X[ev][:, ci["mv_dmg"]], nan=-1.0)
+    acc_dmg, _ = top1(dmg, y[ev], g[ev])
     rng = np.random.default_rng(0)
-    acc_rand, _ = top1(rng.random(len(sv)), y[val], g[val])
-    print(f"[行動] 検証 {n} 場面: 上位勢と一致 {acc:.1%} (いちばんダメージが大きい技 {acc_dmg:.1%} / ランダム {acc_rand:.1%})")
+    acc_rand, _ = top1(rng.random(len(sv)), y[ev], g[ev])
+    print(f"[行動] 検証 {n} 場面: 上位勢と一致 {acc:.1%} (いちばんダメージが大きい技 {acc_dmg:.1%} / ランダム {acc_rand:.1%}) / 今のレギュだけ {acc_cur:.1%}({n_cur}場面)")
     booster.save_model(os.path.join(args.out, "battle.txt"), num_iteration=booster.best_iteration)
 
     imp = sorted(zip(booster.feature_importance("gain"), bcols), reverse=True)[:12]
@@ -90,12 +102,26 @@ def main():
 
     # ---------------- 選出 ----------------
     PX, pb, pl, pg, pw = D["pv_X"], D["pv_bring"], D["pv_lead"], D["pv_g"], D["pv_w"]
-    groups = np.unique(pg)
-    rng = np.random.default_rng(1)
-    vg = set(rng.choice(groups, size=max(1, len(groups) * 15 // 100), replace=False).tolist())
-    pval = np.array([x in vg for x in pg])
+    pc_path = os.path.join(os.path.dirname(args.data) or ".", "pvcalc.bin")
+    if os.path.exists(pc_path) and not args.no_calc and not args.no_pv_calc:
+        pm = json.load(open(pc_path.replace(".bin", "_meta.json"), encoding="utf-8"))
+        PC = np.fromfile(pc_path, dtype=np.float32).reshape(pm["rows"], len(pm["cols"]))
+        if PC.shape[0] == PX.shape[0]:
+            PX = np.hstack([PX, PC])
+            pcols = pcols + pm["cols"]
+            print(f"選出の相性計算 {len(pm['cols'])} 個を使います")
+    if "pv_val" in D.files:
+        pval = D["pv_val"].astype(bool)
+        pr = D["pv_r"] if "pv_r" in D.files else np.full(len(pg), 9999)
+        pmet = D["pv_met"] if "pv_met" in D.files else np.ones(len(pg), bool)
+        vg = set(np.unique(pg[pval & (pr >= 1250) & pmet]).tolist())
+    else:
+        groups = np.unique(pg)
+        rng = np.random.default_rng(1)
+        vg = set(rng.choice(groups, size=max(1, len(groups) * 15 // 100), replace=False).tolist())
+        pval = np.array([x in vg for x in pg])
     pidx = [pcols.index(c) for c in CAT_PV]
-    cp = dict(objective="binary", learning_rate=0.03, num_leaves=15, min_data_in_leaf=20,
+    cp = dict(objective="binary", learning_rate=0.03, num_leaves=args.pv_leaves, min_data_in_leaf=20,
               feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0,
               cat_smooth=20, min_data_per_group=20, verbose=-1)
     models = {}
@@ -121,7 +147,7 @@ def main():
 
     meta_out = {"battle_cols": bcols, "pv_cols": pcols, "op_vocab": meta["op_vocab"],
                 "cat_battle": CAT_BATTLE, "cat_pv": CAT_PV, "val_top1": acc, "val_top1_maxdmg": acc_dmg,
-                "trained_on": meta["formats"], "min_rating": meta["min_rating"],
+                "val_top1_cur": acc_cur, "trained_on": meta["formats"], "min_rating": meta["min_rating"],
                 "n_decisions": meta["n_battle_decisions"], "pv_overlap": over / max(n, 1), "pv_lead": lead_ok / max(n, 1)}
     with open(os.path.join(args.out, "meta.json"), "w", encoding="utf-8") as fo:
         json.dump(meta_out, fo, ensure_ascii=False, indent=1)

@@ -258,8 +258,10 @@
     const sc = rows.length ? this.predict('battle', rows, this.d.battleCols) : [];
     return keys.map((k, i) => Object.assign(k, {score: sc[i], row: rows[i]}));
   };
-  P.rankPreview = function (my, op) {
+  // extra: 1匹ごとの追加の特徴量(総当たりの相性計算 calcfeat.js の previewFeatures)
+  P.rankPreview = function (my, op, extra) {
     const rows = this.previewFeatures(my, op);
+    if (extra) rows.forEach((r, i) => Object.assign(r, extra[i] || {}));
     const sig = z => 1 / (1 + Math.exp(-z));
     const br = this.predict('bring', rows, this.d.pvCols).map(sig), ld = this.predict('lead', rows, this.d.pvCols).map(sig);
     return {rows, bring: br, lead: ld};
