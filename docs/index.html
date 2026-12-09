@@ -166,6 +166,7 @@ summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:
 <script src="engine.js"></script>
 <script src="calc.js"></script>
 <script src="infer.js"></script>
+<script src="calcfeat.js"></script>
 <script>
 {
 const TC={Normal:'#9a9c9a',Fire:'#e62829',Water:'#2980ef',Electric:'#d9a800',Grass:'#3fa129',Ice:'#2fb8dc',Fighting:'#ff8000',Poison:'#9141cb',Ground:'#915121',Flying:'#6fa3df',Psychic:'#ef4179',Bug:'#839212',Rock:'#a39b6f',Ghost:'#704170',Dragon:'#5060e1',Dark:'#624d4e',Steel:'#5a97ad',Fairy:'#e05ee0'};
@@ -187,7 +188,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kata=s=>String(s||'').replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).toLowerCase();
 const toId=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-let D,E,K,S;
+let D,E,K,CF,S;
 
 // ---------- 読み込み(進み具合を表示) ----------
 async function getJSON(url,label){
@@ -307,6 +308,15 @@ function myMoveLimits(){
   if(t.item==='assaultvest'&&moves.some(x=>!nonStatus(x))){moves=moves.filter(nonStatus);why.push('とつげきチョッキで変化技なし');}
   return{moves,why};
 }
+// 正確なダメージ計算に渡す場面。自分は正確な型、相手は見えた技・持ち物・特性と、記録から絞り込んだ型
+function scenarioNow(lim,forced,switchIdx){
+  const B=S.battle,me=myActive(),op=oppActive(),inf=inferOf(op);
+  const mine=m=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:t.item||null,itemGone:false,ability:s.mega?s.ab[0]:t.ability,set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)}};};
+  const rep=CF.repSet(op.species,inf);
+  const o={species:op.species,hp:op.hp,status:op.status||null,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||(rep&&rep.item)||null,itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,set:rep?{nature:rep.nature,sp:rep.sp}:null};
+  const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
+  return{field:fieldNow(),me:{active:mine(me),bench:switchIdx.map(i=>mine(B.me.mons[i]))},op:{active:o},cands,forced};
+}
 function koBadge(rg,hpP){
   if(!rg)return '';
   const n=rg.notes||[];let b='';
@@ -322,7 +332,11 @@ function renderRecs(){
   if(B.op.active==null){$('recs').innerHTML='<h2>おすすめの行動</h2><p class="note">相手の場に出ているポケモンを選んでください。</p>';return;}
   const st=engineState(),a=st.me.active,forced=a.fainted,lim=forced?{moves:[],why:[]}:myMoveLimits();
   const cands={forced,moves:lim.moves,switches:st.me.mons.filter(m=>m!==a&&!m.fainted)};
-  let res=E.rankActions(st,cands);
+  const swIdx=cands.switches.map(m=>st.me.mons.indexOf(m));
+  let extra=null,cfs=null;
+  try{cfs=CF.features(scenarioNow(lim,forced,swIdx));extra=cfs.cands.map(c=>Object.assign({},cfs.state,c));}catch(e){console.warn('calcfeat',e);extra=null;}
+  let res=E.rankActions(st,cands,extra);
+  res.forEach((r,i)=>{r.cf=extra?extra[i]:null;});
   if(!res.length){$('recs').innerHTML='<h2>おすすめの行動</h2><p class="note">選べる行動がありません。</p>';return;}
   const mx=Math.max(...res.map(r=>r.score));
   const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);
@@ -338,15 +352,22 @@ function renderRecs(){
         else meta+=`<span>相手のHP 約<b>${Math.round(r.row.mv_dmg*100)}%</b></span>`;
       }else meta+='<span>変化技</span>';
       if(m.pri>0)meta+='<span>先制</span>';
+      if(r.cf&&r.cf.cf_first===1&&!(m.pri>0))meta+='<span>先に動ける</span>';else if(r.cf&&r.cf.cf_first===0)meta+='<span>相手が先</span>';else if(r.cf&&r.cf.cf_first===0.5)meta+='<span>同じ速さ</span>';
       if(r.row.mv_redundant)meta+='<span>効果が薄い</span>';
     }else{const mi=st.me.mons.indexOf(r.mon);name=`${forced?'':'交代 → '}${esc(nm(r.mon.species))}`;
-      meta=`<span>受けるダメージ 約<b>${Math.round(r.row.sw_threat_in*100)}%</b></span><span>与える 約<b>${Math.round(r.row.sw_offense*100)}%</b></span>`;r.mi=mi;}
+      const c=r.cf;
+      if(c&&!Number.isNaN(c.cf_sw_in)){
+        meta=`<span>受ける 最大<b>${Math.round(c.cf_sw_in)}%</b></span><span>与える 最大<b>${Math.round(c.cf_sw_out)}%</b></span><span>${c.cf_sw_first===1?'先に動ける':c.cf_sw_first===0?'相手が先':'同じ速さ'}</span>`;
+        if(c.cf_sw_in_ko>=1)name+=' <span class="badge">出た直後に倒される</span>';else if(c.cf_sw_in_ko>0)name+=` <span class="badge">倒される確率 ${Math.round(c.cf_sw_in_ko*100)}%</span>`;
+        if(c.cf_sw_out_ko>=1)name+=' <span class="badge g">次に倒せる</span>';
+      }else meta=`<span>受けるダメージ 約<b>${Math.round(r.row.sw_threat_in*100)}%</b></span><span>与える 約<b>${Math.round(r.row.sw_offense*100)}%</b></span>`;
+      r.mi=mi;}
     return `<div class="rec ${i===0?'top':''}"><div class="rk">${i+1}</div><div class="rn">${name}</div>
      <button class="btn sm use" data-act="use" data-k="${r.kind}" data-id="${r.kind==='move'?esc(r.id):r.mi}">これにした</button>
      <div class="meter"><i style="width:${Math.max(3,r.p*100).toFixed(0)}%;background:${col}"></i></div>
      <div class="rmeta"><span>おすすめ度 <b>${Math.round(r.p*100)}%</b></span>${meta}</div></div>`;}).join('');
   $('recs').innerHTML=`<div class="rhead"><h2>${forced?'次に出すポケモン':'おすすめの行動'}</h2><span class="note">ターン ${B.turn}</span></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${rows}
-   <p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。技のダメージは${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。交代先の数字はおおよその見積もり。おすすめ度は上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルによるもので、検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。</p>`;
+   <p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。交代先の「受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出しています。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。</p>`;
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}
 
@@ -466,7 +487,7 @@ function drawSheet(){const q=kata($('shQ').value.trim());
   const hits=(q?pickItems.filter(it=>it.key.includes(q)):pickItems).slice(0,100);
   $('shL').innerHTML=hits.map(it=>`<button data-pick="${esc(it.id)}"><span>${esc(it.label)}</span><span>${it.right||''}</span></button>`).join('')||'<p class="note">見つかりません</p>';}
 function closeSheet(){$('sheet').classList.remove('on');pickCb=null;}
-const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
+const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});
   return pool.map(k=>({id:k,label:mvn(k),right:(sh[k]?`<small class="note" style="margin:0">上位勢 ${pctTxt(sh[k])}</small> `:'')+tchip(D.moves[k].type),key:kata(mvn(k))+' '+k,w:sh[k]||0})).sort((a,b)=>b.w-a.w||a.label.localeCompare(b.label,'ja'));};
 const itemItems=()=>[{id:'_none',label:'なし・分からない',key:'なし'}].concat(Object.keys(D.items).map(k=>({id:k,label:itn(k),key:kata(itn(k))+' '+k})).sort((a,b)=>a.label.localeCompare(b.label,'ja')));
@@ -729,7 +750,7 @@ window.addEventListener('hashchange',show);
   try{
     D=await getJSON('data.json','ポケモンのデータ');
     const M=await getJSON('models.json','学習済みモデル');
-    E=new Engine(D,M);K=new DmgCalc(SmogonCalc,D);
+    E=new Engine(D,M);K=new DmgCalc(SmogonCalc,D);CF=new CalcFeat(K,D);
   }catch(e){$('load').textContent='読み込みに失敗しました。ページを開き直してください。('+e.message+')';return;}
   $('load').remove();
   $('fmt').textContent=(D.meta&&D.meta.formatName||'シングル')+(D.meta&&D.meta.updated?' ・ データ '+D.meta.updated.slice(0,10):'');

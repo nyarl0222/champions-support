@@ -1,7 +1,7 @@
 // オフライン対応: 画面とデータを端末に保存しておき、電波がなくても開けるようにする。
 // 開くたびに裏で新しい版を取りに行き、データが変わっていたら画面に知らせる。
-const CACHE = 'champions-support-v1';
-const FILES = ['./', 'index.html', 'engine.js', 'calc.js', 'infer.js', 'data.json', 'models.json',
+const CACHE = 'champions-support-v2';
+const FILES = ['./', 'index.html', 'engine.js', 'calc.js', 'infer.js', 'calcfeat.js', 'data.json', 'models.json',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

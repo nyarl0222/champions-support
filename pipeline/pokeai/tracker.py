@@ -14,7 +14,7 @@ VOLATILES = ("substitute", "confusion", "leechseed", "taunt", "encore", "yawn", 
 
 class Mon:
     __slots__ = ("nick", "species", "hp", "status", "boosts", "moves", "item", "ability",
-                 "fainted", "mega", "vol", "turns_in", "last_move", "seen", "orig")
+                 "fainted", "mega", "vol", "turns_in", "last_move", "seen", "orig", "item_gone")
 
     def __init__(self, nick, species):
         self.nick = nick
@@ -32,6 +32,7 @@ class Mon:
         self.last_move = None
         self.seen = False  # 場に出たことがあるか
         self.orig = None  # へんしん前の種族
+        self.item_gone = False  # 持ち物を使い切った・失った
 
     def reset_on_switch_out(self):
         if self.orig:
@@ -304,6 +305,7 @@ class BattleState:
     def _h__enditem(self, a):
         side, m = self.mon(a[0])
         m.item = to_id(a[1])
+        m.item_gone = True
 
     def _h__ability(self, a):
         side, m = self.mon(a[0])

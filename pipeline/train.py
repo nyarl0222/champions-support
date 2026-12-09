@@ -39,6 +39,7 @@ def main():
     ap.add_argument("--data", default="data/dataset.npz")
     ap.add_argument("--out", default="models")
     ap.add_argument("--rounds", type=int, default=600)
+    ap.add_argument("--no-calc", action="store_true", help="計算の特徴量を使わない(比べるとき用)")
     args = ap.parse_args()
 
     D = np.load(args.data)
@@ -48,8 +49,19 @@ def main():
 
     # ---------------- 行動(技・交代) ----------------
     X, y, g, w, val = D["battle_X"], D["battle_y"], D["battle_g"], D["battle_w"], D["battle_val"]
+    # 正確なダメージ計算の特徴量(tools/calc_features.js)があれば足す
+    cf_path = os.path.join(os.path.dirname(args.data) or ".", "calcfeat.bin")
+    if os.path.exists(cf_path) and not args.no_calc:
+        cm = json.load(open(cf_path.replace(".bin", "_meta.json"), encoding="utf-8"))
+        CF = np.fromfile(cf_path, dtype=np.float32).reshape(cm["rows"], len(cm["cols"]))
+        if CF.shape[0] == X.shape[0]:
+            X = np.hstack([X, CF])
+            bcols = bcols + cm["cols"]
+            print(f"計算の特徴量 {len(cm['cols'])} 個を使います")
+        else:
+            print("計算の特徴量の行数が合わないので使いません", CF.shape[0], X.shape[0])
     tr = ~val
-    params = dict(objective="lambdarank", learning_rate=0.03, num_leaves=31, min_data_in_leaf=20,
+    params = dict(objective="lambdarank", learning_rate=0.03, num_leaves=63, min_data_in_leaf=40,
                   feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0,
                   cat_smooth=20, min_data_per_group=30, max_cat_to_onehot=8, verbose=-1,
                   lambdarank_truncation_level=3, eval_at=[1])

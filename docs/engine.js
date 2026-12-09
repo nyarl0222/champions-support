@@ -249,10 +249,12 @@
   };
 
   // ---- まとめ: 候補の点数 ----
-  P.rankActions = function (st, cands) {
+  // extra: 候補ごとの追加の特徴量(正確なダメージ計算 calcfeat.js)。候補の順は「技 → 交代」
+  P.rankActions = function (st, cands, extra) {
     const sf = this.stateFeatures(st), forced = !!cands.forced, rows = [], keys = [];
     if (!forced) for (const mid of cands.moves) { rows.push(Object.assign({}, sf, this.moveFeatures(st, mid, sf, false))); keys.push({kind: 'move', id: mid}); }
     for (const m of cands.switches) { rows.push(Object.assign({}, sf, this.switchFeatures(st, m, sf, forced))); keys.push({kind: 'switch', mon: m}); }
+    if (extra) rows.forEach((r, i) => Object.assign(r, extra[i] || {}));
     const sc = rows.length ? this.predict('battle', rows, this.d.battleCols) : [];
     return keys.map((k, i) => Object.assign(k, {score: sc[i], row: rows[i]}));
   };

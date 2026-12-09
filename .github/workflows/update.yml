@@ -44,7 +44,7 @@ jobs:
         working-directory: pipeline
         run: |
           pip install -r requirements.txt
-          mkdir -p app && cp ../docs/engine.js app/
+          mkdir -p app && cp ../docs/engine.js ../docs/calc.js ../docs/infer.js ../docs/calcfeat.js app/
           python tools/daily_update.py --ps ../pokemon-showdown --pokeapi ../pokeapi_csv
 
       - name: 公開するファイルをそろえる

@@ -24,6 +24,13 @@ for (const s of dex.species.all()) {
     baseSpecies: dex.toID(s.baseSpecies), isMega: false, pool: pool.map(m => m.id).sort(), num: s.num, forme: s.forme || ''};
   for (const m of pool) moves[m.id] = m.name;
 }
+// 戦闘中だけの姿(ミミッキュのばれたすがた、イルカマンのマイティフォルムなど)も計算用に入れる
+for (const s of dex.species.all()) {
+  if (!s.exists || s.isNonstandard || !s.battleOnly || s.isMega) continue;
+  if (!legalBase.has(dex.toID(s.baseSpecies))) continue;
+  species[s.id] = {name: s.name, types: s.types, bs: s.baseStats, abilities: Object.values(s.abilities),
+    baseSpecies: dex.toID(s.baseSpecies), isMega: false, battleOnly: true, num: s.num, forme: s.forme || ''};
+}
 for (const s of dex.species.all()) {
   if (!s.exists || s.isNonstandard || !s.isMega) continue;
   if (!legalBase.has(dex.toID(s.baseSpecies))) continue;

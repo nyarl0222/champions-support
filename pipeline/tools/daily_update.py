@@ -7,8 +7,9 @@
  1. Showdown を取得・更新して、今のシングル(BSS)のレギュレーションを見つける
  2. チャンピオンズのデータを書き出す
  3. 今のレギュと1つ前のレギュの上位勢リプレイを取得する
- 4. 学習データを作って学習する
+ 4. 学習データを作り、正確なダメージ計算の特徴量を足して学習する
  5. アプリ用のデータ(app/data.json, app/models.json)を作る
+app/ に calc.js・infer.js・calcfeat.js・engine.js(アプリと同じもの)が必要。
  6. Python版とアプリ版の計算が一致するか確かめる
 結果は app_build/daily_report.json にまとめる。ok が false のときはアプリを更新しないこと。
 """
@@ -94,6 +95,13 @@ def main():
             if glob.glob(f"data/replays/{prev}/*.json"):
                 formats.append(prev)
         report["replays"] = {f: len(glob.glob(f"data/replays/{f}/*.json")) for f in formats}
+        # アプリ用の基本データ(ポケモン・技・使用率)を先に作る(正確なダメージ計算の特徴量に使う)
+        run(["node", "tools/export_app.js", args.ps, cur, "app_build/app_dex_raw.json"])
+        ensure_pokeapi(args.pokeapi)
+        cur_n = report["replays"].get(cur, 0)
+        usage_dirs = [f"data/replays/{cur}"] + ([f"data/replays/{prev}"] if prev and cur_n < 200 else [])
+        base_app = [py, "tools/build_app_data.py", "--pokeapi", args.pokeapi, "--format-name", fmt_name, "--replays", *usage_dirs]
+        run(base_app + ["--skip-models"])
         mr = args.min_rating
         run([py, "build_dataset.py", "--formats", *formats, "--min-rating", str(mr)])
         meta = json.load(open("data/dataset_meta.json", encoding="utf-8"))
@@ -101,15 +109,12 @@ def main():
             # データが少ないとき(レギュが変わった直後など)は、少し下のレートまで使う
             mr = args.min_rating - 100
             run([py, "build_dataset.py", "--formats", *formats, "--min-rating", str(mr)])
+        run(["node", "tools/calc_features.js"])
         run([py, "train.py"])
         m = json.load(open("models/meta.json", encoding="utf-8"))
         report.update(minRating=mr, decisions=m["n_decisions"], valTop1=m["val_top1"], valMaxDmg=m["val_top1_maxdmg"],
                       pvOverlap=m["pv_overlap"], pvLead=m["pv_lead"])
-        run(["node", "tools/export_app.js", args.ps, cur, "app_build/app_dex_raw.json"])
-        ensure_pokeapi(args.pokeapi)
-        cur_n = report["replays"].get(cur, 0)
-        usage_dirs = [f"data/replays/{cur}"] + ([f"data/replays/{prev}"] if prev and cur_n < 200 else [])
-        run([py, "tools/build_app_data.py", "--pokeapi", args.pokeapi, "--format-name", fmt_name, "--replays", *usage_dirs])
+        run(base_app)
         run([py, "tools/parity_test.py"])
         run(["node", "tools/parity_test.js"])
         # 見本のパーティが今のルールで使えるか(使えなくてもアプリは動く)

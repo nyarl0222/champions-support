@@ -28,6 +28,11 @@ def base_of(dex, sid):
     return s["baseSpecies"] if s else sid
 
 
+def mon_scn(m):
+    return {"species": m.species, "hp": m.hp, "status": m.status, "boosts": dict(m.boosts), "moves": list(m.moves),
+            "item": m.item, "itemGone": bool(getattr(m, "item_gone", False)), "ability": m.ability}
+
+
 def hindsight(lines):
     """対戦全体を見て、各プレイヤーが自分で知っていた情報(自分の技・持ち物・特性・選出)を集める"""
     final = BattleState()
@@ -55,6 +60,7 @@ class Collector:
         self.gid = 0
         self.pgid = 0
         self.groups_meta = []  # (replay, sid, kind)
+        self.scenarios = []  # 計算の特徴量用の場面(グループと同じ順)
         self.stats = collections.Counter()
 
     # 盤面のうち、視点側の自分のポケモンにだけ「本人が知っていた情報」を入れる
@@ -99,17 +105,24 @@ class Collector:
         saved = self._apply_view(st, sid, final)
         try:
             sf = state_features(self.dex, st, sid)
-            cands = []
+            cands, sc_c, bench = [], [], []
             if not forced:
                 for mid in side.active.moves[:4]:
                     cands.append((("move", mid), move_features(self.dex, st, sid, mid, sf)))
+                    sc_c.append({"kind": "move", "id": mid})
             for m in self._bench_candidates(st, sid, final, first_species):
                 cands.append((("switch", m.nick), switch_features(self.dex, st, sid, m, sf, forced)))
+                sc_c.append({"kind": "switch", "b": len(bench)})
+                bench.append(mon_scn(m))
+            scn = {"field": {"weather": st.weather, "terrain": st.terrain, "trickroom": st.trickroom,
+                             "meConds": dict(side.conds), "opConds": dict(op.conds)},
+                   "me": {"active": mon_scn(side.active), "bench": bench}, "op": {"active": mon_scn(op.active)},
+                   "cands": sc_c, "forced": forced}
         finally:
             self._restore(saved)
         if len(cands) < 2:
             return None
-        return {"sf": sf, "cands": cands}
+        return {"sf": sf, "cands": cands, "scn": scn}
 
     def commit(self, dec, label, weight, meta):
         keys = [c[0] for c in dec["cands"]]
@@ -125,6 +138,7 @@ class Collector:
             self.battle_g.append(self.gid)
             self.battle_w.append(weight)
         self.groups_meta.append(meta)
+        self.scenarios.append(dec["scn"])
         self.gid += 1
         self.stats["switch_label" if label[0] == "switch" else "move_label"] += 1
 
@@ -252,6 +266,9 @@ def main():
         pv_lead=np.array(col.pv_lead, dtype=np.int8), pv_g=np.array(col.pv_g, dtype=np.int32),
         pv_w=np.array(col.pv_w, dtype=np.float32),
     )
+    with open(os.path.join(os.path.dirname(args.out) or ".", "scenarios.jsonl"), "w", encoding="utf-8") as fo:
+        for sc in col.scenarios:
+            fo.write(json.dumps(sc, ensure_ascii=False) + "\n")
     meta = {"battle_cols": col.battle_cols, "pv_cols": col.pv_cols, "op_vocab": op_vocab,
             "min_rating": args.min_rating, "formats": args.formats,
             "n_battle_decisions": col.gid, "n_preview": col.pgid, "stats": dict(col.stats)}

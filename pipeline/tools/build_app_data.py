@@ -198,12 +198,14 @@ def main():
     ap.add_argument("--replays", nargs="*", default=None, help="使用率を数えるリプレイのフォルダ(今のレギュ優先)")
     ap.add_argument("--usage-min-rating", type=int, default=1150)
     ap.add_argument("--format-name", default=None, help="画面に出すルール名(例: シングル Reg M-D)")
+    ap.add_argument("--skip-models", action="store_true", help="学習の前に、計算の特徴量づくり用のデータだけ作る")
     args = ap.parse_args()
 
     dex = Dex()
     raw = json.load(open(args.raw, encoding="utf-8"))
     sp_ja, forms, mv_ja, ab_ja, it_ja = name_maps(args.pokeapi)
-    meta = json.load(open(os.path.join(args.models, "meta.json"), encoding="utf-8"))
+    meta_path = os.path.join(args.models, "meta.json")
+    meta = {} if args.skip_models or not os.path.exists(meta_path) else json.load(open(meta_path, encoding="utf-8"))
 
     species = {}
     for sid, s in raw["species"].items():
@@ -212,7 +214,7 @@ def main():
             "ja": ja_species(sid, s, raw["species"], sp_ja, forms), "en": s["name"], "types": full["types"],
             "bs": full["bs"], "ab": [to_id(a) for a in full["abilities"]], "abEn": full["abilities"], "w": full["weight"], "base": s["baseSpecies"],
             "mega": s["isMega"], "idx": dex.species_index[sid], "hasMega": dex.has_mega(sid),
-            "pool": s.get("pool"), "stone": s.get("stone"), "num": s["num"],
+            "pool": s.get("pool"), "stone": s.get("stone"), "num": s["num"], "battleOnly": bool(s.get("battleOnly")),
         }
     moves = {}
     for mid in raw["moves"]:
@@ -238,8 +240,8 @@ def main():
         return v["name"]
     data = {"format": raw["format"], "species": species, "moves": moves, "types": dex.types,
             "typeJa": TYPE_JA, "abilityJa": {a: nk(ab_ja.get(a, a)) for a in abilities},
-            "battleCols": meta["battle_cols"], "pvCols": meta["pv_cols"], "opVocab": meta["op_vocab"],
-            "valTop1": meta["val_top1"], "sampleTeam": parse_team(args.team, dex),
+            "battleCols": meta.get("battle_cols", []), "pvCols": meta.get("pv_cols", []), "opVocab": meta.get("op_vocab", []),
+            "valTop1": meta.get("val_top1", 0), "sampleTeam": parse_team(args.team, dex),
             "items": {k: {"ja": item_ja(k, v), "en": v["name"], "mega": v["mega"]} for k, v in raw["items"].items()},
             "natures": {k: {"ja": NATURE_JA.get(k, v["name"]), "en": v["name"], "plus": v["plus"], "minus": v["minus"]}
                         for k, v in raw["natures"].items()}}
@@ -257,9 +259,10 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    models = {k: compact_model(os.path.join(args.models, k + ".txt")) for k in ("battle", "bring", "lead")}
-    with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
-        json.dump(models, f, separators=(",", ":"))
+    if not args.skip_models:
+        models = {k: compact_model(os.path.join(args.models, k + ".txt")) for k in ("battle", "bring", "lead")}
+        with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
+            json.dump(models, f, separators=(",", ":"))
     missing = [s["en"] for s in species.values() if s["ja"] == s["en"]]
     print(f"ポケモン {len(species)} / 技 {len(moves)} / 日本語名が見つからず英語のまま: {len(missing)} {missing[:10]}")
     print("技で英語のまま:", [m["en"] for m in moves.values() if m["ja"] == m["en"]][:10])
