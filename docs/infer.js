@@ -103,8 +103,10 @@
     const r = this.rolls(att, o.me, o.move, o.crit, o.field, false);
     if (!r) return true;
     const dmg = o.before - o.after;
-    if (o.after <= 0 || o.endured) return r.max >= o.before;
-    return r.exact ? r.list.includes(dmg) : (dmg >= r.min && dmg <= r.max);
+    if (o.after <= 0 || o.endured) return r.max >= o.before - (o.tolHP || 0);
+    // tolHP: 自分のHPの入れまちがい・食べ残しなどのずれを、何HPまで許すか
+    const t = o.tolHP || 0;
+    return r.exact ? r.list.some(x => Math.abs(x - dmg) <= t) : (dmg >= r.min - t && dmg <= r.max + t);
   };
   P.checkSpe = function (opp, o, nat, item, ab, ssp) {
     const op = this.speed(this.oppSpec(opp, o, nat, item, ab, {spe: ssp}), o.field, o.field.opConds);
@@ -204,8 +206,9 @@
     };
     const defOk = (o, r, hp) => {
       if (!r) return true;
-      const mx = this.maxHP(this.obsSpecies(opp, o), hp), lo = o.before - o.after - 1, hi = o.before - o.after + 1;
-      if (o.after <= 0 || o.endured) return r.max / mx * 100 >= o.before - 1;
+      // tol: 入れたHPの幅(%が見えるなら1、バーの目分量なら3)
+      const tol = o.tol || 1, mx = this.maxHP(this.obsSpecies(opp, o), hp), lo = o.before - o.after - tol, hi = o.before - o.after + tol;
+      if (o.after <= 0 || o.endured) return r.max / mx * 100 >= o.before - tol;
       if (!r.exact) return r.max / mx * 100 >= lo && r.min / mx * 100 <= hi;
       return r.list.some(x => { const p = x / mx * 100; return p >= lo && p <= hi; });
     };
