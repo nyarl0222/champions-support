@@ -37,18 +37,25 @@
     const D = this.D, s = D.species[spec.species];
     const opt = {level: 50, nature: (D.natures[spec.nature] || {}).en || 'Serious',
       evs: Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, spec.sp || {}),
-      ability: spec.ability ? this.abEn[spec.ability] : s.abEn[0], boosts: Object.assign({}, spec.boosts || {}), status: spec.status || ''};
+      ability: spec.ability === '_none' ? 'No Ability' : spec.ability ? this.abEn[spec.ability] : s.abEn[0], boosts: Object.assign({}, spec.boosts || {}), status: spec.status || ''};
     if (spec.item && spec.item !== '_none' && D.items[spec.item]) opt.item = D.items[spec.item].en;
     if (spec.curHP != null) opt.curHP = spec.curHP;
     if (!this.gen.species.get(spec.species)) opt.overrides = {name: s.en, types: s.types, baseStats: s.bs, weightkg: s.w || 50, abilities: {0: s.abEn[0]}};
+    // 対戦中にタイプが変わったとき(へんげんじざい・みずびたしなど)
+    // (calc はタイプを2つまで見る。もりののろい・ハロウィンで3つ目が付いても、3つ目は数えない)
+    if (spec.types && spec.types.length) opt.overrides = Object.assign(opt.overrides || {}, {types: spec.types.slice(0, 2)});
+    // 倒れた味方の数(そうだいしょう・おはかまいり)
+    if (spec.alliesFainted) opt.alliesFainted = spec.alliesFainted;
     return new this.C.Pokemon(this.gen, s.en, opt);
   };
-  P.move = function (mid, crit) {
+  P.move = function (mid, crit, bp) {
     const m = this.D.moves[mid], opt = {isCrit: !!crit};
     if (!this.gen.moves.get(mid)) {
       const flags = {}; (m.flags || []).forEach(f => { flags[f] = 1; });
       opt.overrides = {name: m.en, basePower: m.bp, type: m.type, category: m.cat, flags, priority: m.pri, target: m.target === 'self' ? 'self' : 'normal'};
     }
+    // 状況で威力が変わる技(しっぺがえし・ふんどのこぶしなど)は、アプリが決めた威力にする
+    if (bp) opt.overrides = Object.assign(opt.overrides || {}, {basePower: bp});
     return new this.C.Move(this.gen, m.en, opt);
   };
   P.field = function (f, attackerIsMe) {
@@ -58,12 +65,16 @@
       attackerSide: attackerIsMe ? me : op, defenderSide: attackerIsMe ? op : me});
   };
   // 16通りの乱数のダメージ(連続技などは最小と最大だけ)
-  P.rolls = function (att, def, mid, crit, field, attackerIsMe) {
-    const key = JSON.stringify([att, def, mid, crit, field, attackerIsMe]);
+  P.rolls = function (att, def, mid, crit, field, attackerIsMe, bp) {
+    const key = JSON.stringify([att, def, mid, crit, field, attackerIsMe, bp || 0]);
     if (this.cache.has(key)) return this.cache.get(key);
     let out = null;
     try {
-      const r = this.C.calculate(this.gen, this.poke(att), this.poke(def), this.move(mid, crit), this.field(field, attackerIsMe));
+      const A = this.poke(att), Df = this.poke(def);
+      // しっぺがえし・でんげきくちばし・エラがみは、calc が素の素早さで行動順を決めて威力を2倍にする。
+      // アプリが行動順から威力を決めたときは、calc の2倍を打ち消す
+      if (bp && ORDER_BP[mid]) { const first = A.stats.spe > Df.stats.spe; if (ORDER_BP[mid] === 'last' ? !first : first) bp = bp / 2; }
+      const r = this.C.calculate(this.gen, A, Df, this.move(mid, crit, bp), this.field(field, attackerIsMe));
       const d = r.damage;
       if (typeof d === 'number') out = {list: [d], min: d, max: d, exact: true};
       else if (Array.isArray(d) && typeof d[0] === 'number') out = {list: d.slice(), min: Math.min(...d), max: Math.max(...d), exact: true};
@@ -73,6 +84,7 @@
     this.cache.set(key, out);
     return out;
   };
+  const ORDER_BP = {payback: 'last', boltbeak: 'first', fishiousrend: 'first'};
   P.maxHP = function (species, hpSP) { const b = this.D.species[species].bs.hp; return b === 1 ? 1 : b + hpSP + 75; };
   P.speed = function (spec, f, side) {
     const s = this.D.species[spec.species], n = this.D.natures[spec.nature] || {};
@@ -95,12 +107,12 @@
   P.obsSpecies = function (opp, o) { return o.opSpecies && this.D.species[o.opSpecies] ? o.opSpecies : opp.species; };
   P.oppSpec = function (opp, o, nat, item, ab, sp) {
     const sid = this.obsSpecies(opp, o), s = this.D.species[sid];
-    return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: s.mega ? s.ab[0] : ab, boosts: o.opBoosts, status: o.opStatus};
+    return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: o.opAbility || (s.mega ? s.ab[0] : ab), boosts: o.opBoosts, status: o.opStatus, types: o.opTypes || undefined, alliesFainted: o.opFainted || 0};
   };
   P.checkOff = function (opp, o, nat, item, ab, asp) {
     const a = this.offStat(o.move), sp = {}; if (a) sp[a] = asp;
     const att = this.oppSpec(opp, o, nat, item, ab, sp);
-    const r = this.rolls(att, o.me, o.move, o.crit, o.field, false);
+    const r = this.rolls(att, o.me, o.move, o.crit, o.field, false, o.bp);
     if (!r) return true;
     const dmg = o.before - o.after;
     if (o.after <= 0 || o.endured) return r.max >= o.before - (o.tolHP || 0);
@@ -134,7 +146,13 @@
       if (o.kind === 'def' && m && m.cat === 'Special') set.add('assaultvest');
       if (o.kind === 'spe') set.add('choicescarf');
     }
-    return [...set].filter(x => x === '_none' || D.items[x]);
+    return [...set].filter(x => (x === '_none' || D.items[x]) && !this.ruledOut(opp, x));
+  };
+  // 対戦の様子から、持っていないと分かった持ち物(違う技を続けて出した → こだわりではない、変化技を出した → チョッキではない)
+  P.ruledOut = function (opp, it) {
+    if (opp.notChoice && /^choice/.test(it)) return true;
+    if (opp.notAV && it === 'assaultvest') return true;
+    return false;
   };
   // 持ち物のうち、その記録の計算に関係するものだけを区別する(関係ないものは「なし」と同じ)
   P.itemKey = function (item, o) {
@@ -167,7 +185,7 @@
     const m = this.D.moves[mid] || {}, out = ['_none'];
     for (const [it] of this.usageItems(opp.species, 0.2)) {
       const o = {kind, move: mid};
-      if (this.itemEffect(it, o) !== '_none') out.push(it);
+      if (this.itemEffect(it, o) !== '_none' && !this.ruledOut(opp, it)) out.push(it);
     }
     return out;
   };
@@ -200,7 +218,7 @@
         const sp = {}; sp[st] = v;
         const def = this.oppSpec(opp, o, this.canonNat(st, e), ik, ab, sp);
         if (o.before < 100) def.curHP = 1; // 満タンで効く特性(マルチスケイルなど)を外すため
-        memo.set(k, this.rolls(o.me, def, o.move, o.crit, o.field, true));
+        memo.set(k, this.rolls(o.me, def, o.move, o.crit, o.field, true, o.bp));
       }
       return memo.get(k);
     };
@@ -306,17 +324,17 @@
   };
   // 自分の技 → 相手: 相手の最大HPに対する割合 {lo, hi, notes}
   // notes: 'balloon'(ふうせんなら無効) / 'sash'(きあいのタスキなら耐える) / 'sturdy'(がんじょうなら耐える)
-  P.rangeVsOpp = function (meSpec, opp, mid, field, res) {
+  P.rangeVsOpp = function (meSpec, opp, mid, field, res, bp) {
     const st = this.defStat(mid); if (!st) return null;
     const m = this.D.moves[mid], s = this.D.species[opp.species], notes = new Set();
     let lo = Infinity, hi = -Infinity;
     for (const c of this.oppCorners(opp, res, st, 'def', mid)) {
       if (c.item === 'airballoon' && m.type === 'Ground' && !opp.itemGone) { notes.add('balloon'); continue; }
       const spLo = {hp: c.hpHi}, spHi = {hp: c.hpLo}; spLo[st] = c.hi; spHi[st] = c.lo;
-      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: s.mega ? s.ab[0] : c.ab, boosts: opp.boosts, status: opp.status};
+      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0};
       if (opp.hp < 1) base.curHP = 1;
-      const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo}), mid, false, field, true);
-      const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi}), mid, false, field, true);
+      const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo}), mid, false, field, true, bp);
+      const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi}), mid, false, field, true, bp);
       if (!a || !b) continue;
       lo = Math.min(lo, a.min / this.maxHP(opp.species, c.hpHi) * 100);
       hi = Math.max(hi, b.max / this.maxHP(opp.species, c.hpLo) * 100);
@@ -330,14 +348,14 @@
     return {lo, hi, notes: [...notes]};
   };
   // 相手の技 → 自分: ダメージの実数 [最小, 最大]
-  P.rangeFromOpp = function (opp, meSpec, mid, field, res) {
+  P.rangeFromOpp = function (opp, meSpec, mid, field, res, bp) {
     const st = this.offStat(mid), s = this.D.species[opp.species];
     let lo = Infinity, hi = -Infinity;
     for (const c of this.oppCorners(opp, res, st, 'off', mid)) {
-      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: s.mega ? s.ab[0] : c.ab, boosts: opp.boosts, status: opp.status};
+      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0};
       const spLo = {}, spHi = {}; if (st) { spLo[st] = c.lo; spHi[st] = c.hi; }
-      const a = this.rolls(Object.assign({}, base, {sp: spLo}), meSpec, mid, false, field, false);
-      const b = this.rolls(Object.assign({}, base, {sp: spHi}), meSpec, mid, false, field, false);
+      const a = this.rolls(Object.assign({}, base, {sp: spLo}), meSpec, mid, false, field, false, bp);
+      const b = this.rolls(Object.assign({}, base, {sp: spHi}), meSpec, mid, false, field, false, bp);
       if (!a || !b) continue;
       lo = Math.min(lo, a.min); hi = Math.max(hi, b.max);
     }

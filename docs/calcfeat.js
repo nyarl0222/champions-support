@@ -57,7 +57,7 @@
   P.form = function (m) {
     const to = this.megaPlan(m); if (!to) return m;
     const s = this.D.species[to];
-    return Object.assign({}, m, {species: to, ability: s.ab[0], item: s.stone || this.K.stoneOf(to), itemGone: false, megaFrom: m.species});
+    return Object.assign({}, m, {species: to, ability: s.ab[0], abilityNow: null, typesNow: null, item: s.stone || this.K.stoneOf(to), itemGone: false, megaFrom: m.species});
   };
   P.spec = function (m) {
     const st = m.set || this.stdSet(m.species);
@@ -65,7 +65,10 @@
     const sd = this.D.species[m.species];
     // メガシンカした姿の特性は1つだけ(元の姿の特性は引き継がない)
     const spec = {species: m.species, nature: st.nature, sp: Object.assign({}, st.sp), item: m.itemGone ? null : (m.item || null),
-      ability: sd && sd.mega ? sd.ab[0] : (m.ability || null), boosts: Object.assign({}, m.boosts || {}), status: m.status || ''};
+      ability: m.abilityNow || (sd && sd.mega ? sd.ab[0] : (m.ability || null)), boosts: Object.assign({}, m.boosts || {}), status: m.status || ''};
+    // 対戦中に変わったタイプ・倒れた味方の数(メガシンカした姿ではタイプの変化は消える)
+    if (m.typesNow) spec.types = m.typesNow.slice();
+    if (m.alliesDown) spec.alliesFainted = m.alliesDown;
     spec.curHP = Math.max(1, Math.round((m.hp == null ? 1 : m.hp) * mx));
     return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx))};
   };

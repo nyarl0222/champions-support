@@ -102,12 +102,13 @@
       n = n.slice(0, i) + '\u0000'.repeat(e.k.length) + n.slice(i + e.k.length);
     }
     // 名前の前半だけ(「ガブ」「カイリュ」など)でも、ひとつに決まればそのポケモンとみなす
+    // (「タイプ」「ダメージ」などのよく使う言葉は、ポケモンの名前の一部とみなさない。2文字はあだ名だけ)
     if (!found.some(e => e.kind === 'species')) {
-      const runs = n.match(/[ァ-ヴー]{2,}/g) || [];
+      const runs = n.replace(COMMON_WORDS, m => '\u0000'.repeat(m.length)).match(/[ァ-ヴー]{2,}/g) || [];
       for (const run of runs) {
         let hit = null;
         for (let L = run.length; L >= 2 && !hit; L--) {
-          const pre = run.slice(0, L), c = this.speciesPrefix(pre);
+          const pre = run.slice(0, L), c = L >= 3 || NICK[pre] ? this.speciesPrefix(pre) : null;
           if (c) hit = c;
         }
         if (hit) { found.push({pos: n.indexOf(run), kind: 'species', id: hit, k: run, fuzzy: true}); break; }
@@ -118,6 +119,7 @@
     return {all: found, species: by('species'), moves: by('move'), items: by('item'), abilities: by('ability'), types: by('type')};
   };
 
+  const COMMON_WORDS = /タイプ|ダメージ|メガシンカ|ターン|スピード|ポケモン|パーティー?|チーム|ランク|レート|アイテム|ポイント|ステータス|スキル|テラス|コマンド|ルール|シングル|ダブル|バトル|ボタン|カウンター|サイクル|エース|アタッカー|サポート|トップ|ベスト|レベル|ミス|パターン|リスク|チャンス|プラン|メリット|デメリット|ライン/g;
   const NICK = {'ガブ': 'garchomp', 'ドラパ': 'dragapult', 'ミミ': 'mimikyu', 'サーフ': 'gholdengo', 'リザ': 'charizard', 'ゲンガ': 'gengar', 'バンギ': 'tyranitar', 'ハッサ': 'scizor', 'カバ': 'hippowdon', 'ボーマン': 'salamence', 'メタグロ': 'metagross', 'グソク': 'golisopod', 'アシレ': 'primarina', 'ラティ': 'latios', 'ルカリ': 'lucario'};
   P.speciesPrefix = function (pre) {
     if (NICK[pre] && this.D.species[NICK[pre]]) return NICK[pre];
@@ -651,23 +653,26 @@
   // 場のポケモンのタイプ相性
   P.typeBattle = function (ctx, ent, isOpp) {
     const D = this.D, K = this.K, op = ctx.op, me = ctx.me;
-    const opS = D.species[op.lite.species], opAb = opS.mega ? opS.ab[0] : op.ability || (opS.ab.length === 1 ? opS.ab[0] : null);
+    const opS = D.species[op.lite.species], opAb = op.lite.abilityNow || (opS.mega ? opS.ab[0] : op.ability || (opS.ab.length === 1 ? opS.ab[0] : null));
+    // 対戦中に変わったタイプ(へんげんじざい・みずびたしなど)があればそちら
+    const opT = (op.lite.types || opS.types).filter(t => t !== '???');
     if (ent.types.length) {
-      const t = ent.types[0], e = this.eff(t, opS.types, opAb);
-      return p(`${esc(this.tn(t))}の技は、相手の${esc(this.sn(op.lite.species))}(${esc(this.tl(opS.types))})に<b>${e === 0 ? '効きません' : e >= 4 ? '4倍で効きます' : e >= 2 ? '効果抜群です' : e < 1 ? 'いまひとつです' : '普通に効きます'}</b>。`) + (opS.ab.some(a => AB_IMMUNE[a] === t) && !opAb ? mini(`特性が${esc(this.an(opS.ab.find(a => AB_IMMUNE[a] === t)))}なら効きません。`) : '');
+      const t = ent.types[0], e = this.eff(t, opT, opAb);
+      return p(`${esc(this.tn(t))}の技は、相手の${esc(this.sn(op.lite.species))}(${esc(this.tl(opT))})に<b>${e === 0 ? '効きません' : e >= 4 ? '4倍で効きます' : e >= 2 ? '効果抜群です' : e < 1 ? 'いまひとつです' : '普通に効きます'}</b>。`) + (opS.ab.some(a => AB_IMMUNE[a] === t) && !opAb ? mini(`特性が${esc(this.an(opS.ab.find(a => AB_IMMUNE[a] === t)))}なら効きません。`) : '');
     }
     if (ent.moves.length) {
-      const m = ent.moves[0], a = K.rangeVsOpp(me.spec, op.lite, m, ctx.fld, op.inf), e = this.eff(D.moves[m].type, opS.types, opAb);
+      const m = ent.moves[0], a = K.rangeVsOpp(me.spec, op.lite, m, ctx.fld, op.inf), e = this.eff(D.moves[m].type, opT, opAb);
       return p(`${esc(this.mn(m))}(${esc(this.tn(D.moves[m].type))})は相手に${e === 0 ? '<b>効きません</b>' : e >= 2 ? '<b>効果抜群</b>です' : e < 1 ? 'いまひとつです' : '普通に効きます'}。`) + (a && a.hi > 0 ? p(`ダメージは${Math.floor(a.lo)}〜${Math.ceil(a.hi)}%です。`) : '');
     }
     const target = isOpp || !/自分|じぶん|こっち|私|僕|俺/.test(ctx._q || '') ? 'op' : 'me';
     if (target === 'op') {
-      const sup = ctx.cands.filter(c => c.kind === 'move' && D.moves[c.id].cat !== 'Status' && this.eff(D.moves[c.id].type, opS.types, opAb) >= 2).map(c => esc(c.name));
-      return p(`相手の${esc(this.sn(op.lite.species))}(${esc(this.tl(opS.types))}${op.plan ? '・メガシンカ後の見込み' : ''})のタイプ相性:`) + this.chartHtml(opS.types, opAb) +
+      const sup = ctx.cands.filter(c => c.kind === 'move' && D.moves[c.id].cat !== 'Status' && this.eff(D.moves[c.id].type, opT, opAb) >= 2).map(c => esc(c.name));
+      return p(`相手の${esc(this.sn(op.lite.species))}(${esc(this.tl(opT))}${op.plan ? '・メガシンカ後の見込み' : ''})のタイプ相性:`) + this.chartHtml(opT, opAb) +
         (sup.length ? p(`あなたの技で抜群なのは: <b>${sup.join('、')}</b>`) : p('あなたの今の技には、抜群のものはありません。'));
     }
     const s = D.species[me.spec.species];
-    return p(`あなたの${esc(me.name)}(${esc(this.tl(s.types))})のタイプ相性:`) + this.chartHtml(s.types, me.spec.ability);
+    const myT = (me.spec.types || s.types).filter(t => t !== '???');
+    return p(`あなたの${esc(me.name)}(${esc(this.tl(myT))})のタイプ相性:`) + this.chartHtml(myT, me.spec.ability);
   };
   // 1対1の打ち合い
   P.matchup = function (ctx) {
