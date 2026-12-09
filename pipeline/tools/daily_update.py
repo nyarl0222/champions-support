@@ -88,12 +88,29 @@ def main():
         os.makedirs("data", exist_ok=True)
         os.makedirs("app_build", exist_ok=True)
         run(["node", "tools/export_dex.js", args.ps, "data/dex_champions.json"])
-        run([py, "fetch_replays.py", "--format", cur, "--min-rating", "1000", "--max", str(args.cur_max), "--workers", str(args.workers)])
+        # リプレイ集め: Showdownにつながらない日も、保存済みのリプレイで学び直す
+        warns = []
+        def fetch(cmd, fmt):
+            try:
+                run(cmd, timeout=1800)
+                return True
+            except Exception as e:
+                warns.append(f"{fmt} のリプレイを取れませんでした({type(e).__name__})。保存済みの分を使います")
+                print("警告:", warns[-1], flush=True)
+                return False
+        fetch([py, "fetch_replays.py", "--format", cur, "--min-rating", "1000", "--max", str(args.cur_max), "--workers", str(args.workers)], cur)
         formats = [cur]
         if prev:
-            run([py, "fetch_replays.py", "--format", prev, "--min-rating", str(args.min_rating), "--max", str(args.prev_max), "--workers", str(args.workers)])
+            # 前のレギュレーションはもう新しい対戦が増えないので、一度集めきったら取り直さない
+            done = os.path.join("data", "replays", prev, ".done")
+            if not os.path.exists(done):
+                if fetch([py, "fetch_replays.py", "--format", prev, "--min-rating", str(args.min_rating), "--max", str(args.prev_max), "--workers", str(args.workers)], prev) \
+                        and len(glob.glob(f"data/replays/{prev}/*.json")) >= 500:
+                    open(done, "w").write(datetime.datetime.now().isoformat())
             if glob.glob(f"data/replays/{prev}/*.json"):
                 formats.append(prev)
+        if warns:
+            report["warnings"] = warns
         report["replays"] = {f: len(glob.glob(f"data/replays/{f}/*.json")) for f in formats}
         # アプリ用の基本データ(ポケモン・技・使用率)を先に作る(正確なダメージ計算の特徴量に使う)
         run(["node", "tools/export_app.js", args.ps, cur, "app_build/app_dex_raw.json"])

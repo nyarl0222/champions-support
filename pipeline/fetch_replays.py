@@ -23,7 +23,7 @@ def get_json(url, tries=3):
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=20) as r:
                 return json.loads(r.read().decode("utf-8"))
         except Exception as e:  # 一時的なエラーは少し待って再試行
             if i == tries - 1:
@@ -46,7 +46,12 @@ def main():
     ids = []
     page = 1
     while len(ids) < args.max:
-        res = get_json(SEARCH.format(fmt=args.format, page=page))
+        try:
+            res = get_json(SEARCH.format(fmt=args.format, page=page))
+        except Exception as e:
+            # 検索が止まっても、そこまでに見つけた分と保存済みの分で続ける
+            print(f"検索 {page} ページ目で失敗したので、ここまでの分で続けます: {e}")
+            break
         time.sleep(args.delay)
         if not res:
             break
