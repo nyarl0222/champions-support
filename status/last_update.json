@@ -1,20 +1,20 @@
 {
  "ok": true,
- "started": "2026-12-09T22:43:33.195900+09:00",
+ "started": "2026-12-09T23:49:45.721269+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
  "replays": {
-  "gen9championsbssregmd": 605,
+  "gen9championsbssregmd": 650,
   "gen9championsbssregmc": 4265
  },
  "minRating": 1250,
- "decisions": 76831,
- "valTop1": 0.7320393408454374,
- "valMaxDmg": 0.5613235198332573,
- "pvOverlap": 2.062730627306273,
- "pvLead": 0.47158671586715867,
+ "decisions": 76944,
+ "valTop1": 0.7323678399792181,
+ "valMaxDmg": 0.5614365502013249,
+ "pvOverlap": 2.0589101620029453,
+ "pvLead": 0.4734904270986745,
  "sampleTeamValid": true,
  "sampleTeamProblems": "",
- "finished": "2026-12-09T22:47:28.367839+09:00"
+ "finished": "2026-12-09T23:52:33.879477+09:00"
 }
