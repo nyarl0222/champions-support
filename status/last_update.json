@@ -1,11 +1,11 @@
 {
  "ok": true,
- "started": "2026-12-09T20:27:26.794004+09:00",
+ "started": "2026-12-09T21:28:58.504267+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
  "replays": {
-  "gen9championsbssregmd": 604,
+  "gen9championsbssregmd": 605,
   "gen9championsbssregmc": 4265
  },
  "minRating": 1250,
@@ -16,5 +16,5 @@
  "pvLead": 0.47158671586715867,
  "sampleTeamValid": true,
  "sampleTeamProblems": "",
- "finished": "2026-12-09T20:32:05.589564+09:00"
+ "finished": "2026-12-09T21:43:28.529651+09:00"
 }
