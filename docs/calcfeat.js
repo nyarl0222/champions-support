@@ -73,6 +73,8 @@
   // 相手が使いそうな攻撃技: 見えた技 + 足りない分は上位勢がよく使う技
   P.likelyMoves = function (m) {
     const D = this.D, dmg = x => D.moves[x] && D.moves[x].cat !== 'Status';
+    // こだわり系の持ち物で技が固定されている相手は、その技だけ
+    if (m.locked && D.moves[m.locked]) return dmg(m.locked) ? [m.locked] : [];
     const out = (m.moves || []).filter(dmg);
     const s = D.species[m.species], u = D.usage && s ? D.usage[s.base] : null;
     if (u && (m.moves || []).length < 4) for (const [k] of u.moves) { if (out.length >= 4) break; if (dmg(k) && !out.includes(k)) out.push(k); }

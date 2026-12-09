@@ -101,11 +101,30 @@
       found.push(Object.assign({pos: i}, e));
       n = n.slice(0, i) + '\u0000'.repeat(e.k.length) + n.slice(i + e.k.length);
     }
+    // 名前の前半だけ(「ガブ」「カイリュ」など)でも、ひとつに決まればそのポケモンとみなす
+    if (!found.some(e => e.kind === 'species')) {
+      const runs = n.match(/[ァ-ヴー]{2,}/g) || [];
+      for (const run of runs) {
+        let hit = null;
+        for (let L = run.length; L >= 2 && !hit; L--) {
+          const pre = run.slice(0, L), c = this.speciesPrefix(pre);
+          if (c) hit = c;
+        }
+        if (hit) { found.push({pos: n.indexOf(run), kind: 'species', id: hit, k: run, fuzzy: true}); break; }
+      }
+    }
     found.sort((a, b) => a.pos - b.pos);
     const by = k => found.filter(e => e.kind === k).map(e => e.id);
     return {all: found, species: by('species'), moves: by('move'), items: by('item'), abilities: by('ability'), types: by('type')};
   };
 
+  const NICK = {'ガブ': 'garchomp', 'ドラパ': 'dragapult', 'ミミ': 'mimikyu', 'サーフ': 'gholdengo', 'リザ': 'charizard', 'ゲンガ': 'gengar', 'バンギ': 'tyranitar', 'ハッサ': 'scizor', 'カバ': 'hippowdon', 'ボーマン': 'salamence', 'メタグロ': 'metagross', 'グソク': 'golisopod', 'アシレ': 'primarina', 'ラティ': 'latios', 'ルカリ': 'lucario'};
+  P.speciesPrefix = function (pre) {
+    if (NICK[pre] && this.D.species[NICK[pre]]) return NICK[pre];
+    if (!this._pre) { this._pre = Object.entries(this.D.species).filter(([, s]) => !s.battleOnly && !s.mega).map(([id, s]) => [kata(s.ja), id]); }
+    const c = this._pre.filter(([k]) => k.startsWith(pre));
+    return c.length === 1 ? c[0][1] : null;
+  };
   // ---------- タイプ相性 ----------
   P.eff = function (atk, defTypes, ability) {
     if (ability && AB_IMMUNE[ability] === atk) return 0;
@@ -208,6 +227,14 @@
     return r.length ? `いちばん効いているのは${r.join('と')}です。` : '';
   };
 
+  // 確定数: 今の残りHP(%)を、1回のダメージの範囲(%)で何回で削りきるか
+  const hitsLabel = (lo, hi, hp) => {
+    if (!(hi > 0)) return '';
+    const a = Math.ceil(hp / hi - 1e-9), b = Math.ceil(hp / Math.max(lo, 1e-9) - 1e-9);
+    if (a > 4) return '';
+    return a === b ? `確定${a}発` : `乱数${a}発`;
+  };
+  Explainer.hitsLabel = hitsLabel;
   // 候補ひとつの事実(ダメージ・倒せるか・行動順・1ターン先)
   P.facts = function (c, ctx) {
     const out = [], cf = c.cf || {};
@@ -218,7 +245,8 @@
       else if (c.range) {
         const hp = ctx.op.hp * 100;
         let t = `相手のHPを<b>${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%</b>削れる見込みです。相手の残りは${r0(hp)}%なので、`;
-        if (c.range[0] >= hp) t += '<b>確定で倒せます</b>'; else if (c.range[1] >= hp) t += `<b>倒せる可能性があります</b>${Number.isFinite(cf.cf_ko) ? `(乱数で約${pc(cf.cf_ko)})` : ''}`; else t += '1回では倒しきれません';
+        const hl = hitsLabel(c.range[0], c.range[1], hp);
+        if (c.range[0] >= hp) t += '<b>確定で倒せます</b>'; else if (c.range[1] >= hp) t += `<b>倒せる可能性があります</b>${Number.isFinite(cf.cf_ko) ? `(乱数で約${pc(cf.cf_ko)})` : ''}`; else t += `1回では倒しきれません${hl ? `(<b>${hl}</b>)` : ''}`;
         out.push(t + '。');
         if (c.notes && c.notes.length) out.push(c.notes.join('・') + '。');
       }
@@ -277,6 +305,8 @@
   P.answer = function (q, ctx) {
     q = String(q || '').trim();
     const n = kata(q), ent = this.entities(q), mem = this.mem;
+    if (!ent.species.length && mem.species && /それ|その|こいつ|そいつ|あいつ|さっきの|ソレ|ソノ|コイツ|ソイツ/.test(q)) ent.species.push(mem.species);
+    if (ent.species.length) mem.species = ent.species[0];
     const out = r => { mem.last = q; return r; };
     if (!n) return out({html: this.help(ctx), chips: this.defaultChips(ctx)});
     // 雑談
@@ -362,6 +392,11 @@
     if (rk && !rc) return ret(p(`候補は${cands.length}つだけです。`));
     if (rc && /違|比べ|くらべ|クラベ|差/.test(q + n)) return ask(rc === top ? top : rc, rc === top ? second : top);
     if (rc) return ask(rc);
+    if (/交代読み|引き読み|ひき読み|交換読み|読んで/.test(q)) { mem.topic = 'swread'; return ret(this.switchRead(ctx), ['相手は交代しそう?', 'どうする?', '相手の残りの技は?']); }
+    if (/残り.*技|ほか.*技|他.*技|技.*(残|ほか|他)|持ってそう|何を覚え|なにをおぼえ/.test(q)) { mem.topic = 'rest'; return ret(this.oppRest(ctx)); }
+    if (/交代しそう|引きそう|ひきそう|交換しそう|逃げそう|下げそう|引いてくる|交代してくる/.test(q)) { mem.topic = 'oppnext'; return ret(this.oppPredHtml(ctx) || this.oppNext(ctx), ['交代読みなら?', 'どうする?', '相手が交代したら?']); }
+    // ポケモンの素早さ・弱点・特性などは図鑑の答えにまかせる
+    if (ent.species.length && /素早|すばや|スバヤ|弱点|ジャクテン|特性|種族値|タイプ|何族/.test(q + n) && !/相手|自分|あいて|じぶん|こっち/.test(q)) return null;
     // メガシンカ
     if (MEGA_RE.test(n)) { mem.topic = 'mega'; return ret(this.megaBattle(ctx, ent, isOpp), ['勝てる?', 'どっちが速い?', '倒される?', 'どうする?']); }
     // 名前が出てきた候補(技・交代先)。「〇〇が来たら」は相手のポケモンのこと
@@ -401,7 +436,8 @@
     if (/倒さ|やられ|ヤラレ|耐え|たえ|タエ|危|やば|ヤバ|負け|落ち|死|しぬ|受け/.test(q + n)) { mem.topic = 'danger'; return ret(this.danger(ctx)); }
     if (/倒せ|たおせ|タオセ|落とせ|確定|乱数|一撃|ワンパン|削れ/.test(q + n)) { mem.topic = 'ko'; return ret(this.koList(ctx)); }
     if (/型|持ち物|もちもの|モチモノ|性格|せいかく|振|ポイント|特性|とくせい|努力|調整|スカーフ|タスキ/.test(q + n)) { mem.topic = 'set'; return ret(ctx.inferHtml || p('相手の型の情報がまだありません。'), ['相手がスカーフだったら?', 'どっちが速い?', '倒される?']); }
-    if (/相手.*(技|わざ|ワザ|次|なに|何)|読み|予想|予測|何して|なにして|何をして|何打|なにう/.test(q)) { mem.topic = 'oppnext'; return ret(this.oppNext(ctx)); }
+    if (/相手.*(技|わざ|ワザ|次|なに|何)|読み|予想|予測|何して|なにして|何をして|何打|なにう/.test(q)) { mem.topic = 'oppnext'; return ret(this.oppNext(ctx), ['交代読みなら?', '相手の残りの技は?', '倒される?']); }
+    if (/先制/.test(q)) { mem.topic = 'prio'; return ret(this.prioHtml(ctx)); }
     if (/ダメ|計算|削|けず|一覧|何%|なん%|何パー/.test(q)) { mem.topic = 'dmg'; return ret(this.damageList(ctx)); }
     if (/どうす|おすすめ|オススメ|何す|なにす|何を|どれ|次|つぎ|ベスト|最善|正解|迷/.test(q + n)) { mem.cand = top; mem.topic = 'cand'; return ret(this.summaryTop(ctx), ['なんで?', '2位との違いは?', '勝てる?', '倒される?']); }
     if (/なぜ|なんで|ナンデ|どうして|理由|根拠|詳しく|くわしく|もっと/.test(q + n)) {
@@ -416,7 +452,7 @@
     const c = ctx.cands, top = c[0], second = c[1];
     let h = p(`おすすめは<b>${esc(top.name)}</b>です(おすすめ度 ${pc(top.p)})。${this.whyLine(top, second)}`);
     h += list(this.facts(top, ctx).slice(0, 3));
-    if (second && top.p - second.p < 0.12) h += p(`2位の「${esc(second.name)}」(${pc(second.p)})も近い点数で、上位勢でも分かれそうな場面です。`);
+    if (second && top.p - second.p < 0.12) h += p(`<b>迷いどころ</b>です。2位の「${esc(second.name)}」(${pc(second.p)})も近い点数で、上位勢でも分かれそうな場面です。${this.whyLine(second, top) ? `2位のほうは、${this.whyLine(second, top).replace('いちばん効いているのは', '')}` : ''}`);
     else if (second) h += p(`2位は「${esc(second.name)}」(${pc(second.p)})です。`);
     if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
     return h;
@@ -447,8 +483,16 @@
     h += p(`あなたの${esc(ctx.me.name)}の残りHPは ${cur} です。相手の技で受けるダメージ:`);
     h += list(t.map(x => x.hi <= 0 ? `${esc(x.name)}: 効きません` : `${esc(x.name)}: ${x.lo}〜${x.hi}(${x.loP}〜${x.hiP}%)${x.lo >= cur ? ' → <b>確定で倒されます</b>' : x.hi >= cur ? ' → <b>倒される可能性あり</b>' : ' → 耐えます'}`));
     if (ctx.sash) h += p('きあいのタスキ・がんじょうで、満タンからなら1回は耐えます。');
+    if ((ctx.prioWarn || []).length) h += p(`<b>先制技にも注意</b>: ${ctx.prioWarn.map(x => `${esc(this.mn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(後から動いても倒される可能性があります)。`);
     if (guess) h += mini('相手の技はまだ見えていないので、上位勢がよく使う技で計算しています(型は無振り〜特化の範囲)。');
     if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
+    return h;
+  };
+  P.prioHtml = function (ctx) {
+    const pw = ctx.prioWarn || [];
+    const mine = ctx.cands.filter(c => c.kind === 'move' && (this.D.moves[c.id] || {}).pri > 0);
+    let h = pw.length ? p(`<b>注意</b>: 相手の先制技で倒される可能性があります。`) + list(pw.map(x => `${esc(this.mn(x.move))}(${x.seen ? '見えた技' : `上位勢の${pc(x.share)}が採用`}): ${x.lo}〜${x.hi}(残りHP ${ctx.me.cur})`)) : p('相手の先制技(見えた技と、上位勢がよく使う技)で倒される心配は、今のところありません。');
+    if (mine.length) h += p(`あなたの先制技: ${mine.map(c => `${esc(c.name)}${c.range ? ` ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%` : ''}`).join('、')}`);
     return h;
   };
   P.koList = function (ctx) {
@@ -456,11 +500,53 @@
     if (!mv.length) return p('攻撃技の候補がありません。');
     const hp = ctx.op.hp * 100, best = mv.slice().sort((a, b) => b.range[0] - a.range[0])[0];
     let h = p(best.range[0] >= hp ? `<b>${esc(best.name)}で確定で倒せます</b>${best.cf && best.cf.cf_first === 0 ? '(ただし相手が先に動きます)' : ''}。` : mv.some(c => c.range[1] >= hp) ? '乱数しだいで倒せる技があります。' : '今の技では、1回では倒しきれません。');
-    h += p(`相手の残りは ${r0(hp)}% です。`) + list(mv.map(c => `${esc(c.name)}: ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}% → ${c.range[0] >= hp ? '<b>確定で倒せる</b>' : c.range[1] >= hp ? '<b>倒せる可能性あり</b>' : '倒しきれない'}${c.cf && c.cf.cf_first === 0 ? '(ただし相手が先に動く)' : ''}`));
+    h += p(`相手の残りは ${r0(hp)}% です。`) + list(mv.map(c => { const hl = hitsLabel(c.range[0], c.range[1], hp); return `${esc(c.name)}: ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}% → ${c.range[0] >= hp ? '<b>確定で倒せる</b>' : c.range[1] >= hp ? '<b>倒せる可能性あり</b>' : '倒しきれない'}${hl && c.range[0] < hp ? `(${hl})` : ''}${c.cf && c.cf.cf_first === 0 ? '(ただし相手が先に動く)' : ''}`; }));
     return h;
+  };
+  P.oppPredHtml = function (ctx) {
+    const pr = ctx.oppPred; if (!pr || !pr.list.length) return '';
+    const top = pr.list[0];
+    const hasSw = pr.list.some(x => x.kind === 'switch');
+    let h = p(`上位勢の行動をまねたモデルを相手の立場で動かすと、いちばんありそうなのは<b>${esc(top.name)}</b>(${pc(top.p)})です。${!hasSw ? '相手には場に出たことのある控えがまだいないので、交代の見込みは数えていません。' : pr.pSwitch >= 0.25 ? `交代してくる見込みも<b>${pc(pr.pSwitch)}</b>あります。` : `交代してくる見込みは低め(${pc(pr.pSwitch)})です。`}`);
+    h += list(pr.list.slice(0, 5).map(x => `${esc(x.name)}: ${pc(x.p)}`));
+    if (pr.locked) h += p(`相手は${esc(this.inm(pr.locked.item))}で${esc(this.mn(pr.locked.move))}に固定されています。`);
+    return h + mini('相手の技は、見えた技と上位勢がよく使う技(4つまで)、交代先は場に出たことがあるポケモンだけで見込んでいます。');
+  };
+  P.oppRest = function (ctx) {
+    const D = this.D, sid = (D.species[ctx.op.species] || {}).base, u = D.usage ? D.usage[sid] : null, seen = ctx.op.moves || [];
+    if (!u || !u.n) return p('この相手は上位勢の対戦であまり見ないので、残りの技を見込めません。');
+    const rest = u.moves.filter(([k]) => !seen.includes(k)).slice(0, 6);
+    return p(`見えた技: ${seen.length ? seen.map(m => esc(this.mn(m))).join('・') : 'まだなし'}`) + p(`ほかに持っていそうな技(上位勢の${esc(this.sn(sid))}で使われた割合):`) +
+      list(rest.map(([k, v]) => `${esc(this.mn(k))} ${pc(v / u.n)}${D.moves[k] && D.moves[k].pri > 0 ? '(先制技)' : ''}`)) + (seen.length >= 4 ? mini('もう4つ見えているので、ほかの技はありません。') : '');
+  };
+  // 交代読み: 相手が交代してくる見込みも入れた、技ごとのダメージの期待値
+  P.switchRead = function (ctx) {
+    const pr = ctx.oppPred, K = this.K, D = this.D;
+    if (!pr) return p('相手の行動を見込めませんでした。');
+    const sw = pr.list.filter(x => x.kind === 'switch'), stay = 1 - pr.pSwitch;
+    if (!sw.length) return p('相手には、場に出たことのある控えがまだいないので、交代先を見込めません。今の相手への打ち合いで考えてください。') + this.koList(ctx);
+    const rows = ctx.cands.filter(c => c.kind === 'move' && D.moves[c.id].cat !== 'Status').map(c => {
+      const mid = c.range ? (c.range[0] + c.range[1]) / 2 : 0;
+      let ev = stay * Math.min(mid, ctx.op.hp * 100);
+      const parts = [];
+      for (const x of sw) {
+        const lite = this.vsLite(ctx, x.species, x.hp);
+        const a = K.rangeVsOpp(ctx.me.spec, lite, c.id, ctx.fld, null);
+        const m = a ? (a.lo + a.hi) / 2 : 0;
+        ev += x.p * Math.min(m, x.hp * 100);
+        parts.push(`${this.sn(x.species)}に${a ? Math.floor(a.lo) + '〜' + Math.ceil(a.hi) + '%' : '?'}`);
+      }
+      return {c, ev, parts};
+    }).sort((a, b) => b.ev - a.ev);
+    if (!rows.length) return p('攻撃技がありません。');
+    let h = p(`相手が交代する見込みは${pc(pr.pSwitch)}です(${sw.map(x => `${esc(this.sn(x.species))} ${pc(x.p)}`).join('、')})。交代も含めて平均すると、いちばん削れるのは<b>${esc(rows[0].c.name)}</b>です。`);
+    h += list(rows.map(r => `${esc(r.c.name)}: 平均 約${r0(r.ev)}%(交代されたら ${esc(r.parts.join('、'))})`));
+    return h + mini('モデルのおすすめは、交代されたときのことも含めて学んだ点数です。こちらは単純なダメージの平均なので、参考にしてください。');
   };
   P.oppNext = function (ctx) {
     const d = ctx.detail;
+    const pred = this.oppPredHtml(ctx);
+    if (pred) return pred;
     if (!d || !d.opMoves || !d.opMoves.length) return p('相手の技を見込めませんでした。');
     const rows = d.opMoves.map((m, i) => ({m, p: d.pb[i], v: d.vsMe[i]})).sort((a, b) => b.p - a.p);
     return p(`いちばんありそうなのは<b>${esc(this.mn(rows[0].m))}</b>です。相手が選びそうな攻撃技(今のあなたの${esc(ctx.me.name)}へのダメージが大きい技ほど選ばれやすいと見込んでいます):`) +
@@ -680,7 +766,7 @@
       return h;
     };
     // 相手の選出の見込み(相手の立場でモデルを動かす)
-    if (isOpp && /選出|出して|だして|ダシテ|出す|先発|連れ|持って|選ぶ|えらぶ|来そう|きそう/.test(q)) {
+    if (isOpp && /選出|出して|だして|ダシテ|出す|先発|連れ|持って|選ぶ|えらぶ|来そう|きそう/.test(q) && !/強|有利|勝て|誰|だれ|対策/.test(q)) {
       const r = pctx.oppPick && pctx.oppPick();
       if (!r) return ret(p('相手の選出を見込めませんでした。'));
       let h = p(`相手の立場でモデルを動かすと、選出は<b>${r.top.map(i => esc(this.sn(pctx.op[i]))).join('・')}</b>、先発は<b>${esc(this.sn(pctx.op[r.leadIdx]))}</b>が多そうです。`);
@@ -711,7 +797,8 @@
     // 名前: 自分の6匹 → その理由 / 相手の6匹 → 誰が強いか
     const mySid = ent.species.map(x => this.D.species[x].mega ? this.D.species[x].base : x);
     const named = pctx.mons.find(m => mySid.includes(m.species)) || pctx.mons.find(m => m.key && n.includes(m.key));
-    const opNamed = mySid.find(s => pctx.op.includes(s));
+    let opNamed = mySid.find(s => pctx.op.includes(s));
+    if (!opNamed && isOpp && /先発|初手/.test(q) && /強|有利|勝て|誰|だれ|対策|どう/.test(q) && pctx.oppPick) { const r = pctx.oppPick(); if (r) opNamed = pctx.op[r.leadIdx]; }
     if (opNamed && (isOpp || !named || /強|つよ|勝て|有利|対策|受け|誰|だれ/.test(q))) {
       const {my, op, M} = mat(), j = pctx.op.indexOf(opNamed);
       const rows = my.map((a, i) => ({i, off: M[i][j].off, def: M[i][j].def, first: M[i][j].first})).sort((x, y) => (y.off.d - y.def.d) - (x.off.d - x.def.d));
@@ -720,6 +807,7 @@
       return ret(h);
     }
     if (named) return ret(line(named));
+    if (/先発|初手/.test(q) && isOpp) { const r = pctx.oppPick && pctx.oppPick(); if (r) return ret(p(`相手の先発は<b>${esc(this.sn(pctx.op[r.leadIdx]))}</b>が多そうです(先発らしさ ${pc(r.lead[r.leadIdx])})。「相手の先発に強いのは?」で、こちらの6匹との相性を出せます。`)); }
     if (/先発|はじめ|最初|初手/.test(q)) { const l = pctx.mons.find(m => m.isLead); return ret(l ? line(l) + mini('先発は、選んだ3匹のうち「先発らしさ」がいちばん高いポケモンです。') : p('先発が決まっていません。')); }
     if (/外|はず|選ばな|控え|入れな/.test(q)) return ret(pctx.mons.filter(m => !m.chosen).slice(0, 3).map(line).join('') || p('外したポケモンはいません。'));
     if (/選出|理由|なぜ|なんで|どうして|おすすめ|どれ|誰|だれ/.test(q) || !ent.all.length) return ret(p(`おすすめの選出は<b>${pctx.mons.filter(m => m.chosen).map(m => esc(m.name)).join('・')}</b>です。`) + this.megaPickNote(pctx) + pctx.mons.filter(m => m.chosen).map(line).join(''));
