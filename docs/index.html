@@ -260,6 +260,7 @@ summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:
 <script src="infer.js"></script>
 <script src="calcfeat.js"></script>
 <script src="explain.js"></script>
+<script src="rules.js"></script>
 <script>
 {
 const TC={Normal:'#9a9c9a',Fire:'#e62829',Water:'#2980ef',Electric:'#d9a800',Grass:'#3fa129',Ice:'#2fb8dc',Fighting:'#ff8000',Poison:'#9141cb',Ground:'#915121',Flying:'#6fa3df',Psychic:'#ef4179',Bug:'#839212',Rock:'#a39b6f',Ghost:'#704170',Dragon:'#5060e1',Dark:'#624d4e',Steel:'#5a97ad',Fairy:'#e05ee0'};
@@ -281,7 +282,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kata=s=>String(s||'').replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).toLowerCase();
 const toId=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-let D,E,K,CF,X,S,LAST=null,LASTPICK=null;
+let D,E,K,CF,X,RU,S,LAST=null,LASTPICK=null;
 
 // ---------- 読み込み(進み具合を表示) ----------
 async function getJSON(url,label){
@@ -317,11 +318,12 @@ const usageOf=id=>sp(id)&&D.usage?D.usage[sp(id).base]:null;
 const pctTxt=x=>Math.round(x*100)+'%';
 
 // ---------- 自分のポケモンの能力 ----------
+const myItem=m=>m&&m.itemNow!==undefined?m.itemNow:(S.team[m.slot]||{}).item||null;
 function slotSpec(t,cur){
   // cur: 対戦中の状態(種族・能力変化・状態異常・HP)。なければパーティの基本の姿
   const species=cur?cur.species:t.species,s=sp(species);
   const ability=s.mega?s.ab[0]:t.ability;
-  const spec={species,nature:t.nature||'serious',sp:Object.assign({},t.sp||{}),item:t.item||null,ability,boosts:cur?Object.assign({},cur.boosts):{},status:cur?(cur.status||''):''};
+  const spec={species,nature:t.nature||'serious',sp:Object.assign({},t.sp||{}),item:cur&&cur.itemNow!==undefined?cur.itemNow:(t.item||null),ability,boosts:cur?Object.assign({},cur.boosts):{},status:cur?(cur.status||''):''};
   if(cur){const mx=maxHPOf(t,species);spec.curHP=Math.max(0,Math.round(cur.hp*mx));}
   return spec;
 }
@@ -455,23 +457,47 @@ function inferOf(m){
   return inferCache.get(key);
 }
 
+// 特性・持ち物・技の条件(rules.js)に渡す、対戦の中の情報
+const knownAbility=(side,m)=>{const s=sp(m.species);if(side==='me'){const t=S.team[m.slot];return s.mega?s.ab[0]:(t&&t.ability)||null;}
+  return m.ability||(s.mega||new Set(s.ab).size===1?s.ab[0]:null);};
+const RULE_HOOKS={
+  abilityOf:knownAbility,
+  itemOf:(side,m)=>side==='me'?myItem(m):(m.itemGone?null:m.item||null),
+  setItem:(side,m,it)=>{if(side==='me')m.itemNow=it;else{m.item=it;m.itemGone=!it;}},
+  swapItems:side=>{const me=myActive(),op=oppActive();if(!me||!op)return;const a=myItem(me),b=op.itemGone?null:op.item||null;me.itemNow=b;op.item=a;op.itemGone=!a;},
+  log:t=>{if(t)addLog(t);}
+};
+const ruleCtx=(side)=>({user:side==='me'?myActive():oppActive(),foe:side==='me'?oppActive():myActive(),who:side==='me'?'あなた':'相手',foeWho:side==='me'?'相手':'あなた',condName:k=>CO[k]||k});
+// 相手が今使えない技(であいがしら・ねこだましは出てすぐだけ、など)
+function oppBlocked(op){
+  const me=myActive();if(!op||!me)return[];
+  const u=usageOf(op.species),list=[...new Set(op.moves.concat(u?u.moves.map(([k])=>k):[]))];
+  const mv=Object.assign({},op,{moves:op.moves});
+  return list.filter(k=>D.moves[k]&&!RU.check(k,'op',mv,me,S.battle).ok);
+}
 function myMoveLimits(){
-  // 持ち物や状態で選べる技がしぼられる場合
-  const me=myActive(),t=S.team[me.slot];let moves=t.moves.filter(Boolean);const why=[];
-  if(CHOICE.has(t.item)&&me.last_move&&moves.includes(me.last_move)){moves=[me.last_move];why.push(itn(t.item)+'で'+mvn(me.last_move)+'に固定');}
+  // 持ち物・状態・技の条件で、選べる技がしぼられる場合
+  const me=myActive(),t=S.team[me.slot],it=myItem(me);let moves=t.moves.filter(Boolean);const why=[],notes={};
+  const mm=Object.assign({},me,{moves:t.moves.filter(Boolean)});
+  if(me.recharge)return{moves:[],why:['反動で動けないターン'],notes,recharge:true};
+  if(me.lock&&moves.includes(me.lock.move)){moves=[me.lock.move];why.push(`${mvn(me.lock.move)}${me.lock.charge?'を溜めている':'で あばれている'}`);}
+  if(CHOICE.has(it)&&me.last_move&&moves.includes(me.last_move)&&!me.lock){moves=[me.last_move];why.push(itn(it)+'で'+mvn(me.last_move)+'に固定');}
   if(me.vol.includes('encore')&&me.last_move&&moves.includes(me.last_move)){moves=[me.last_move];why.push('アンコールで'+mvn(me.last_move)+'に固定');}
   const nonStatus=x=>D.moves[x]&&D.moves[x].cat!=='Status';
   if(me.vol.includes('taunt')&&moves.some(x=>!nonStatus(x))){moves=moves.filter(nonStatus);why.push('ちょうはつで変化技なし');}
-  if(t.item==='assaultvest'&&moves.some(x=>!nonStatus(x))){moves=moves.filter(nonStatus);why.push('とつげきチョッキで変化技なし');}
-  return{moves,why};
+  if(it==='assaultvest'&&moves.some(x=>!nonStatus(x))){moves=moves.filter(nonStatus);why.push('とつげきチョッキで変化技なし');}
+  const op=oppActive();
+  moves=moves.filter(k=>{const r=RU.check(k,'me',mm,op,S.battle);if(!r.ok){why.push(`${mvn(k)}: ${r.why}`);return false;}if(r.note)notes[k]=r.note;return true;});
+  return{moves,why,notes};
 }
 // 正確なダメージ計算に渡す場面。自分は正確な型、相手は見えた技・持ち物・特性と、記録から絞り込んだ型
 function scenarioNow(lim,forced,switchIdx){
   const B=S.battle,me=myActive(),op=oppActive(),inf=inferOf(op);
-  const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:t.item||null,itemGone:false,ability:s.mega?s.ab[0]:t.ability,set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},
+  const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:myItem(m),itemGone:false,ability:s.mega?s.ab[0]:t.ability,set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},
     canMega:!!t.mega&&!m.mega&&!megaUsed('me')&&!(act&&B.noMega),megaTo:t.mega||null};};
   const rep=CF.repSet(op.species,inf);
-  const o={species:op.species,hp:op.hp,status:op.status||null,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||(rep&&rep.item)||null,itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op')};
+  const o={species:op.species,hp:op.hp,status:op.status||null,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||(rep&&rep.item)||null,itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:op.lock?op.lock.move:(CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null)};
+  if(op.recharge)o.blocked=Object.keys(D.moves);
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
   return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o},cands,forced};
 }
@@ -482,7 +508,9 @@ function oppPredict(){
     const st=engineState();
     let moves=op.moves.slice();const u=usageOf(op.species);
     if(u&&moves.length<4)for(const [k] of u.moves){if(moves.length>=4)break;if(!moves.includes(k)&&D.moves[k])moves.push(k);}
-    const lockM=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null;
+    if(op.recharge)return{list:[{kind:'none',name:'反動で動けない',p:1}],pSwitch:0,locked:null};
+    const lockM=op.lock?op.lock.move:CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null;
+    const bl=new Set(oppBlocked(op));moves=moves.filter(x=>!bl.has(x));
     if(lockM)moves=[lockM];
     if(op.vol.includes('taunt'))moves=moves.filter(x=>D.moves[x].cat!=='Status');
     if(!moves.length)return null;
@@ -512,9 +540,9 @@ function prioWarnOf(){
   if(fld.terrain==='psychicterrain'&&!sp(spec.species).types.includes('Flying'))return[];
   const cand=new Map();op.moves.forEach(m=>cand.set(m,{seen:true,share:1}));
   if(u&&op.moves.length<4)u.moves.forEach(([k,v])=>{if(!cand.has(k)&&v/u.n>=0.15)cand.set(k,{seen:false,share:v/u.n});});
-  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move;
-  const out=[];
-  for(const [m,x] of cand){const mv=D.moves[m];if(!mv||mv.cat==='Status'||!(mv.pri>0))continue;if(lock&&op.last_move!==m)continue;
+  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move,bl=new Set(oppBlocked(op));
+  const out=[];if(op.recharge)return out;
+  for(const [m,x] of cand){const mv=D.moves[m];if(!mv||mv.cat==='Status'||!(mv.pri>0)||bl.has(m))continue;if(lock&&op.last_move!==m)continue;
     const rg=K.rangeFromOpp(L,spec,m,fld,inf);if(rg&&rg[1]>0&&rg[1]>=cur)out.push({move:m,lo:rg[0],hi:rg[1],seen:x.seen,share:x.share});}
   return out;
 }
@@ -537,7 +565,9 @@ function renderRecs(){
     $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンをタップしてください。</p><div class="chips">${B.op.mons.map((m,i)=>`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}</button>`).join('')}</div></div>`;return;}
   if(B.op.mons[B.op.active].hp<=0){$('mbar').innerHTML=matchBar(null);
     $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンをタップしてください。</p><div class="chips">${B.op.mons.map((m,i)=>m.hp>0?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`:'').join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
-  const st=engineState(),a=st.me.active,forced=a.fainted,lim=forced?{moves:[],why:[]}:myMoveLimits();
+  const st=engineState(),a=st.me.active,pivot=!!B.pivot&&!a.fainted,forced=a.fainted||pivot,lim=forced?{moves:[],why:[],notes:{}}:myMoveLimits();
+  if(lim.recharge){$('mbar').innerHTML=matchBar(null);
+    $('recs').innerHTML=`<div class="rhead"><h2>おすすめ</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div><div class="hero" style="--tc:var(--sub)"><div class="hn">反動で動けない</div><p class="note" style="margin:0">前のターンの${esc(mvn(myActive().last_move))}の反動で、このターンは動けません。相手の行動だけ入れてください。</p><div class="ha"><button class="btn pri big" data-act="use" data-k="recharge" data-id="">次へ(相手の行動を入れる)</button></div></div>`;return;}
   const cands={forced,moves:lim.moves,switches:st.me.mons.filter(m=>m!==a&&!m.fainted)};
   const swIdx=cands.switches.map(m=>st.me.mons.indexOf(m));
   let extra=null,cfs=null;
@@ -574,6 +604,7 @@ function renderRecs(){
         }
       }else o.meta.push('変化技');
       if(m.pri>0)o.badges.push(bd('先制'));
+      if(lim.notes&&lim.notes[r.id]){o.badges.push(bd('条件つき','warn'));o.meta.push(esc(lim.notes[r.id]));}
       if(r.cf&&r.cf.cf_first===1&&!(m.pri>0))o.meta.push('先に動ける');else if(r.cf&&r.cf.cf_first===0)o.meta.push('相手が先');else if(r.cf&&r.cf.cf_first===0.5)o.meta.push('同じ速さ');
       if(r.row.mv_redundant)o.badges.push(bd('効果が薄い','nv'));
     }else{const mi=st.me.mons.indexOf(r.mon);o.name=`${forced?'':'交代 → '}${esc(nm(r.mon.species))}`;r.mi=mi;
@@ -607,13 +638,13 @@ function renderRecs(){
       benchMega:megaUsed('op')?null:B.op.mons.filter(m=>m!==op&&m.hp>0&&oppPlan(m)).map(m=>oppPlan(m)),
       ability:op.ability,lite:opLite,liteBase:oppSpecLite(op),inf,infSummary:inf?K.summarize(inf):null,obs:op.obs||[],moves:op.moves.slice(),hp:op.hp},
     opOthers:B.op.mons.filter(m=>m!==op).map(m=>({species:m.species,hp:m.hp,seen:!!m.seen,fainted:m.hp<=0})),
-    speed:speedInfo(mySpec,op,inf,fld),threats:threatsData(),inferHtml:inferSummary(op),sash:me.hp>=1&&(myT.item==='focussash'||mySpec.ability==='sturdy')};
+    speed:speedInfo(mySpec,op,inf,fld),threats:threatsData(),inferHtml:inferSummary(op),sash:me.hp>=1&&(myItem(me)==='focussash'||mySpec.ability==='sturdy')};
   $('mbar').innerHTML=matchBar(LAST);
   const banners=[];
   if(B.intimAsk&&B.intimAsk===op.species&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}の特性は「いかく」だった?<div class="chips" style="margin-top:6px"><button class="chip" data-act="intim" data-v="1">いかくされた(こうげき−1)</button><button class="chip" data-act="intim" data-v="0">されていない</button></div></div>`);
   if(inf&&inf.combos&&!inf.combos.length)banners.push('<div class="banner">記録に合う相手の型が見つかりません。「相手」の「型の推定」から、入れまちがいの記録を消してください(それまでは型が分からない前提で計算します)。</div>');
   if(pw.length)banners.push(`<div class="banner">相手の先制技に注意: ${pw.map(x=>`${esc(mvn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(残りHP ${Math.round(me.hp*mxHP)})</div>`);
-  $('recs').innerHTML=`<div class="rhead"><h2>${forced?'次に出すポケモン':'おすすめ'}</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
+  $('recs').innerHTML=`<div class="rhead"><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${pivot?`<p class="note"><b>${esc(B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</b></p>`:''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
    <details class="about"><summary>このおすすめの見方</summary><p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。メガシンカできるポケモンは、技を選んだターンにメガシンカする前提で、メガシンカ後のタイプ・特性・素早さで計算します。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。「確定2発」などは、今の相手の残りHPを何回で削りきれるかです。交代先の「受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出した点数に、1ターン先の試算を足したものです。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。上の「予想」は、同じモデルを相手の立場で動かした、相手の行動の見込みです。</p></details>`;
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}
@@ -635,7 +666,8 @@ function speedInfo(mySpec,op,inf,fld){
 function threatsData(){
   const me=myActive(),op=oppActive();if(!op||me.hp<=0)return [];
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),inf=inferOf(op),fld=fieldNow(),L=oppFormLite(op);
-  return op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status').map(id=>{const rg=K.rangeFromOpp(L,spec,id,fld,inf);return rg?{name:mvn(id),lo:rg[0],hi:rg[1],loP:Math.floor(rg[0]/mx*100),hiP:Math.ceil(rg[1]/mx*100)}:null;}).filter(Boolean);
+  const bl=new Set(oppBlocked(op));if(op.recharge)return[];
+  return op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status'&&!bl.has(id)).map(id=>{const rg=K.rangeFromOpp(L,spec,id,fld,inf);return rg?{name:mvn(id),lo:rg[0],hi:rg[1],loP:Math.floor(rg[0]/mx*100),hiP:Math.ceil(rg[1]/mx*100)}:null;}).filter(Boolean);
 }
 // 会話用: 相手の型のまとめ
 function inferSummary(m){
@@ -690,12 +722,13 @@ function usageBox(m){
 function threatList(){
   const me=myActive(),op=oppActive();if(!op||!op.moves.length||me.hp<=0)return '';
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),cur=Math.round(me.hp*mx),inf=inferOf(op),fld=fieldNow(),L=oppFormLite(op);
-  let list=op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status');
+  const bl=new Set(oppBlocked(op));
+  let list=op.recharge?[]:op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status'&&!bl.has(id));
   const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&list.includes(op.last_move);
   if(lock)list=[op.last_move];
   const rows=list.map(id=>{
     const rg=K.rangeFromOpp(L,spec,id,fld,inf);if(!rg)return '';
-    const sash=me.hp>=1&&(t.item==='focussash'||spec.ability==='sturdy');
+    const sash=me.hp>=1&&(myItem(me)==='focussash'||spec.ability==='sturdy');
     let tag=rg[0]>=cur?'<span class="badge">確定で倒される</span>':rg[1]>=cur?'<span class="badge">倒されるかも</span>':'';
     if(tag&&sash)tag+=' <span class="badge g">'+(t.item==='focussash'?'タスキ':'がんじょう')+'で耐える</span>';
     return `<div class="thr"><span>${esc(mvn(id))} ${tag}</span><b>${rg[0]}〜${rg[1]}(${Math.floor(rg[0]/mx*100)}〜${Math.ceil(rg[1]/mx*100)}%)</b></div>`;}).join('');
@@ -929,11 +962,16 @@ function drawTurnForm(){
   const on=(x,v)=>x===v?'on':'';
   // メガシンカ
   if($('tMegaC'))$('tMegaC').innerHTML=[...megasOf(op.base)].map(k=>`<button class="chip ${on(c.mega,k)}" data-act="tmega" data-v="${k}">${esc(nm(k))}にメガシンカした</button>`).join('')+`<button class="chip ${on(c.mega,null)}" data-act="tmega" data-v="">していない</button>`;
-  // 相手の行動
-  $('tActC').innerHTML=c.moveList.map(k=>`<button class="chip ${on(c.opAct,k)}" data-act="tact" data-v="${k}">${esc(mvn(k))}${c.predP[k]?` <small>${pctTxt(c.predP[k])}</small>`:''}</button>`).join('')+
-    `<button class="chip ${on(c.opAct,'__switch')}" data-act="tact" data-v="__switch">交代した</button><button class="chip ${on(c.opAct,'__status')}" data-act="tact" data-v="__status">動けなかった</button><button class="chip" data-act="tact" data-v="__other">ほかの技…</button>`;
-  $('tSwC').hidden=c.opAct!=='__switch';
-  $('tSwC').innerHTML='<span class="note" style="margin:0">交代先:</span>'+B.op.mons.map((m,i)=>i===B.op.active||m.hp<=0?'':`<button class="chip ${on(c.swTo,i)}" data-act="tsw" data-v="${i}">${esc(nm(m.species))}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`).join('');
+  // 相手の行動(今使えない技は出さない。「ほかの技…」からは選べる)
+  $('tActC').innerHTML=(op.recharge?`<button class="chip ${on(c.opAct,'__status')}" data-act="tact" data-v="__status">反動で動けなかった</button>`:'')+c.moveList.map(k=>`<button class="chip ${on(c.opAct,k)}" data-act="tact" data-v="${k}">${esc(mvn(k))}${c.predP[k]?` <small>${pctTxt(c.predP[k])}</small>`:''}</button>`).join('')+
+    `<button class="chip ${on(c.opAct,'__switch')}" data-act="tact" data-v="__switch">交代した</button>${op.recharge?'':`<button class="chip ${on(c.opAct,'__status')}" data-act="tact" data-v="__status">動けなかった</button>`}<button class="chip" data-act="tact" data-v="__other">ほかの技…</button>`;
+  const opFx=c.opAct&&!c.opAct.startsWith('__')?RU.fx(c.opAct):{};
+  const showSw=c.opAct==='__switch'||!!opFx.pivot;
+  $('tSwC').hidden=!showSw;
+  $('tSwC').innerHTML=`<span class="note" style="margin:0">${c.opAct==='__switch'?'交代先':`${esc(mvn(c.opAct||''))}のあとの交代先`}:</span>`+B.op.mons.map((m,i)=>i===B.op.active||m.hp<=0?'':`<button class="chip ${on(c.swTo,i)}" data-act="tsw" data-v="${i}">${esc(nm(m.species))}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`).join('');
+  // 自分の技で相手が入れ替わる(ほえる・ドラゴンテールなど)
+  const myFx=c.myKind==='move'?RU.fx(c.myMove):{};
+  if($('tForceQ')){$('tForceQ').hidden=!myFx.force;$('tForceC').innerHTML=B.op.mons.map((m,i)=>i===B.op.active||m.hp<=0?'':`<button class="chip ${on(c.forceTo,i)}" data-act="tforce" data-v="${i}">${esc(nm(m.species))}</button>`).join('');}
   // 先に動いた側
   const showFirst=c.myKind==='move'&&c.opAct&&!c.opAct.startsWith('__');
   $('tFirstQ').hidden=!showFirst;
@@ -944,93 +982,159 @@ function drawTurnForm(){
   const ob=Math.round(tgt.hp*100);
   if(c.hpFor!==tgt){c.hpFor=tgt;$('tOB').value=ob;$('tOA').value=ob;$('tOR').value=ob;}
   $('tOName').textContent=nm(tgt.species);
-  const myDmg=c.myKind==='move'&&D.moves[c.myMove]&&D.moves[c.myMove].cat!=='Status';
+  const myDmg=c.myKind==='move'&&!c.charged&&D.moves[c.myMove]&&D.moves[c.myMove].cat!=='Status';
   let q=`<button class="chip" data-act="qfill" data-t="tOA" data-v="0">たおした</button>`;
   const cand=LAST&&LAST.cands.find(x=>x.kind==='move'&&x.id===c.myMove);
   if(myDmg&&cand&&cand.range&&tgt===op){const lo=Math.max(0,Math.round(ob-cand.range[1])),hi=Math.max(0,Math.round(ob-cand.range[0]));if(hi>0)q+=`<span class="hint">計算では 残り${lo}〜${hi}%</span>`;}
   q+=`<button class="chip" data-act="qfill" data-t="tOA" data-v="${ob}">変わらない</button>`;
   $('tOQ').innerHTML=q;
   // 自分のHP
-  const mb=+$('tMB').value;$('tMR').max=mx;let q2=`<button class="chip" data-act="qfill" data-t="tMA" data-v="0">たおされた</button>`;
+  const mb=+$('tMB').value;let q2=`<button class="chip" data-act="qfill" data-t="tMA" data-v="0">たおされた</button>`;
   if(c.opAct&&!c.opAct.startsWith('__')&&D.moves[c.opAct]&&D.moves[c.opAct].cat!=='Status'){
     const rg=K.rangeFromOpp(oppAfterForm(c),myFormSpec(me),c.opAct,fieldNow(),inferOf(op));
     if(rg&&rg[1]>0){const lo=Math.max(0,mb-rg[1]),hi=Math.max(0,mb-rg[0]);if(hi>0)q2+=`<span class="hint">計算では 残り${lo}〜${hi}</span>`;}
-    else if(rg&&rg[1]<=0)q2+='<span class="note" style="margin:0">この技は効かない計算です</span>';
+    else if(rg&&rg[1]<=0)q2+='<span class="hint">この技は効かない計算です</span>';
   }
   q2+=`<button class="chip" data-act="qfill" data-t="tMA" data-v="${mb}">変わらない</button>`;
   $('tMQ').innerHTML=q2;
+  // 追加効果など(運で起きるもの・外れたか・あばれ続けるか)
+  const fxs=[];
+  if(c.myKind==='move'&&!c.charged){
+    const mv=D.moves[c.myMove]||{};
+    RU.chances(c.myMove,'あなた','相手').forEach(x=>fxs.push(`<button class="chip ${c.myCh.includes(x.i)?'on':''}" data-act="tch" data-s="me" data-i="${x.i}">${esc(x.label)}</button>`));
+    if(mv.cat==='Status'&&mv.target!=='self'&&mv.acc!==101&&mv.acc<100||mv.cat==='Status'&&(mv.status||mv.vol)&&mv.target!=='self')fxs.push(`<button class="chip ${c.myMiss?'on':''}" data-act="tmiss" data-s="me">自分の${esc(mvn(c.myMove))}は外れた・効かなかった</button>`);
+    if(me.lock&&!me.lock.charge&&me.lock.move===c.myMove&&me.lock.n===1)fxs.push(`<button class="chip ${c.myCont?'on':''}" data-act="tcont" data-s="me">${esc(mvn(c.myMove))}がまだ続く(3ターン目へ)</button>`);
+  }
+  if(c.opAct&&!c.opAct.startsWith('__')){
+    const mv=D.moves[c.opAct]||{};
+    RU.chances(c.opAct,'相手','あなた').forEach(x=>fxs.push(`<button class="chip ${c.opCh.includes(x.i)?'on':''}" data-act="tch" data-s="op" data-i="${x.i}">${esc(x.label)}</button>`));
+    if(mv.cat==='Status'&&(mv.status||mv.vol||mv.boosts)&&mv.target!=='self'&&mv.target!=='allySide')fxs.push(`<button class="chip ${c.opMiss?'on':''}" data-act="tmiss" data-s="op">相手の${esc(mvn(c.opAct))}は外れた・効かなかった</button>`);
+    if(op.lock&&!op.lock.charge&&op.lock.move===c.opAct&&op.lock.n===1)fxs.push(`<button class="chip ${c.opCont?'on':''}" data-act="tcont" data-s="op">相手の${esc(mvn(c.opAct))}がまだ続く</button>`);
+  }
+  $('tFxQ').hidden=!fxs.length;$('tFxC').innerHTML=fxs.join('');
 }
 function openTurnForm(ctx){
   const me=myActive(),op=oppActive();if(!op||!me)return;
   const B=S.battle,t=S.team[me.slot],mx=maxHPOf(t,me.species);
-  // 相手の行動の候補: 予想の高い順、見えた技、上位勢がよく使う技
+  // 相手の行動の候補: 予想の高い順、見えた技、上位勢がよく使う技(今使えない技は外す)
   const pred=LAST&&LAST.oppPred?LAST.oppPred.list.filter(x=>x.kind==='move'):[],predP={};pred.forEach(x=>{predP[x.id]=x.p;});
-  const u=usageOf(op.species);
-  const moveList=[...new Set(pred.map(x=>x.id).concat(op.moves).concat(u?u.moves.map(([k])=>k):[]))].filter(x=>D.moves[x]).slice(0,6);
-  formKind='turn';formCtx=Object.assign({},ctx,{opAct:null,swTo:null,first:null,firstManual:false,mega:oppPlan(op)||null,canMega:!op.mega&&!megaUsed('op')&&megasOf(op.base).length>0,moveList,predP,hpFor:null});
-  const myCur=Math.round(me.hp*mx),myDmg=ctx.myKind==='move'&&D.moves[ctx.myMove]&&D.moves[ctx.myMove].cat!=='Status';
+  // 結果を入れるターンの状態で判定する(「これにした」でターンが1つ進んでいるので、場に出てからのターン数は1つ前)
+  const opThen=Object.assign({},op,{turns_in:Math.max(1,(op.turns_in||1)-1)});
+  const u=usageOf(op.species),bl=new Set(oppBlocked(opThen));
+  let moveList=[...new Set(pred.map(x=>x.id).concat(op.moves).concat(u?u.moves.map(([k])=>k):[]))].filter(x=>D.moves[x]&&!bl.has(x)).slice(0,6);
+  if(op.lock&&D.moves[op.lock.move])moveList=[op.lock.move].concat(moveList.filter(x=>x!==op.lock.move));
+  formKind='turn';formCtx=Object.assign({},ctx,{opAct:op.recharge?'__status':op.lock?op.lock.move:null,swTo:null,forceTo:null,first:null,firstManual:false,mega:oppPlan(op)||null,canMega:!op.mega&&!megaUsed('op')&&megasOf(op.base).length>0,moveList,predP,hpFor:null,
+    myCh:[],opCh:[],myMiss:false,opMiss:false,myCont:false,opCont:false});
+  const myCur=Math.round(me.hp*mx),myDmg=ctx.myKind==='move'&&!ctx.charged&&D.moves[ctx.myMove]&&D.moves[ctx.myMove].cat!=='Status';
   $('fmT').textContent=`ターン${B.turn-1}の結果`;
   $('fmB').innerHTML=`<div class="frm tf">
+   ${ctx.charged?`<p class="note" style="margin:0"><b>${esc(mvn(ctx.myMove))}は溜めのターン</b>(ダメージは次のターン)</p>`:''}
    ${formCtx.canMega?`<div class="q"><b>相手はメガシンカした?</b><div class="chips" id="tMegaC"></div></div>`:''}
    <div class="q"><b>相手の行動</b><div class="chips" id="tActC"></div><div class="chips" id="tSwC" hidden></div></div>
+   <div class="q" id="tForceQ" hidden><b>入れ替わって出てきた相手</b><div class="chips" id="tForceC"></div></div>
    <div class="q" id="tFirstQ" hidden><b>先に動いたのは</b><div class="chips" id="tFirstC"></div></div>
-   <div class="q"><div class="qh"><b>相手のHP</b><span class="note"><span id="tOName"></span>${myDmg?`・${esc(mvn(ctx.myMove))}のあと`:''}</span>
+   <div class="q"><div class="qh"><b>相手のHP</b><span class="note"><span id="tOName"></span>${myDmg?`・${esc(mvn(ctx.myMove))}を受けた直後`:''}</span>
     <span class="note">前 <input type="number" inputmode="numeric" class="mini-in" id="tOB" min="1" max="100" aria-label="相手のHP(前)">%</span></div><div class="hp"><input type="range" id="tOR" min="0" max="100" step="1" aria-label="相手のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tOA" min="0" max="100" aria-label="相手のHP %">%</span></div><div class="chips qk" id="tOQ"></div></div>
-   <div class="q"><div class="qh"><b>自分のHP</b><span class="note">${esc(nm(me.species))}</span><span class="note">前 <input type="number" inputmode="numeric" class="mini-in" id="tMB" value="${myCur}" min="1" max="${mx}" aria-label="自分のHP(前)">/${mx}</span></div><div class="hp"><input type="range" id="tMR" min="0" max="${mx}" step="1" value="${myCur}" aria-label="自分のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tMA" min="0" max="${mx}" value="${myCur}" aria-label="自分のHP">/${mx}</span></div><div class="chips qk" id="tMQ"></div></div>
+   <div class="q"><div class="qh"><b>自分のHP</b><span class="note">${esc(nm(me.species))}・相手の技を受けた直後</span><span class="note">前 <input type="number" inputmode="numeric" class="mini-in" id="tMB" value="${myCur}" min="1" max="${mx}" aria-label="自分のHP(前)">/${mx}</span></div>
+    <div class="hp"><input type="range" id="tMR" min="0" max="${mx}" step="1" value="${myCur}" aria-label="自分のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tMA" min="0" max="${mx}" value="${myCur}" aria-label="自分のHP">/${mx}</span></div><div class="chips qk" id="tMQ"></div></div>
+   <div class="q" id="tFxQ" hidden><b>起きた追加効果(押したものを入れます)</b><div class="chips" id="tFxC"></div></div>
    <details><summary>急所・持ち物</summary>${myDmg?'<label class="ck"><input type="checkbox" id="tMC">自分の技が急所に当たった</label>':''}<label class="ck"><input type="checkbox" id="tOC">相手の技が急所に当たった</label>${myDmg?opItemSelect('tItem',ctx.myMove):''}</details>
-   <p class="note" style="margin:0">ゲームの画面で見たHPを入れてください(きのみ・たべのこしで回復する前)。変わらなかったHPは記録しません。「前」のHPがずれていたら直してください。</p>
+   <p class="note" style="margin:0">HPは技を受けた直後の数字(反動・いのちのたま・きのみ・たべのこしの前)。変わらなかったHPは記録しません。能力変化・状態異常・設置技などは、技の効果から自動で入れます。</p>
    <p class="warn" id="fErr"></p>
    <div class="two tfa"><button class="btn" data-act="fclose">入れない</button><button class="btn pri" data-act="tsave">記録する</button></div></div>`;
   drawTurnForm();
   openLayer('form');
 }
-// 技の能力変化(つるぎのまい・りゅうせいぐんの反動など)を自動で入れる
-function applyMoveBoosts(user,target,mid){
-  const m=D.moves[mid];if(!m)return [];
-  const out=[],add=(mon,b,who)=>{for(const [k,v] of Object.entries(b||{})){if(!(k in BO)||!v)continue;mon.boosts[k]=Math.max(-6,Math.min(6,(mon.boosts[k]||0)+v));out.push(`${who}の${BO[k]}${v>0?'+':''}${v}`);}};
-  if(m.boosts){if(m.target==='self')add(user,m.boosts,'');else if(m.cat==='Status'&&target)add(target,m.boosts,'相手');}
-  if(m.selfBoost)add(user,m.selfBoost,'');
-  return out;
+// 技の効果を入れる(能力変化・状態異常・場・持ち物・特性)。r: rules.js の afterMove に渡す結果
+function applyMove(side,mid,r){
+  const B=S.battle,ctx=ruleCtx(side);if(!ctx.user||!mid)return{};
+  const res=RU.afterMove(side,mid,r,B,ctx);
+  if(res.texts&&res.texts.length)addLog(`${side==='me'?'自分':'相手'}の${mvn(mid)}: ${res.texts.join('、')}`);
+  return res;
 }
 function finishMyMove(){
-  // 「これにした」の技の能力変化は、結果を入れたあと(または入れずに閉じたとき)に入れる
+  // 結果を入れずに閉じたときは、自分の技は当たったものとして効果を入れる
   const B=S.battle;if(!B||!B.pendingMove)return;
   const pm=B.pendingMove;B.pendingMove=null;
-  const me=B.me.mons[pm.mi];if(!me||me.hp<=0)return;
-  const ch=applyMoveBoosts(me,oppActive(),pm.id);
-  if(ch.length)addLog(`自分の${nm(me.species)}: ${ch.map(x=>x.replace(/^の/,'')).join('、')}`);
+  const me=B.me.mons[pm.mi];if(!me||me.hp<=0||B.me.mons[B.me.active]!==me)return;
+  applyMove('me',pm.id,{hit:true,charged:pm.charged});
+  endOfTurn();
+}
+// ターンの終わり: かそく・あくび、天気・フィールド・壁・トリックルーム・おいかぜの終わり
+function endOfTurn(){
+  const B=S.battle;
+  for(const side of['me','op']){const P=B[side];if(P.active==null)continue;const m=P.mons[P.active];const t=RU.endTurn(side,m,B,side==='me'?'あなた':'相手');if(t.length)addLog(t.join('、'));}
+  if(B.weatherUntil&&B.turn>=B.weatherUntil&&B.weather){addLog(`${WE[B.weather]}が終わった`);B.weather=null;B.weatherUntil=null;}
+  if(B.terrainUntil&&B.turn>=B.terrainUntil&&B.terrain){addLog(`${TE[B.terrain]}が終わった`);B.terrain=null;B.terrainUntil=null;}
+  if(B.trUntil&&B.turn>=B.trUntil&&B.trickroom){addLog('トリックルームが終わった');B.trickroom=false;B.trUntil=null;}
+  for(const side of['me','op']){const P=B[side];const u=P.condUntil||{};for(const k of Object.keys(u)){if(B.turn>=u[k]&&P.conds[k]){delete P.conds[k];delete u[k];addLog(`${side==='me'?'自分':'相手'}の側の${CO[k]||k}が終わった`);}}}
 }
 function saveTurn(){
   const B=S.battle,c=formCtx,err=m=>{$('fErr').textContent=m;};
   let op=oppActive();const me=myActive(),t=S.team[me.slot],mx=maxHPOf(t,me.species);
-  const act=c.opAct,opMove=act&&!act.startsWith('__')?act:null;
+  const act=c.opAct,opMove=act&&!act.startsWith('__')?act:null,opFx=opMove?RU.fx(opMove):{};
   if(act==='__switch'&&c.swTo==null)return err('相手の交代先を選んでください');
   const ob=num('tOB'),oa=num('tOA'),mb=num('tMB'),ma=num('tMA');
   if(!(oa>=0&&oa<=100))return err('相手のHPは0〜100%で入れてください');
   if(!(ma>=0&&ma<=mx))return err('自分のHPは0〜'+mx+'で入れてください');
   pushHist();
   const t0=B.turn-1,opName0=nm(op.species),lg=s=>{B.log=(B.log||[]).concat({t:t0,s});};
-  // メガシンカ・交代
+  B.pendingMove=null;
+  // メガシンカ・交代(交代は技より先)
   if(c.canMega&&c.mega&&act!=='__switch'){applyOppMega(op,c.mega);lg(`相手: ${opName0}が${nm(op.species)}にメガシンカ`);entryEffects('op',op,true);}
-  if(act==='__switch'){resetMon(op);B.op.active=c.swTo;const n=B.op.mons[c.swTo];n.seen=true;n.turns_in=1;n.boosts={};n.vol=[];n.last_move=null;lg(`相手: ${opName0} → ${nm(n.species)}に交代`);op=n;entryEffects('op',n);}
-  else if(opMove){if(!op.moves.includes(opMove))op.moves.push(opMove);op.last_move=opMove;lg(`相手: ${nm(op.species)}の${mvn(opMove)}${$('tOC')&&$('tOC').checked?'(急所)':''}`);}
-  else if(act==='__status')lg('相手: 動けなかった');
-  // 自分の技の結果(相手のHPが減ったときだけ記録)
-  const myDmg=c.myKind==='move'&&D.moves[c.myMove]&&D.moves[c.myMove].cat!=='Status';
+  if(act==='__switch'){resetMon(op);op.lock=null;op.recharge=false;B.op.active=c.swTo;const n=B.op.mons[c.swTo];n.seen=true;n.turns_in=1;n.boosts={};n.vol=[];n.last_move=null;lg(`相手: ${opName0} → ${nm(n.species)}に交代`);op=n;hazardsOnEntry('op',n);entryEffects('op',n);}
+  else if(opMove){if(!op.moves.includes(opMove))op.moves.push(opMove);lg(`相手: ${nm(op.species)}の${mvn(opMove)}${$('tOC')&&$('tOC').checked?'(急所)':''}`);}
+  else if(act==='__status'){lg(op.recharge?'相手: 反動で動けなかった':'相手: 動けなかった');op.recharge=false;}
+  // ダメージの記録(相手の型の推定に使う)。能力変化を入れる前の状態で記録する
+  const myDmg=c.myKind==='move'&&!c.charged&&D.moves[c.myMove]&&D.moves[c.myMove].cat!=='Status';
+  const opDmg=opMove&&D.moves[opMove].cat!=='Status';
+  const myHit=myDmg?oa<ob:!c.myMiss,opHit=opDmg?ma<mb:!c.opMiss;
   if(oa<ob&&myDmg){addDefObs(op,c.myMove,ob,oa,!!($('tMC')&&$('tMC').checked),$('tItem')?$('tItem').value:'');lg(`相手の${nm(op.species)}: ${ob}% → ${oa}%${oa<=0?'(たおした)':''}`);}
   else if(oa!==ob){op.hp=oa/100;lg(`相手の${nm(op.species)}: ${ob}% → ${oa}%`);}
-  // 相手の技の結果
-  if(ma<mb&&opMove&&D.moves[opMove].cat!=='Status'){addOffObs(op,me,opMove,mb,ma,!!($('tOC')&&$('tOC').checked));lg(`自分の${nm(me.species)}: ${mb} → ${ma}${ma<=0?'(たおされた)':''}`);}
+  if(ma<mb&&opDmg){addOffObs(op,me,opMove,mb,ma,!!($('tOC')&&$('tOC').checked));lg(`自分の${nm(me.species)}: ${mb} → ${ma}${ma<=0?'(たおされた)':''}`);}
   else if(ma!==mb){me.hp=ma/mx;lg(`自分の${nm(me.species)}: ${mb} → ${ma}`);}
-  // 行動順(自分で選んだときだけ。素早さから決まっていたものは手がかりにならない)
   if(c.first&&c.firstManual&&opMove&&c.myKind==='move'&&(D.moves[c.myMove].pri||0)===(D.moves[opMove].pri||0))op.obs.push(snapshot('spe',{first:c.first}));
-  // 相手の技の能力変化(相手が先に倒れて動けなかったときは入れない)
-  if(opMove&&!(c.first==='me'&&oa<=0)&&op.hp>0){const ch=applyMoveBoosts(op,me,opMove);if(ch.length)lg(`相手の${nm(op.species)}: ${ch.map(x=>x.replace(/^の/,'').replace('相手の','あなたの')).join('、')}`);}
-  finishMyMove();
+  // 技の効果(先に動いた側から)。倒されて動けなかった側は入れない
+  const first=c.first||'me',order=first==='op'?['op','me']:['me','op'];
+  let myRes={},opRes={};
+  for(const side of order){
+    if(side==='me'&&c.myKind==='move'&&me.hp>0&&!(first==='op'&&ma<=0&&opHit)){
+      myRes=applyMove('me',c.myMove,{hit:myHit,ko:myDmg&&oa<=0&&myHit,chances:c.myCh,continueLock:c.myCont,charged:c.charged});
+      if(myDmg&&myHit){const t2=RU.onHit('op',op,{mid:c.myMove,before:ob/100,after:oa/100,attackerSide:'me',attacker:me},B,'相手','あなた');if(t2.length)lg(t2.join('、'));
+        if(oa<=0){const t3=RU.onKO('me',me,B,'あなた');if(t3.length)lg(t3.join('、'));}}
+    }
+    if(side==='op'&&opMove&&op.hp>=0&&!(first==='me'&&oa<=0&&myHit&&act!=='__switch')){
+      const charged=RU.needsCharge(opMove,'op',op,B)&&!(ma<mb);
+      opRes=applyMove('op',opMove,{hit:charged?false:opHit,ko:opDmg&&ma<=0&&opHit,chances:c.opCh,continueLock:c.opCont,charged});
+      if(opDmg&&opHit){const t2=RU.onHit('me',me,{mid:opMove,before:mb/mx,after:ma/mx,attackerSide:'op',attacker:op},B,'あなた','相手');if(t2.length)lg(t2.join('、'));
+        if(ma<=0){const t3=RU.onKO('op',op,B,'相手');if(t3.length)lg(t3.join('、'));}}
+    }
+  }
+  // 入れ替え・交代技
+  if(myRes.force&&c.forceTo!=null){const n=B.op.mons[c.forceTo];resetMon(op);op.lock=null;B.op.active=c.forceTo;n.seen=true;n.turns_in=1;n.boosts={};n.vol=[];n.last_move=null;lg(`相手: ${nm(n.species)}が引きずり出された`);hazardsOnEntry('op',n);entryEffects('op',n);op=n;}
+  if(opRes.pivot&&c.swTo!=null&&act!=='__switch'){const n=B.op.mons[c.swTo];resetMon(op);op.lock=null;B.op.active=c.swTo;n.seen=true;n.turns_in=1;n.boosts={};n.vol=[];n.last_move=null;lg(`相手: ${nm(n.species)}に交代(${mvn(opMove)}のあと)`);hazardsOnEntry('op',n);entryEffects('op',n);op=n;}
+  const bench=B.me.mons.some((m,i)=>i!==B.me.active&&m.hp>0);
+  if(myRes.pivot&&me.hp>0&&bench)B.pivot={move:c.myMove};
+  else if(opRes.force&&me.hp>0&&bench&&opHit)B.pivot={forced:true,move:opMove};
+  endOfTurn();
   if(oppActive()&&oppActive().hp<=0){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手をタップしてください',3000),350);}
   formKind=null;closeForm();rerender();
+  if(B.pivot)setTimeout(()=>toast(B.pivot.forced?'入れ替わって出てきたポケモンを選んでください':'交代先を選んでください',2600),300);
 }
 
+// ---------- 交代で出てきたときの設置技(ステルスロック・まきびし・どくびし・ねばねばネット) ----------
+function hazardsOnEntry(side,m){
+  const B=S.battle;if(!B||!m||m.hp<=0)return;
+  const c=B[side].conds,t=sp(m.species).types,it=side==='me'?myItem(m):(m.itemGone?null:m.item),ab=knownAbility(side,m),who=side==='me'?'あなたの':'相手の';
+  if(it==='heavydutyboots'||ab==='magicguard')return;
+  const gr=RU.grounded(side,m),msg=[];let dmg=0;
+  if(c.stealthrock)dmg+=0.125*RU.eff('Rock',t);
+  if(c.spikes&&gr)dmg+=[0,1/8,1/6,1/4][Math.min(3,c.spikes)];
+  if(dmg>0){m.hp=Math.max(0,+(m.hp-dmg).toFixed(4));msg.push(`設置技で${Math.round(dmg*100)}%のダメージ`);}
+  if(c.toxicspikes&&gr){if(t.includes('Poison')){delete c.toxicspikes;msg.push('どくびしを吸収');}else if(!m.status&&!t.includes('Steel')){m.status=c.toxicspikes>=2?'tox':'psn';msg.push(c.toxicspikes>=2?'もうどく':'どく');}}
+  if(c.stickyweb&&gr)msg.push(...RU.boost(side,m,{spe:-1},true,side==='me'?'あなた':'相手',B));
+  if(msg.length)addLog(`${who}${nm(m.species)}: ${msg.join('、')}`);
+}
 // ---------- 場に出たときの特性(天気・フィールド・いかく)を自動で入れる ----------
 const WEATHER_AB={drought:'sunnyday',drizzle:'raindance',sandstream:'sandstorm',snowwarning:'snowscape'};
 const TERRAIN_AB={electricsurge:'electricterrain',grassysurge:'grassyterrain',mistysurge:'mistyterrain',psychicsurge:'psychicterrain'};
@@ -1048,7 +1152,10 @@ function entryEffects(side,m,mega){
   const ab=likelyAbility(side,m),msgs=[];
   if(ab&&WEATHER_AB[ab]&&B.weather!==WEATHER_AB[ab]){B.weather=WEATHER_AB[ab];B.weatherUntil=B.turn+5;msgs.push(`${abName(ab)}で${WE[B.weather]}(5ターン)`);}
   if(ab&&TERRAIN_AB[ab]&&B.terrain!==TERRAIN_AB[ab]){B.terrain=TERRAIN_AB[ab];B.terrainUntil=B.turn+5;msgs.push(`${abName(ab)}で${TE[B.terrain]}(5ターン)`);}
-  if(!mega&&ab==='intimidate'){const foe=side==='me'?oppActive():myActive();if(foe&&foe.hp>0){foe.boosts.atk=Math.max(-6,(foe.boosts.atk||0)-1);msgs.push(`いかくで${side==='me'?'相手':'あなた'}のこうげき−1`);}}
+  const foe=side==='me'?oppActive():myActive(),who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた';
+  // いかく・ダウンロードなど(特性が分かっているときは rules.js、相手の特性が分からないときは上位勢の9割以上がいかくなら、いかくとみなす)
+  if(knownAbility(side,m))msgs.push(...RU.onEntry(side,m,foe,B,mega,who,foeWho));
+  else if(!mega&&ab==='intimidate'&&foe&&foe.hp>0){msgs.push('いかく(上位勢の9割以上)');msgs.push(...RU.boost(side==='me'?'op':'me',foe,{atk:-1},true,foeWho,B,side,m));}
   if(side==='op')B.intimAsk=!mega&&!ab&&sp(m.species).ab.includes('intimidate')&&!m.ability?m.species:null;
   if(msgs.length){addLog(`${side==='me'?'自分':'相手'}の${nm(m.species)}: ${msgs.join('、')}`);setTimeout(()=>toast(msgs.join('、')+'を入れました',2600),200);}
 }
@@ -1132,21 +1239,33 @@ function undo(){if(!S.hist||!S.hist.length)return;S.battle=JSON.parse(S.hist.pop
 function resetMon(m){m.boosts={};m.vol=[];m.last_move=null;m.turns_in=1;}
 function useAction(kind,id){
   pushHist();
-  const B=S.battle,me=B.me,a=me.mons[me.active],forced=a.hp<=0;B.sample=false;
+  const B=S.battle,me=B.me,a=me.mons[me.active],pv=B.pivot,forced=a.hp<=0||!!pv;B.sample=false;
   finishMyMove();
-  if(kind==='move'){const pl=myPlan(a);addLog(`自分: ${nm(a.species)}の${mvn(id)}${pl?`(${nm(pl)}にメガシンカ)`:''}`);if(pl){a.species=pl;a.mega=true;entryEffects('me',a,true);}a.used=a.used||[];if(!a.used.includes(id))a.used.push(id);a.last_move=id;B.pendingMove={mi:me.active,id};advance();return {myKind:'move',myMove:id};}
-  const i=+id;const n=me.mons[i];addLog(forced?`自分: ${nm(n.species)}を出した`:`自分: ${nm(a.species)} → ${nm(n.species)}に交代`);resetMon(a);me.active=i;n.seen=true;n.turns_in=forced?1:0;n.boosts={};n.vol=[];n.last_move=null;
-  entryEffects('me',n);
+  if(kind==='recharge'){a.recharge=false;addLog(`自分: ${nm(a.species)}は反動で動けない`);advance();return {myKind:'none'};}
+  if(kind==='move'){
+    const pl=myPlan(a);addLog(`自分: ${nm(a.species)}の${mvn(id)}${pl?`(${nm(pl)}にメガシンカ)`:''}`);
+    if(pl){a.species=pl;a.mega=true;entryEffects('me',a,true);}
+    // 溜める技: パワフルハーブがあればすぐ攻撃(ハーブはなくなる)
+    const charged=RU.needsCharge(id,'me',a,B),noHerb=RU.needsCharge(id,'me',Object.assign({},a,{itemNow:null}),B);
+    if(noHerb&&!charged&&myItem(a)==='powerherb'){a.itemNow=null;addLog('自分: パワフルハーブで すぐに攻撃');}
+    a.used=a.used||[];if(!a.used.includes(id))a.used.push(id);a.last_move=id;B.pendingMove={mi:me.active,id,charged};
+    advance();return {myKind:'move',myMove:id,charged};
+  }
+  const i=+id,n=me.mons[i];
+  addLog(pv?(pv.forced?`自分: ${nm(n.species)}が引きずり出された`:`自分: ${nm(a.species)} → ${nm(n.species)}(${mvn(pv.move)}のあと)`):forced?`自分: ${nm(n.species)}を出した`:`自分: ${nm(a.species)} → ${nm(n.species)}に交代`);
+  const pass=pv&&pv.move==='batonpass'?Object.assign({},a.boosts):null,sub=pv&&pv.move==='shedtail';
+  resetMon(a);a.lock=null;a.recharge=false;me.active=i;n.seen=true;n.turns_in=forced?1:0;n.boosts=pass||{};n.vol=sub?['substitute']:[];n.last_move=null;
+  hazardsOnEntry('me',n);entryEffects('me',n);
+  if(pv){B.pivot=null;return null;}
   if(forced)return null;advance();return {myKind:'switch'};
 }
-function advance(){const B=S.battle;B.turn++;B.noMega=false;
-  if(B.weatherUntil&&B.turn>=B.weatherUntil&&B.weather){addLog(`${WE[B.weather]}が終わった`);B.weather=null;B.weatherUntil=null;}
-  if(B.terrainUntil&&B.turn>=B.terrainUntil&&B.terrain){addLog(`${TE[B.terrain]}が終わった`);B.terrain=null;B.terrainUntil=null;}for(const s of['me','op']){const P=B[s];if(P.active!=null){const m=P.mons[P.active];if(m.hp>0)m.turns_in++;}}}
+function advance(){const B=S.battle;B.turn++;B.noMega=false;for(const s of['me','op']){const P=B[s];if(P.active!=null){const m=P.mons[P.active];if(m.hp>0)m.turns_in++;}}}
 
 // ---------- 設定(文字の大きさ・テーマ・画面・振動) ----------
 const PKEY='champions-support-prefs';
-let PREF={size:'n',theme:'auto',wake:true,buzz:true,hpTol:'rough'};
-try{Object.assign(PREF,JSON.parse(localStorage.getItem(PKEY)||'{}'));}catch(e){}
+let PREF={size:'n',theme:'auto',wake:true,buzz:true,hpTol:'exact',v:2};
+// チャンピオンズは相手のHPが%で見えるので、「ぴったり」を既定にする(前の版の既定「だいたい」から切り替える)
+try{const saved=JSON.parse(localStorage.getItem(PKEY)||'{}');if(!saved.v){delete saved.hpTol;saved.v=2;}Object.assign(PREF,saved);}catch(e){}
 function applyPrefs(){
   const r=document.documentElement;r.classList.toggle('big',PREF.size==='l');
   if(PREF.theme==='auto')delete r.dataset.theme;else r.dataset.theme=PREF.theme;
@@ -1159,7 +1278,7 @@ function openSettings(){
   $('fmB').innerHTML=`<div class="frm">
    <div class="optrow"><b>文字の大きさ</b><div class="chips">${opt('size','n','標準')}${opt('size','l','大きめ')}</div></div>
    <div class="optrow"><b>画面の色</b><div class="chips">${opt('theme','auto','スマホの設定に合わせる')}${opt('theme','light','ライト')}${opt('theme','dark','ダーク')}</div></div>
-   <div class="optrow"><b>相手のHPの入れ方</b><div class="chips">${opt('hpTol','rough','だいたい(バーを見て)')}${opt('hpTol','exact','ぴったり(%が見える)')}</div><p class="note" style="margin:0">型の推定で、入れたHPにどれだけ幅を持たせるかです。「だいたい」は±3%、「ぴったり」は±1%。</p></div>
+   <div class="optrow"><b>相手のHPの入れ方</b><div class="chips">${opt('hpTol','exact','ぴったり(%を見て入れる)')}${opt('hpTol','rough','だいたい')}</div><p class="note" style="margin:0">型の推定で、入れたHPにどれだけ幅を持たせるかです。「ぴったり」は±1%(%の切り捨て・四捨五入のずれ分)、「だいたい」は±3%。</p></div>
    <div class="optrow"><b>対戦の画面</b><div class="chips">${opt('wake',true,'画面を消さない')}${opt('wake',false,'ふつう')}</div></div>
    <div class="optrow"><b>押したときの振動</b><div class="chips">${opt('buzz',true,'あり')}${opt('buzz',false,'なし')}</div></div>
    <p class="note">版: ${esc((D.meta&&D.meta.updated||'').slice(0,10))} のデータ ・ 上位勢と同じ行動を選べた割合 ${Math.round(D.valTop1*100)}%</p></div>`;
@@ -1194,15 +1313,19 @@ document.addEventListener('click',ev=>{
   else if(act==='turn'){B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
   else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null;if(P.active!=null&&P.active!==i)resetMon(P.mons[P.active]);
     if(P.active!==i){P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
-      if(first)entryEffects('me',myActive());entryEffects(side,m);}
+      if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);}
     B.sample=false;rerender();}
-  else if(act==='intim'){pushHist();const op=oppActive(),me=myActive();if(el.dataset.v==='1'&&me){me.boosts.atk=Math.max(-6,(me.boosts.atk||0)-1);if(op)op.ability='intimidate';addLog(`相手の${nm(op.species)}: いかくで、あなたのこうげき−1`);}B.intimAsk=null;rerender();}
+  else if(act==='intim'){pushHist();const op=oppActive(),me=myActive();if(el.dataset.v==='1'&&me&&op){op.ability='intimidate';const t=RU.onEntry('op',op,me,B,false,'相手','あなた');addLog(`相手の${nm(op.species)}: いかく ${t.join('、')}`);}B.intimAsk=null;rerender();}
   else if(act==='tmega'){formCtx.mega=el.dataset.v||null;drawTurnForm();}
   else if(act==='tact'){const v=el.dataset.v;
     if(v==='__other'){const m=oppActive();openSheet('相手の技',moveItems(sp(m.base).pool||[],m.species),k=>{if(!formCtx.moveList.includes(k))formCtx.moveList.unshift(k);formCtx.opAct=k;formCtx.firstManual=false;setTimeout(drawTurnForm,50);});}
-    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;if(v!=='__switch')formCtx.swTo=null;drawTurnForm();}}
+    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();}}
   else if(act==='tsw'){formCtx.swTo=+el.dataset.v;drawTurnForm();}
   else if(act==='tfirst'){formCtx.first=el.dataset.v;formCtx.firstManual=true;drawTurnForm();}
+  else if(act==='tch'){const k=el.dataset.s==='me'?'myCh':'opCh',v=+el.dataset.i;formCtx[k]=formCtx[k].includes(v)?formCtx[k].filter(x=>x!==v):formCtx[k].concat(v);drawTurnForm();}
+  else if(act==='tmiss'){const k=el.dataset.s==='me'?'myMiss':'opMiss';formCtx[k]=!formCtx[k];drawTurnForm();}
+  else if(act==='tcont'){const k=el.dataset.s==='me'?'myCont':'opCont';formCtx[k]=!formCtx[k];drawTurnForm();}
+  else if(act==='tforce'){formCtx.forceTo=+el.dataset.v;drawTurnForm();}
   else if(act==='boost'){const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.boosts[k]=Math.max(-6,Math.min(6,(m.boosts[k]||0)+(+el.dataset.d)));rerender();}
   else if(act==='vol'){const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.vol=m.vol.includes(k)?m.vol.filter(x=>x!==k):m.vol.concat(k);rerender();}
   else if(act==='cond'){const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1;if(n>=mx)delete c[k];else c[k]=n+1;rerender();}
@@ -1276,12 +1399,14 @@ document.addEventListener('input',ev=>{
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const id=layers[layers.length-1];if(id==='sheet')closeSheet();else if(id==='form')closeForm();else if(id)closeLayer(id);}});
 window.addEventListener('hashchange',show);
 
+// 動作確認用(端末の中の状態を読むだけ)
+window.__app={get S(){return S;},get LAST(){return LAST;},rerender:()=>rerender()};
 // ---------- 起動 ----------
 (async()=>{
   try{
     D=await getJSON('data.json','ポケモンのデータ');
     const M=await getJSON('models.json','学習済みモデル');
-    E=new Engine(D,M);K=new DmgCalc(SmogonCalc,D);CF=new CalcFeat(K,D);X=new Explainer(D,E,K,CF);
+    E=new Engine(D,M);K=new DmgCalc(SmogonCalc,D);CF=new CalcFeat(K,D);X=new Explainer(D,E,K,CF);RU=new Rules(D,RULE_HOOKS);
   }catch(e){$('load').textContent='読み込みに失敗しました。ページを開き直してください。('+e.message+')';return;}
   $('load').remove();
   showVersion();

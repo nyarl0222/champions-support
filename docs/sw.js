@@ -4,7 +4,7 @@
 // 画面とデータは同じ版どうしで使うので、新しい画面に古いデータが混ざることはない。
 const BUILD = '__BUILD__';
 const CACHE = 'champions-support-' + BUILD;
-const FILES = ['./', 'index.html', 'engine.js', 'calc.js', 'infer.js', 'calcfeat.js', 'explain.js', 'data.json', 'models.json',
+const FILES = ['./', 'index.html', 'engine.js', 'calc.js', 'infer.js', 'calcfeat.js', 'explain.js', 'rules.js', 'data.json', 'models.json',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

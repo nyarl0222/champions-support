@@ -75,9 +75,11 @@
     const D = this.D, dmg = x => D.moves[x] && D.moves[x].cat !== 'Status';
     // こだわり系の持ち物で技が固定されている相手は、その技だけ
     if (m.locked && D.moves[m.locked]) return dmg(m.locked) ? [m.locked] : [];
-    const out = (m.moves || []).filter(dmg);
+    // blocked: 今は使えない技(であいがしらは出てすぐだけ、など。アプリが技の条件から決める)
+    const bl = new Set(m.blocked || []);
+    const out = (m.moves || []).filter(x => dmg(x) && !bl.has(x));
     const s = D.species[m.species], u = D.usage && s ? D.usage[s.base] : null;
-    if (u && (m.moves || []).length < 4) for (const [k] of u.moves) { if (out.length >= 4) break; if (dmg(k) && !out.includes(k)) out.push(k); }
+    if (u && (m.moves || []).length < 4) for (const [k] of u.moves) { if (out.length >= 4) break; if (dmg(k) && !out.includes(k) && !bl.has(k)) out.push(k); }
     return out;
   };
   // 1回の攻撃: 最大HPに対する割合 [最小, 最大] と、今のHPを削りきる乱数の割合

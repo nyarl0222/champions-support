@@ -11,6 +11,34 @@ for (const s of dex.species.all()) {
   species[s.id] = {name: s.name, types: s.types, bs: s.baseStats, abilities: Object.values(s.abilities),
     weight: s.weightkg, baseSpecies: dex.toID(s.baseSpecies), isMega: !!s.isMega, nonstd: s.isNonstandard || null};
 }
+// 技の効果(アプリで、能力変化・状態異常・交代・溜め・反動などを自動で入れるのに使う)
+const fxOf = m => {
+  const o = {};
+  const secs = (m.secondaries || (m.secondary ? [m.secondary] : [])).filter(Boolean).map(s => {
+    const x = {c: s.chance || 100};
+    if (s.boosts) x.b = s.boosts;
+    if (s.self && s.self.boosts) x.sb = s.self.boosts;
+    if (s.status) x.st = s.status;
+    if (s.volatileStatus) x.v = s.volatileStatus;
+    return x;
+  }).filter(x => x.b || x.sb || x.st || x.v);
+  if (secs.length) o.sec = secs;
+  if (m.self && m.self.volatileStatus) o.selfVol = m.self.volatileStatus;
+  if (m.forceSwitch) o.force = 1;
+  if (m.selfSwitch) o.pivot = m.selfSwitch === true ? 1 : m.selfSwitch;
+  for (const f of ['charge', 'recharge', 'cantusetwice', 'powder', 'sound', 'contact', 'bullet', 'punch', 'bite', 'slicing', 'wind', 'pulse'])
+    if (m.flags[f]) o[f] = 1;
+  if (m.ohko) o.ohko = 1;
+  if (m.selfdestruct) o.boom = m.selfdestruct;
+  if (m.heal) o.heal = m.heal[0] / m.heal[1];
+  if (m.drain) o.drain = m.drain[0] / m.drain[1];
+  if (m.recoil) o.recoil = m.recoil[0] / m.recoil[1];
+  if (m.mindBlownRecoil) o.mindblown = 1;
+  if (m.hasCrashDamage) o.crash = 1;
+  if (m.sideCondition) o.side = {c: m.sideCondition, t: m.target === 'foeSide' ? 'foe' : 'ally'};
+  if (m.willCrit) o.crit = 1;
+  return o;
+};
 const moves = {};
 for (const m of dex.moves.all()) {
   if (!m.exists) continue;
@@ -21,7 +49,7 @@ for (const m of dex.moves.all()) {
     status: m.status || null, vol: m.volatileStatus || null, side: m.sideCondition || null,
     weather: m.weather || null, terrain: m.terrain || null, pseudo: m.pseudoWeather || null,
     secChance: (m.secondary && m.secondary.chance) || 0, multihit: m.multihit ? (Array.isArray(m.multihit) ? m.multihit[1] : m.multihit) : 1,
-    protect: m.stallingMove || false, nonstd: m.isNonstandard || null};
+    protect: m.stallingMove || false, nonstd: m.isNonstandard || null, fx: fxOf(m)};
 }
 const types = {};
 for (const t of dex.types.all()) {

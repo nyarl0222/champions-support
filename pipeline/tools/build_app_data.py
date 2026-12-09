@@ -227,7 +227,7 @@ def main():
                       **{k: m[k] for k in ("type", "cat", "bp", "acc", "pri", "target", "boosts", "selfBoost",
                                           "selfSwitch", "heal", "drain", "recoil", "status", "vol", "side",
                                           "weather", "terrain", "pseudo", "multihit", "protect")},
-                      "flags": m["flags"]}
+                      "flags": m["flags"], "fx": m.get("fx") or {}}
     abilities = sorted({a for s in species.values() for a in s["ab"]})
 
     def item_ja(k, v):

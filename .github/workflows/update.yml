@@ -60,9 +60,11 @@ jobs:
           else
             echo "::warning::学び直しがうまくいかなかったので、今公開しているデータのまま、画面の変更だけ公開します"
             BASE="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+            # 公開中のデータが今の画面に必要な項目(技の効果 fx)を持っていれば使う。なければリポジトリの中のデータを使う
             curl -fsSL "$BASE/data.json" -o _site/data.json.new && curl -fsSL "$BASE/models.json" -o _site/models.json.new \
+              && python3 -c "import json,sys;d=json.load(open('_site/data.json.new'));sys.exit(0 if all('fx' in m for m in d['moves'].values()) else 1)" \
               && mv _site/data.json.new _site/data.json && mv _site/models.json.new _site/models.json \
-              || { rm -f _site/*.new; echo "公開中のデータを取れなかったので、リポジトリの中のデータを使います"; }
+              || { rm -f _site/*.new; echo "公開中のデータを使えないので、リポジトリの中のデータを使います"; }
           fi
           cp pipeline/app_build/daily_report.json _site/report.json || true
           # 公開の番号を入れる。スマホのアプリはこれが変わったことで新しい版に気づき、自動で切り替わる
