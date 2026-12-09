@@ -1,0 +1,269 @@
+"""スマホアプリ(app/)が読み込むデータを作る。
+
+使い方(pokeai フォルダで):
+  node tools/export_app.js ../pokemon-showdown gen9championsbssregmd app_build/app_dex_raw.json
+  python tools/build_app_data.py --pokeapi <PokeAPIのcsvフォルダ>
+出力: app/data.json(ポケモン・技・日本語名など), app/models.json(学習済みモデル)
+
+日本語名は PokeAPI のデータ(https://github.com/PokeAPI/pokeapi の data/v2/csv)を使う。
+見つからない名前(新しいメガシンカなど)は「メガ+元の名前」や英語名で補う。
+"""
+import argparse
+import collections
+import csv
+import datetime
+import glob
+import json
+import os
+import sys
+import unicodedata
+
+import lightgbm as lgb
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from pokeai.dex import Dex, to_id  # noqa: E402
+from pokeai.tracker import BattleState  # noqa: E402
+
+
+def usage_stats(dex, replay_dirs, min_rating):
+    """上位プレイヤーが実際に使っていた持ち物・技・特性を種族ごとに数える(対戦中に見えたものだけ)"""
+    n = collections.Counter()
+    items, moves, abil = (collections.defaultdict(collections.Counter) for _ in range(3))
+    n_item = collections.Counter()
+    replays = 0
+    for d in replay_dirs:
+        for f in glob.glob(os.path.join(d, "*.json")):
+            log = json.load(open(f, encoding="utf-8"))["log"]
+            st = BattleState()
+            st.feed_all(log.split("\n"))
+            used = False
+            for side in st.sides.values():
+                if (side.rating or 0) < min_rating:
+                    continue
+                used = True
+                for m in side.mons.values():
+                    s = dex.sp(m.species)
+                    b = s["baseSpecies"] if s else m.species
+                    n[b] += 1
+                    if m.item:
+                        items[b][m.item] += 1
+                        n_item[b] += 1
+                    for mv in m.moves:
+                        moves[b][mv] += 1
+                    if m.ability:
+                        abil[b][m.ability] += 1
+            replays += used
+    out = {}
+    for b, c in n.items():
+        if c < 3:
+            continue
+        out[b] = {"n": c, "nItem": n_item[b],
+                  "items": [[k, v] for k, v in items[b].most_common(6)],
+                  "moves": [[k, v] for k, v in moves[b].most_common(8)],
+                  "abil": [[k, v] for k, v in abil[b].most_common(3)]}
+    return out, replays
+
+TYPE_JA = {"Normal": "ノーマル", "Fire": "ほのお", "Water": "みず", "Electric": "でんき", "Grass": "くさ",
+           "Ice": "こおり", "Fighting": "かくとう", "Poison": "どく", "Ground": "じめん", "Flying": "ひこう",
+           "Psychic": "エスパー", "Bug": "むし", "Rock": "いわ", "Ghost": "ゴースト", "Dragon": "ドラゴン",
+           "Dark": "あく", "Steel": "はがね", "Fairy": "フェアリー", "Stellar": "ステラ"}
+JA = "1"  # PokeAPI の言語ID(ja-Hrkt: ゲーム内のかな表記)
+NATURE_JA = {"hardy": "がんばりや", "lonely": "さみしがり", "brave": "ゆうかん", "adamant": "いじっぱり", "naughty": "やんちゃ",
+             "bold": "ずぶとい", "docile": "すなお", "relaxed": "のんき", "impish": "わんぱく", "lax": "のうてんき",
+             "timid": "おくびょう", "hasty": "せっかち", "serious": "まじめ", "jolly": "ようき", "naive": "むじゃき",
+             "modest": "ひかえめ", "mild": "おっとり", "quiet": "れいせい", "bashful": "てれや", "rash": "うっかりや",
+             "calm": "おだやか", "gentle": "おとなしい", "sassy": "なまいき", "careful": "しんちょう", "quirky": "きまぐれ"}
+STAT_KEYS = {"HP": "hp", "Atk": "atk", "Def": "def", "SpA": "spa", "SpD": "spd", "Spe": "spe"}
+
+
+def read_csv(folder, name):
+    with open(os.path.join(folder, name + ".csv"), encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def name_maps(folder):
+    sp_ident = {r["id"]: to_id(r["identifier"]) for r in read_csv(folder, "pokemon_species")}
+    species = {sp_ident[r["pokemon_species_id"]]: r["name"] for r in read_csv(folder, "pokemon_species_names")
+               if r["local_language_id"] == JA and r["pokemon_species_id"] in sp_ident}
+    form_ident = {r["id"]: to_id(r["identifier"]) for r in read_csv(folder, "pokemon_forms")}
+    forms = {}
+    for r in read_csv(folder, "pokemon_form_names"):
+        if r["local_language_id"] == JA and r["pokemon_form_id"] in form_ident:
+            forms[form_ident[r["pokemon_form_id"]]] = (r["pokemon_name"], r["form_name"])
+    mv_ident = {r["id"]: to_id(r["identifier"]) for r in read_csv(folder, "moves")}
+    moves = {mv_ident[r["move_id"]]: r["name"] for r in read_csv(folder, "move_names")
+             if r["local_language_id"] == JA and r["move_id"] in mv_ident}
+    it_ident = {r["id"]: to_id(r["identifier"]) for r in read_csv(folder, "items")}
+    items = {it_ident[r["item_id"]]: r["name"] for r in read_csv(folder, "item_names")
+             if r["local_language_id"] == JA and r["item_id"] in it_ident}
+    ab_ident = {r["id"]: to_id(r["identifier"]) for r in read_csv(folder, "abilities")}
+    abilities = {ab_ident[r["ability_id"]]: r["name"] for r in read_csv(folder, "ability_names")
+                 if r["local_language_id"] == JA and r["ability_id"] in ab_ident}
+    return species, forms, moves, abilities, items
+
+
+SPECIAL_JA = {"taurospaldeacombat": "ケンタロス(パルデア・コンバット種)", "taurospaldeablaze": "ケンタロス(パルデア・ブレイズ種)",
+              "taurospaldeaaqua": "ケンタロス(パルデア・ウォーター種)", "meowstick": "ニャオニクス(メス)",
+              "meowsticf": "ニャオニクス(メス)", "greninjabond": "ゲッコウガ(きずなへんげ)"}
+
+
+def nk(x):
+    return unicodedata.normalize("NFKC", x)
+
+
+def ja_species(sid, s, raw, sp_ja, forms):
+    if sid in SPECIAL_JA:
+        return SPECIAL_JA[sid]
+    if sid in sp_ja:
+        return nk(sp_ja[sid])
+    base = nk(sp_ja.get(s["baseSpecies"], s["name"]))
+    if sid in forms:
+        pname, fname = nk(forms[sid][0]), nk(forms[sid][1])
+        if pname:
+            return pname
+        if fname and (base in fname or fname.startswith("メガ")):
+            return fname
+        if fname:
+            return f"{base}({fname})"
+    if s["isMega"]:
+        suffix = s["forme"].replace("Mega", "").strip("-")
+        return "メガ" + base + (suffix if suffix in ("X", "Y", "Z") else "")
+    if s["forme"]:
+        return f"{base}({s['forme']})"
+    return s["name"]
+
+
+def compact_tree(node, nodes, leaves, cats):
+    """LightGBMの木を、ブラウザで速くたどれる平たい配列にする。葉は負の番号 -(葉の番号+1)"""
+    if "leaf_value" in node or "split_index" not in node:
+        leaves.append(node.get("leaf_value", 0.0))
+        return -len(leaves)
+    i = len(nodes)
+    nodes.append(None)
+    if node["decision_type"] == "==":
+        cats.append([int(x) for x in str(node["threshold"]).split("||")])
+        thr, kind = len(cats) - 1, 1
+    else:
+        thr, kind = float(node["threshold"]), 0
+    mt = {"None": 0, "Zero": 1, "NaN": 2}[node.get("missing_type", "None")]
+    left = compact_tree(node["left_child"], nodes, leaves, cats)
+    right = compact_tree(node["right_child"], nodes, leaves, cats)
+    nodes[i] = [node["split_feature"], thr, kind, 1 if node.get("default_left") else 0, mt, left, right]
+    return i
+
+
+def compact_model(path):
+    b = lgb.Booster(model_file=path)
+    d = b.dump_model()
+    trees = []
+    for t in d["tree_info"]:
+        nodes, leaves, cats = [], [], []
+        root = compact_tree(t["tree_structure"], nodes, leaves, cats)
+        trees.append({"r": root, "n": nodes, "l": leaves, "c": cats})
+    return {"trees": trees, "features": d["feature_names"]}
+
+
+def parse_team(path, dex):
+    team, cur = [], None
+    for ln in open(path, encoding="utf-8").read().splitlines():
+        ln = ln.strip()
+        if not ln:
+            cur = None
+            continue
+        if cur is None:
+            name, _, item = ln.partition("@")
+            cur = {"species": to_id(name.split("(")[0]), "item": to_id(item), "moves": [], "ability": None,
+                   "nature": "serious", "sp": {k: 0 for k in STAT_KEYS.values()}}
+            team.append(cur)
+        elif ln.startswith("Ability:"):
+            cur["ability"] = to_id(ln.split(":", 1)[1])
+        elif ln.startswith("EVs:"):
+            for part in ln[4:].split("/"):
+                n, st = part.split()
+                cur["sp"][STAT_KEYS[st]] = int(n)
+        elif ln.endswith("Nature"):
+            cur["nature"] = to_id(ln.split()[0])
+        elif ln.startswith("- "):
+            cur["moves"].append(to_id(ln[2:]))
+    return team
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--raw", default="app_build/app_dex_raw.json")
+    ap.add_argument("--pokeapi", required=True)
+    ap.add_argument("--models", default="models")
+    ap.add_argument("--team", default="teams/sample_team.txt")
+    ap.add_argument("--out", default="app")
+    ap.add_argument("--replays", nargs="*", default=None, help="使用率を数えるリプレイのフォルダ(今のレギュ優先)")
+    ap.add_argument("--usage-min-rating", type=int, default=1150)
+    ap.add_argument("--format-name", default=None, help="画面に出すルール名(例: シングル Reg M-D)")
+    args = ap.parse_args()
+
+    dex = Dex()
+    raw = json.load(open(args.raw, encoding="utf-8"))
+    sp_ja, forms, mv_ja, ab_ja, it_ja = name_maps(args.pokeapi)
+    meta = json.load(open(os.path.join(args.models, "meta.json"), encoding="utf-8"))
+
+    species = {}
+    for sid, s in raw["species"].items():
+        full = dex.species[sid]
+        species[sid] = {
+            "ja": ja_species(sid, s, raw["species"], sp_ja, forms), "en": s["name"], "types": full["types"],
+            "bs": full["bs"], "ab": [to_id(a) for a in full["abilities"]], "abEn": full["abilities"], "w": full["weight"], "base": s["baseSpecies"],
+            "mega": s["isMega"], "idx": dex.species_index[sid], "hasMega": dex.has_mega(sid),
+            "pool": s.get("pool"), "stone": s.get("stone"), "num": s["num"],
+        }
+    moves = {}
+    for mid in raw["moves"]:
+        m = dex.moves[mid]
+        moves[mid] = {"ja": nk(mv_ja.get(mid, m["name"])), "en": m["name"], "idx": dex.move_index[mid],
+                      **{k: m[k] for k in ("type", "cat", "bp", "acc", "pri", "target", "boosts", "selfBoost",
+                                          "selfSwitch", "heal", "drain", "recoil", "status", "vol", "side",
+                                          "weather", "terrain", "pseudo", "multihit", "protect")},
+                      "flags": m["flags"]}
+    abilities = sorted({a for s in species.values() for a in s["ab"]})
+
+    def item_ja(k, v):
+        if k == "leek":
+            return "ながねぎ"
+        if k in it_ja:
+            return nk(it_ja[k])
+        if v["mega"]:
+            mega = raw["species"].get(v["mega"][0]) or {}
+            base = species.get(mega.get("baseSpecies", ""), {}).get("ja") or nk(sp_ja.get(mega.get("baseSpecies", ""), ""))
+            if base:
+                suf = v["name"].split()[-1]
+                return base + "ナイト" + (suf if suf in ("X", "Y", "Z") else "")
+        return v["name"]
+    data = {"format": raw["format"], "species": species, "moves": moves, "types": dex.types,
+            "typeJa": TYPE_JA, "abilityJa": {a: nk(ab_ja.get(a, a)) for a in abilities},
+            "battleCols": meta["battle_cols"], "pvCols": meta["pv_cols"], "opVocab": meta["op_vocab"],
+            "valTop1": meta["val_top1"], "sampleTeam": parse_team(args.team, dex),
+            "items": {k: {"ja": item_ja(k, v), "en": v["name"], "mega": v["mega"]} for k, v in raw["items"].items()},
+            "natures": {k: {"ja": NATURE_JA.get(k, v["name"]), "en": v["name"], "plus": v["plus"], "minus": v["minus"]}
+                        for k, v in raw["natures"].items()}}
+    rdirs = args.replays or [os.path.join("data", "replays", raw["format"])]
+    usage, n_rep = usage_stats(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
+    data["usage"] = usage
+    jst = datetime.timezone(datetime.timedelta(hours=9))
+    letter = raw["format"].rsplit("reg", 1)[-1].upper()
+    fmt_name = args.format_name or (f"シングル Reg {letter[0]}-{letter[1:]}" if len(letter) >= 2 else raw["format"])
+    data["meta"] = {"updated": datetime.datetime.now(jst).strftime("%Y-%m-%d %H:%M"),
+                    "formatName": fmt_name,
+                    "usageReplays": n_rep, "usageMinRating": args.usage_min_rating,
+                    "decisions": meta.get("n_decisions"), "trainedOn": meta.get("trained_on"),
+                    "minRating": meta.get("min_rating"), "pvOverlap": meta.get("pv_overlap"), "pvLead": meta.get("pv_lead")}
+    os.makedirs(args.out, exist_ok=True)
+    with open(os.path.join(args.out, "data.json"), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    models = {k: compact_model(os.path.join(args.models, k + ".txt")) for k in ("battle", "bring", "lead")}
+    with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
+        json.dump(models, f, separators=(",", ":"))
+    missing = [s["en"] for s in species.values() if s["ja"] == s["en"]]
+    print(f"ポケモン {len(species)} / 技 {len(moves)} / 日本語名が見つからず英語のまま: {len(missing)} {missing[:10]}")
+    print("技で英語のまま:", [m["en"] for m in moves.values() if m["ja"] == m["en"]][:10])
+
+
+if __name__ == "__main__":
+    main()

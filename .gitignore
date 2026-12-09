@@ -1,0 +1,7 @@
+pipeline/data/
+pipeline/models/
+pipeline/app/
+pipeline/app_build/
+pokemon-showdown/
+pokeapi_csv/
+__pycache__/

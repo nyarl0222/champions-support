@@ -1,0 +1,85 @@
+# 毎日、上位勢の最新リプレイを集めて学び直し、アプリを公開し直す
+name: 毎日のデータ更新と公開
+
+on:
+  schedule:
+    - cron: "15 20 * * *"   # 毎日 5:15(日本時間)
+  workflow_dispatch:        # Actions 画面の「Run workflow」で、いつでも手動で動かせる
+  push:
+    branches: [main]        # ファイルを変えたときも公開し直す
+
+permissions:
+  contents: write           # 更新の記録(status/last_update.json)を残すため
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      # 前の日までに取ったリプレイは取り直さない(Showdownに負担をかけないため)
+      - name: リプレイのキャッシュ
+        uses: actions/cache@v4
+        with:
+          path: pipeline/data/replays
+          key: replays-${{ github.run_id }}
+          restore-keys: replays-
+
+      - name: 最新のリプレイで学び直す
+        working-directory: pipeline
+        run: |
+          pip install -r requirements.txt
+          mkdir -p app && cp ../docs/engine.js app/
+          python tools/daily_update.py --ps ../pokemon-showdown --pokeapi ../pokeapi_csv
+
+      - name: 公開するファイルをそろえる
+        run: |
+          mkdir -p _site
+          cp -r docs/. _site/
+          cp pipeline/app/data.json pipeline/app/models.json _site/
+          cp pipeline/app_build/daily_report.json _site/report.json
+
+      - name: 結果
+        if: always()
+        run: cat pipeline/app_build/daily_report.json || true
+
+      # GitHubは、動きのない公開リポジトリの定期実行を60日で止めるので、毎回小さな記録を残す
+      - name: 更新の記録を残す
+        run: |
+          mkdir -p status
+          cp pipeline/app_build/daily_report.json status/last_update.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add status/last_update.json
+          git commit -m "データ更新 $(TZ=Asia/Tokyo date +%F)" || exit 0
+          git pull --rebase || true
+          git push
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

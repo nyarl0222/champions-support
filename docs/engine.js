@@ -1,0 +1,267 @@
+// 判断エンジン: pokeai/features.py と LightGBM の推論をブラウザ用に移したもの。
+// Python版と同じ数値になることを tools/parity_test で確かめている。
+(function (root) {
+  'use strict';
+  const STATUSES = ['brn', 'par', 'psn', 'tox', 'slp', 'frz'];
+  const BOOSTS = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion'];
+  const SIDE_CONDS = ['stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'reflect', 'lightscreen', 'auroraveil', 'tailwind', 'safeguard', 'mist'];
+  const VOLATILES = ['substitute', 'confusion', 'leechseed', 'taunt', 'encore', 'yawn', 'perishsong'];
+  const WEATHERS = ['sunnyday', 'raindance', 'sandstorm', 'snowscape', 'snow'];
+  const TERRAINS = ['electricterrain', 'grassyterrain', 'mistyterrain', 'psychicterrain'];
+  const STATS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+  const PROTECT = new Set(['protect', 'detect', 'spikyshield', 'kingsshield', 'banefulbunker', 'silktrap', 'burningbulwark', 'obstruct', 'endure']);
+  const HAZARDS = new Set(['stealthrock', 'spikes', 'toxicspikes', 'stickyweb']);
+  const IMMUNE = {levitate: 'Ground', flashfire: 'Fire', wellbakedbody: 'Fire', waterabsorb: 'Water', stormdrain: 'Water', dryskin: 'Water',
+    voltabsorb: 'Electric', lightningrod: 'Electric', motordrive: 'Electric', sapsipper: 'Grass', eartheater: 'Ground'};
+  const ACTION_KEYS = ['is_switch', 'forced', 'mv_id', 'mv_bp', 'mv_acc', 'mv_pri', 'mv_phys', 'mv_spec', 'mv_status', 'mv_eff', 'mv_stab', 'mv_dmg', 'mv_ko',
+    'mv_best', 'mv_rel_best', 'mv_protect', 'mv_selfswitch', 'mv_heal', 'mv_inflict', 'mv_vol', 'mv_hazard', 'mv_screen', 'mv_selfboost', 'mv_tgtdrop',
+    'mv_weather', 'mv_terrain', 'mv_trickroom', 'mv_recoil', 'mv_drain', 'mv_repeat', 'mv_redundant', 'mv_sound', 'mv_contact', 'sw_species', 'sw_hp',
+    'sw_status', 'sw_threat_in', 'sw_threat_delta', 'sw_offense', 'sw_faster', 'sw_hazard_dmg', 'sw_weak', 'sw_resist'];
+  const toId = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const b = x => (x ? 1 : 0);
+  const sum = o => Object.values(o || {}).reduce((a, c) => a + c, 0);
+
+  function Engine(data, models) {
+    this.d = data; this.m = models;
+  }
+  const P = Engine.prototype;
+
+  // ---- データ ----
+  P.sp = function (id) { return this.d.species[id] || null; };
+  P.typesOf = function (id) { const s = this.sp(id); return s ? s.types : ['Normal']; };
+  P.base = function (id, st) { const s = this.sp(id); return s ? s.bs[st] : 80; };
+  P.eff = function (t, defTypes) {
+    let m = 1.0;
+    for (const dt of defTypes) { const c = (this.d.types[dt] || {})[t] || 0; m *= [1.0, 2.0, 0.5, 0.0][c]; }
+    return m;
+  };
+  P.stat50 = function (id, st, boost) {
+    boost = boost || 0;
+    const bs = this.base(id, st);
+    if (st === 'hp') return Math.trunc((2 * bs + 31 + 16) * 50 / 100) + 60;
+    let v = Math.trunc((2 * bs + 31 + 16) * 50 / 100) + 5;
+    if (boost > 0) v = v * (2 + boost) / 2; else if (boost < 0) v = v * 2 / (2 - boost);
+    return v;
+  };
+
+  // ---- ダメージの見積もり ----
+  P.estDamage = function (st, aS, atk, dS, dfn, mid) {
+    const mv = this.d.moves[mid];
+    if (!mv || mv.cat === 'Status') return 0.0;
+    const bp = mv.bp || 60, mtype = mv.type;
+    let eff = this.eff(mtype, this.typesOf(dfn.species));
+    if (dfn.ability && IMMUNE[dfn.ability] === mtype) eff = 0.0;
+    if (eff === 0) return 0.0;
+    const phys = mv.cat === 'Physical';
+    const as = phys ? 'atk' : 'spa', ds = phys ? 'def' : 'spd';
+    let A = this.stat50(atk.species, as, atk.boosts[as] || 0);
+    const D = this.stat50(dfn.species, ds, dfn.boosts[ds] || 0);
+    if (phys && atk.status === 'brn') A *= 0.5;
+    let dmg = (22 * bp * A / Math.max(D, 1)) / 50 + 2;
+    if (this.typesOf(atk.species).includes(mtype)) dmg *= 1.5;
+    dmg *= eff;
+    const w = st.weather;
+    if (w === 'sunnyday') dmg *= mtype === 'Fire' ? 1.5 : (mtype === 'Water' ? 0.5 : 1);
+    else if (w === 'raindance') dmg *= mtype === 'Water' ? 1.5 : (mtype === 'Fire' ? 0.5 : 1);
+    const c = dS.conds;
+    if ('auroraveil' in c || (phys && 'reflect' in c) || (!phys && 'lightscreen' in c)) dmg *= 0.5;
+    let hits = mv.multihit || 1;
+    if (hits >= 5) hits = 3;
+    dmg *= hits * 0.925;
+    if (dfn.vol.includes('substitute')) dmg = Math.min(dmg, 0.25 * this.stat50(dfn.species, 'hp'));
+    return dmg / this.stat50(dfn.species, 'hp');
+  };
+  P.threat = function (st, aS, atk, dS, dfn) {
+    let best = 0.0;
+    const known = atk.moves.filter(m => this.d.moves[m] && this.d.moves[m].cat !== 'Status');
+    for (const m of known) best = Math.max(best, this.estDamage(st, aS, atk, dS, dfn, m));
+    if (known.length < 2) {
+      const phys = this.base(atk.species, 'atk') >= this.base(atk.species, 'spa');
+      for (const t of this.typesOf(atk.species)) {
+        const eff = this.eff(t, this.typesOf(dfn.species));
+        const as = phys ? 'atk' : 'spa', ds = phys ? 'def' : 'spd';
+        const A = this.stat50(atk.species, as, atk.boosts[as] || 0);
+        const D = this.stat50(dfn.species, ds, dfn.boosts[ds] || 0);
+        const dmg = ((22 * 90 * A / Math.max(D, 1)) / 50 + 2) * 1.5 * eff * 0.925;
+        best = Math.max(best, dmg / this.stat50(dfn.species, 'hp'));
+      }
+    }
+    return best;
+  };
+  P.effSpeed = function (st, side, mon) {
+    let s = this.stat50(mon.species, 'spe', mon.boosts.spe || 0);
+    if (mon.status === 'par') s *= 0.5;
+    if ('tailwind' in side.conds) s *= 2;
+    return s;
+  };
+
+  // ---- 盤面の特徴量 ----
+  P.monBlock = function (p, mon, f) {
+    f[p + 'species'] = (this.sp(mon.species) || {}).idx || 0;
+    f[p + 'hp'] = mon.hp;
+    for (const s of STATUSES) f[p + 'st_' + s] = b(mon.status === s);
+    for (const x of BOOSTS) f[p + 'b_' + x] = mon.boosts[x] || 0;
+    for (const s of STATS) f[p + 'bs_' + s] = this.base(mon.species, s);
+    f[p + 'mega'] = b(mon.mega);
+    f[p + 'turns_in'] = mon.turns_in;
+    for (const v of VOLATILES) f[p + 'v_' + v] = b(mon.vol.includes(v));
+  };
+  // side.mons は「場に出たことがある」ポケモンだけを数える(学習データと同じ数え方)
+  const seen = side => side.mons.filter(m => m.seen);
+  P.stateFeatures = function (st) {
+    const S = st.me, O = st.op, a = S.active, o = O.active;
+    const f = {turn: st.turn};
+    this.monBlock('my_', a, f); this.monBlock('op_', o, f);
+    const mine = seen(S), alive = mine.filter(m => !m.fainted);
+    f.my_alive = alive.length;
+    f.my_bench_hp = alive.filter(m => m !== a).reduce((x, m) => x + m.hp, 0);
+    const ops = seen(O);
+    f.op_alive_seen = ops.filter(m => !m.fainted).length;
+    f.op_unseen = Math.max(0, O.teamsize - ops.length);
+    f.op_hp_sum = ops.filter(m => !m.fainted).reduce((x, m) => x + m.hp, 0) + f.op_unseen;
+    f.hp_lead = (alive.reduce((x, m) => x + m.hp, 0) + Math.max(0, S.teamsize - mine.length)) - f.op_hp_sum;
+    const ms = this.effSpeed(st, S, a), os = this.effSpeed(st, O, o);
+    f.spe_ratio = ms / Math.max(os, 1);
+    f.faster = b((ms > os) !== !!st.trickroom);
+    f.trickroom = b(st.trickroom);
+    f.my_threat = this.threat(st, S, a, O, o);
+    f.op_threat = this.threat(st, O, o, S, a);
+    f.my_ko_chance = b(f.my_threat >= o.hp);
+    f.op_ko_chance = b(f.op_threat >= a.hp);
+    for (const w of WEATHERS) f['w_' + w] = b(st.weather === w);
+    for (const t of TERRAINS) f['t_' + t] = b(st.terrain === t);
+    for (const c of SIDE_CONDS) { f['my_c_' + c] = S.conds[c] || 0; f['op_c_' + c] = O.conds[c] || 0; }
+    f.my_last_protect = b(PROTECT.has(a.last_move));
+    f.op_last_protect = b(PROTECT.has(o.last_move));
+    f.op_known_moves = o.moves.length;
+    return f;
+  };
+  function blank() { const f = {}; for (const k of ACTION_KEYS) f[k] = NaN; return f; }
+
+  P.moveFeatures = function (st, mid, sf, forced) {
+    const S = st.me, O = st.op, a = S.active, o = O.active, f = blank();
+    f.is_switch = 0; f.forced = b(forced);
+    const mv = this.d.moves[mid] || {type: 'Normal', cat: 'Status', bp: 0, acc: 100, pri: 0, flags: []};
+    f.mv_id = mv.idx || 0; f.mv_bp = mv.bp; f.mv_acc = mv.acc; f.mv_pri = mv.pri;
+    f.mv_phys = b(mv.cat === 'Physical'); f.mv_spec = b(mv.cat === 'Special'); f.mv_status = b(mv.cat === 'Status');
+    let e = this.eff(mv.type, this.typesOf(o.species));
+    if (o.ability && IMMUNE[o.ability] === mv.type) e = 0.0;
+    f.mv_eff = mv.cat !== 'Status' ? e : NaN;
+    f.mv_stab = b(this.typesOf(a.species).includes(mv.type));
+    const dmg = this.estDamage(st, S, a, O, o, mid);
+    f.mv_dmg = dmg; f.mv_ko = b(dmg >= o.hp && dmg > 0);
+    const best = sf.my_threat;
+    f.mv_best = b(dmg > 0 && dmg >= best - 1e-6);
+    f.mv_rel_best = best > 0 ? dmg / best : 0.0;
+    f.mv_protect = b(PROTECT.has(mid) || !!mv.protect);
+    f.mv_selfswitch = b(mv.selfSwitch); f.mv_heal = b(mv.heal); f.mv_inflict = b(mv.status); f.mv_vol = b(mv.vol);
+    const side = mv.side;
+    f.mv_hazard = b(HAZARDS.has(side));
+    f.mv_screen = b(['reflect', 'lightscreen', 'auroraveil', 'tailwind'].includes(side));
+    let sb = mv.selfBoost || {}, tb = mv.boosts || {};
+    if (mv.target === 'self') { sb = Object.assign({}, sb, tb); tb = {}; }
+    f.mv_selfboost = sum(sb); f.mv_tgtdrop = -sum(tb);
+    f.mv_weather = b(mv.weather); f.mv_terrain = b(mv.terrain); f.mv_trickroom = b(mv.pseudo === 'trickroom');
+    f.mv_recoil = b(mv.recoil); f.mv_drain = b(mv.drain); f.mv_repeat = b(a.last_move === mid);
+    let red = 0;
+    if (mv.status && o.status) red = 1;
+    if (side && HAZARDS.has(side) && (O.conds[side] || 0) >= (side === 'spikes' ? 3 : 1)) red = 1;
+    if (side && !HAZARDS.has(side) && S.conds[side]) red = 1;
+    if (mv.vol === 'substitute' && a.vol.includes('substitute')) red = 1;
+    if (mv.weather && st.weather && toId(mv.weather) === st.weather) red = 1;
+    f.mv_redundant = red;
+    const fl = mv.flags || [];
+    f.mv_sound = b(fl.includes('sound')); f.mv_contact = b(fl.includes('contact'));
+    return f;
+  };
+  P.switchFeatures = function (st, target, sf, forced) {
+    const S = st.me, O = st.op, a = S.active, o = O.active, f = blank();
+    f.is_switch = 1; f.forced = b(forced);
+    f.sw_species = (this.sp(target.species) || {}).idx || 0;
+    f.sw_hp = target.hp; f.sw_status = b(target.status);
+    const saved = target.boosts; target.boosts = {};
+    const tin = this.threat(st, O, o, S, target);
+    f.sw_threat_in = tin;
+    f.sw_threat_delta = tin - ((a && !a.fainted) ? sf.op_threat : 0.0);
+    f.sw_offense = this.threat(st, S, target, O, o);
+    f.sw_faster = b((this.effSpeed(st, S, target) > this.effSpeed(st, O, o)) !== !!st.trickroom);
+    target.boosts = saved;
+    const tt = this.typesOf(target.species);
+    let hz = 0.0;
+    if (S.conds.stealthrock) hz += 0.125 * this.eff('Rock', tt);
+    if (S.conds.spikes && !tt.includes('Flying')) hz += [0, 0.125, 1 / 6, 0.25][Math.min(3, S.conds.spikes)];
+    f.sw_hazard_dmg = hz;
+    const effs = this.typesOf(o.species).map(t => this.eff(t, tt));
+    f.sw_weak = b(Math.max(...effs) >= 2); f.sw_resist = b(Math.max(...effs) <= 0.5);
+    return f;
+  };
+
+  // ---- 選出 ----
+  P.previewFeatures = function (my, op) {
+    const opT = op.map(s => this.typesOf(s)), opS = op.map(s => this.base(s, 'spe'));
+    const bst = {}; for (const s of my) bst[s] = STATS.reduce((x, k) => x + this.base(s, k), 0);
+    const speRank = my.slice().sort((x, y) => this.base(y, 'spe') - this.base(x, 'spe'));
+    const bstRank = my.slice().sort((x, y) => bst[y] - bst[x]);
+    const opSet = new Set(op);
+    return my.map(s => {
+      const mt = this.typesOf(s), f = {pv_species: (this.sp(s) || {}).idx || 0};
+      for (const k of STATS) f['pv_bs_' + k] = this.base(s, k);
+      f.pv_bst_rank = bstRank.indexOf(s); f.pv_spe_rank = speRank.indexOf(s);
+      f.pv_mega = b((this.sp(s) || {}).hasMega);
+      const off = opT.map(ot => Math.max(...mt.map(t => this.eff(t, ot))));
+      const dfn = opT.map(ot => Math.max(...ot.map(t => this.eff(t, mt))));
+      f.pv_off_mean = off.reduce((x, y) => x + y, 0) / off.length;
+      f.pv_off_se = off.filter(x => x >= 2).length;
+      f.pv_def_mean = dfn.reduce((x, y) => x + y, 0) / dfn.length;
+      f.pv_weak = dfn.filter(x => x >= 2).length;
+      f.pv_resist = dfn.filter(x => x <= 0.5).length;
+      const sp = this.base(s, 'spe');
+      f.pv_outspeed = opS.filter(x => sp > x).length;
+      this.d.opVocab.forEach((v, i) => { f['pv_op_' + i] = b(opSet.has(v)); });
+      return f;
+    });
+  };
+
+  // ---- LightGBM ----
+  function tree(t, x) {
+    let i = t.r;
+    while (i >= 0) {
+      const n = t.n[i]; let v = x[n[0]];
+      if (n[2] === 0) {
+        if (Number.isNaN(v) && n[4] !== 2) v = 0;
+        if ((n[4] === 1 && Math.abs(v) <= 1e-35) || (n[4] === 2 && Number.isNaN(v))) i = n[3] ? n[5] : n[6];
+        else i = v <= n[1] ? n[5] : n[6];
+      } else {
+        let iv;
+        if (Number.isNaN(v)) { if (n[4] === 2) { i = n[6]; continue; } iv = 0; } else iv = Math.trunc(v);
+        i = (iv >= 0 && t.c[n[1]].includes(iv)) ? n[5] : n[6];
+      }
+    }
+    return t.l[-i - 1];
+  }
+  P.predict = function (name, rows, cols) {
+    const model = this.m[name];
+    return rows.map(r => {
+      const x = cols.map(c => (c in r ? Math.fround(r[c]) : NaN));
+      let s = 0; for (const t of model.trees) s += tree(t, x);
+      return s;
+    });
+  };
+
+  // ---- まとめ: 候補の点数 ----
+  P.rankActions = function (st, cands) {
+    const sf = this.stateFeatures(st), forced = !!cands.forced, rows = [], keys = [];
+    if (!forced) for (const mid of cands.moves) { rows.push(Object.assign({}, sf, this.moveFeatures(st, mid, sf, false))); keys.push({kind: 'move', id: mid}); }
+    for (const m of cands.switches) { rows.push(Object.assign({}, sf, this.switchFeatures(st, m, sf, forced))); keys.push({kind: 'switch', mon: m}); }
+    const sc = rows.length ? this.predict('battle', rows, this.d.battleCols) : [];
+    return keys.map((k, i) => Object.assign(k, {score: sc[i], row: rows[i]}));
+  };
+  P.rankPreview = function (my, op) {
+    const rows = this.previewFeatures(my, op);
+    const sig = z => 1 / (1 + Math.exp(-z));
+    const br = this.predict('bring', rows, this.d.pvCols).map(sig), ld = this.predict('lead', rows, this.d.pvCols).map(sig);
+    return {rows, bring: br, lead: ld};
+  };
+  Engine.ACTION_KEYS = ACTION_KEYS;
+  if (typeof module !== 'undefined' && module.exports) module.exports = Engine; else root.Engine = Engine;
+})(typeof self !== 'undefined' ? self : this);
