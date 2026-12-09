@@ -53,6 +53,8 @@ jobs:
           cp -r docs/. _site/
           cp pipeline/app/data.json pipeline/app/models.json _site/
           cp pipeline/app_build/daily_report.json _site/report.json
+          # 公開の番号を入れる。スマホのアプリはこれが変わったことで新しい版に気づき、自動で切り替わる
+          sed -i "s/__BUILD__/${GITHUB_SHA::7}-${GITHUB_RUN_ID}/" _site/sw.js
 
       - name: 結果
         if: always()

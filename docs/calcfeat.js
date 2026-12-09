@@ -5,8 +5,11 @@
 //  {field:{weather,terrain,trickroom,meConds,opConds},
 //   me:{active:Mon, bench:[Mon...]}, op:{active:Mon},
 //   cands:[{kind:'move',id} | {kind:'switch',b:控えの番号}], forced:bool}
-//  Mon: {species,hp(0〜1),status,boosts,moves[],item,itemGone,ability, set?:{nature,sp}}
+//  Mon: {species,hp(0〜1),status,boosts,moves[],item,itemGone,ability, set?:{nature,sp}, canMega?, megaTo?}
 //  set がないポケモンは「標準の型」(攻撃側の能力に32と性格補正、HP16、素早さ18)とみなす。
+//  canMega: まだメガシンカしておらず、その側もメガシンカを使っていない。このターンに動くときはメガシンカ後の姿で計算する
+//  (メガストーンを持っていればその姿。持ち物が分からなければ、上位勢の半分以上がメガストーンを持たせている種族だけ)。
+//  メガシンカでタイプ・特性・種族値が変わるので、行動するポケモンはメガシンカ後、交代で出てきた直後に攻撃を受けるときは元の姿で計算する。
 (function (root) {
   'use strict';
   const STATE_KEYS = ['cf_my_best', 'cf_my_ko', 'cf_op_best', 'cf_op_ko', 'cf_op_first', 'cf_op_known', 'cf_op_likely'];
@@ -26,11 +29,43 @@
     const sp = {hp: 16, atk: 0, def: 0, spa: 0, spd: 0, spe: 18}; sp[off] = 32;
     return {nature: off === 'atk' ? 'adamant' : 'modest', sp};
   };
+  // ---- メガシンカ ----
+  // その種族(元の姿)のメガシンカ先と、上位勢がメガストーンを持たせていた割合
+  P.megaOptions = function (base) {
+    const D = this.D, out = [];
+    for (const [id, s] of Object.entries(D.species)) if (s.mega && s.base === base) out.push({to: id, stone: s.stone || this.K.stoneOf(id)});
+    return out;
+  };
+  P.likelyMega = function (species) {
+    const D = this.D, s = D.species[species]; if (!s || s.mega) return null;
+    const opts = this.megaOptions(s.base); if (!opts.length) return null;
+    const u = D.usage ? D.usage[s.base] : null;
+    let best = null, tot = 0;
+    if (u && u.nItem) for (const [it, c] of u.items) { const o = opts.find(x => x.stone === it); if (!o) continue; tot += c; if (!best || c > best.c) best = {to: o.to, stone: o.stone, c}; }
+    return best ? {to: best.to, stone: best.stone, p: tot / u.nItem} : {to: opts[0].to, stone: opts[0].stone, p: 0};
+  };
+  // このターンに動くときの姿(メガシンカするならメガシンカ先の種族)。しないなら null
+  P.megaPlan = function (m) {
+    const D = this.D, s = m && D.species[m.species];
+    if (!s || s.mega || !m.canMega) return null;
+    if (m.megaTo && D.species[m.megaTo]) return m.megaTo;
+    const it = m.itemGone ? null : m.item;
+    if (it) { const st = D.items[it]; if (!st || !st.mega) return null; return st.mega.find(x => D.species[x] && D.species[x].base === s.base) || null; }
+    const lm = this.likelyMega(m.species);
+    return lm && lm.p >= 0.5 ? lm.to : null;
+  };
+  P.form = function (m) {
+    const to = this.megaPlan(m); if (!to) return m;
+    const s = this.D.species[to];
+    return Object.assign({}, m, {species: to, ability: s.ab[0], item: s.stone || this.K.stoneOf(to), itemGone: false, megaFrom: m.species});
+  };
   P.spec = function (m) {
     const st = m.set || this.stdSet(m.species);
     const mx = this.K.maxHP(m.species, (st.sp || {}).hp || 0);
+    const sd = this.D.species[m.species];
+    // メガシンカした姿の特性は1つだけ(元の姿の特性は引き継がない)
     const spec = {species: m.species, nature: st.nature, sp: Object.assign({}, st.sp), item: m.itemGone ? null : (m.item || null),
-      ability: m.ability || null, boosts: Object.assign({}, m.boosts || {}), status: m.status || ''};
+      ability: sd && sd.mega ? sd.ab[0] : (m.ability || null), boosts: Object.assign({}, m.boosts || {}), status: m.status || ''};
     spec.curHP = Math.max(1, Math.round((m.hp == null ? 1 : m.hp) * mx));
     return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx))};
   };
@@ -80,7 +115,7 @@
     const blank = () => { const o = {}; for (const k of CAND_KEYS) o[k] = NaN; return o; };
     const st = {}; for (const k of STATE_KEYS) st[k] = NaN;
     const out = {state: st, cands: scn.cands.map(blank)};
-    const F = scn.field, me = scn.me.active, op = scn.op.active;
+    const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
     if (!this.ok(me) || !this.ok(op)) return out;
     const meConds = F.meConds || {}, opConds = F.opConds || {};
     const A = this.spec(me), O = this.spec(op);
@@ -122,14 +157,17 @@
         }
         f.cf_sw_in = opMoves.length ? inMax : hz;
         f.cf_sw_in_ko = opMoves.length ? inKo : 0;
+        // 次のターンに動くときは、メガシンカできるならメガシンカ後の姿(HPは出てきたときと同じ割合)
+        const bf = this.form(b);
+        const BO = bf === b ? B : this.spec(bf); BO.spec.boosts = {};
         let outMax = 0, outKo = 0;
         for (const mid of (b.moves || [])) {
           const m = this.D.moves[mid]; if (!m || m.cat === 'Status') continue;
-          const h = this.hit(B, O, mid, F, true); if (!h) continue;
+          const h = this.hit(BO, O, mid, F, true); if (!h) continue;
           outMax = Math.max(outMax, h.max); outKo = Math.max(outKo, h.ko);
         }
         f.cf_sw_out = outMax; f.cf_sw_out_ko = outKo;
-        f.cf_sw_first = this.order(B, O, F, meConds, opConds, 0, 0);
+        f.cf_sw_first = this.order(BO, O, F, meConds, opConds, 0, 0);
       }
     });
     // 自分の今の技で一番大きいもの(交代しか選べない場面でも、場のポケモンの技で計算する)
@@ -145,8 +183,10 @@
   // pv: {my:[Mon...6], op:[Mon...6]}。技が分からないポケモンは上位勢がよく使う技で計算する
   P.previewFeatures = function (pv) {
     const F = {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}};
-    const my = pv.my.map(m => this.ok(m) ? this.spec(Object.assign({hp: 1}, m)) : null);
-    const op = pv.op.map(m => this.ok(m) ? this.spec(Object.assign({hp: 1}, m)) : null);
+    // 選出では、メガストーンを持つ(持ち物が分からなければ、上位勢の多くが持たせている)ポケモンはメガシンカ後の姿で比べる
+    const fm = m => this.form(Object.assign({hp: 1, canMega: true}, m));
+    const my = pv.my.map(m => this.ok(m) ? this.spec(fm(m)) : null);
+    const op = pv.op.map(m => this.ok(m) ? this.spec(fm(m)) : null);
     const myMv = pv.my.map(m => this.ok(m) ? this.likelyMoves(m) : []);
     const opMv = pv.op.map(m => this.ok(m) ? this.likelyMoves(m) : []);
     const best = (A, B, moves, meAtt) => { let mx = 0; for (const mid of moves) { const h = this.hit(A, B, mid, F, meAtt); if (h && h.max > mx) mx = h.max; } return mx; };
@@ -195,7 +235,7 @@
   P.lookahead = function (scn, tau, detail) {
     const out = scn.cands.map(() => 0);
     const det = {opMoves: [], pb: [], per: scn.cands.map(() => [])};
-    const F = scn.field, me = scn.me.active, op = scn.op.active;
+    const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
     if (!this.ok(me) || !this.ok(op)) { if (detail) { det.values = out; return det; } return out; }
     const meConds = F.meConds || {}, opConds = F.opConds || {};
     const A = this.spec(me), O = this.spec(op);

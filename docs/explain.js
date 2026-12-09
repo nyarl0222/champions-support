@@ -1,6 +1,7 @@
-// 「AIに聞く」: おすすめの理由を、ことばで答える。
-// 外部のAIは使わない。おすすめを出したモデルの点数の内訳(どの材料が点数を動かしたか)と、
-// ダメージ計算・行動順・1ターン先の試算の中身から、決まった言い回しで答えを組み立てる。
+// 「AIに聞く」: 対戦・選出・ポケモンのことを、ことばで答える。
+// 外部のAIは使わない(トークン・通信なし)。質問の中のポケモン・技・持ち物・特性・タイプの名前とキーワードから聞きたいことを読み取り、
+// おすすめを出したモデルの点数の内訳・ダメージ計算・行動順・1ターン先の試算から答えを組み立てる。
+// 直前の話題を覚えているので、「なんで?」「じゃあ2位は?」「メガシンカしたら?」のような続けての質問にも答える。
 (function (root) {
   'use strict';
   const GROUPS = [
@@ -29,14 +30,161 @@
     [/^(pv_bs_|pv_bst_rank|pv_spe_rank|pv_outspeed)/, 'stats', '種族値・素早さ'],
     [/^pv_mega$/, 'mega', 'メガシンカできること'],
   ];
+  // タイプの呼び方(1文字の漢字は「〜タイプ」と続くときだけ読む)
+  const TYPE_WORDS = {Normal: ['ノーマル'], Fire: ['ほのお', '炎'], Water: ['みず', '水'], Electric: ['でんき', '電気'], Grass: ['くさ', '草'],
+    Ice: ['こおり', '氷'], Fighting: ['かくとう', '格闘'], Poison: ['どく', '毒'], Ground: ['じめん', '地面'], Flying: ['ひこう', '飛行'],
+    Psychic: ['エスパー'], Bug: ['むし', '虫'], Rock: ['いわ', '岩'], Ghost: ['ゴースト'], Dragon: ['ドラゴン'], Dark: ['あく', '悪'],
+    Steel: ['はがね', '鋼'], Fairy: ['フェアリー']};
+  const ATK_TYPES = Object.keys(TYPE_WORDS);
+  // タイプ相性を変える特性(計算に入れるもの)
+  const AB_IMMUNE = {levitate: 'Ground', eartheater: 'Ground', flashfire: 'Fire', wellbakedbody: 'Fire', waterabsorb: 'Water', stormdrain: 'Water', dryskin: 'Water',
+    voltabsorb: 'Electric', lightningrod: 'Electric', motordrive: 'Electric', sapsipper: 'Grass'};
+  const AB_HALF = {thickfat: ['Fire', 'Ice'], heatproof: ['Fire'], purifyingsalt: ['Ghost'], waterbubble: ['Fire']};
+  // 持ち物のよくある呼び方
+  const ITEM_ALIAS = {'スカーフ': 'choicescarf', 'メガネ': 'choicespecs', 'ハチマキ': 'choiceband', 'タスキ': 'focussash', 'チョッキ': 'assaultvest',
+    '命の珠': 'lifeorb', '珠': 'lifeorb', 'たべのこし': 'leftovers', '残飯': 'leftovers', 'オボン': 'sitrusberry', 'ラム': 'lumberry', '風船': 'airballoon'};
+  const MEGA_RE = /メガ(?!ネ)/;
+  const STAT_JA = {hp: 'HP', atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ'};
+  const GLOSSARY = [
+    [/確定数|確定\d|確定1|確定一|乱数\d|乱数1|乱数一|乱数/, '確定数・乱数', 'ダメージには16段階の乱数があります。「確定1発」は乱数がいちばん低くても1回で倒せること、「乱数1発」は乱数しだいで1回で倒せることです。このアプリでは、倒せる乱数の割合も%で出しています。'],
+    [/特化|準特化|無振り|振り/, '特化・準特化・無振り', '能力ポイント(0〜32)の振り方の呼び方です。「特化」は32振りで、性格でもその能力が上がるもの。「準特化」は32振りで性格の補正なし。「無振り」は0です。'],
+    [/能力ポイント|努力値/, '能力ポイント', 'チャンピオンズでは、1つの能力に最大32、合計66までポイントを振れます。Lv50では、HPはポイントの数だけ、ほかの能力は性格の補正の前に、ポイントの数だけ増えます。Showdownの努力値(8で1ポイント)から換算できます。'],
+    [/おすすめ度/, 'おすすめ度', '上位勢(レート1250以上)の行動をまねたモデルの点数に、1ターン先の試算を足して、候補の中での割合にしたものです。合計で100%になります。'],
+    [/1ターン(先|後)|見込み/, '1ターン後の見込み', '相手がどの技を選びそうか(今の自分の場のポケモンに一番効く技ほど選ばれやすい)を見込んで、1ターン後のお互いのHP差がどうなるかの期待値です。倒す・倒されるは50点として数えます。プラスほど有利です。'],
+    [/メガシンカ|メガ/, 'メガシンカ', '1回の対戦で1匹だけ、メガストーンを持ったポケモンがメガシンカできます。技を選んだターンのはじめにメガシンカするので、そのターンからタイプ・特性・種族値(素早さも)が変わります。交代したターンにはメガシンカできません。'],
+    [/選ばれやすさ|先発らしさ/, '選ばれやすさ・先発らしさ', '上位勢の選出をまねたモデルの点数です。「選ばれやすさ」はその6匹から3匹に選ばれる見込み、「先発らしさ」は先発に出す見込みです。'],
+    [/タスキ/, 'きあいのタスキ', 'HPが満タンのときに一撃で倒される攻撃を受けても、HP1で耐える持ち物です(1回で消えます)。連続技には弱いです。'],
+  ];
+
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-  const kata = s => String(s || '').replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 96)).toLowerCase().replace(/\s/g, '');
+  // ひらがな→カタカナ、全角英数→半角、小文字、空白なし
+  const kata = s => String(s || '').replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 96)).toLowerCase().replace(/[\s　]/g, '');
   const pc = x => Math.round(x * 100) + '%';
   const size = v => { const a = Math.abs(v); return a >= 0.6 ? '大' : a >= 0.25 ? '中' : '小'; };
+  const list = items => items.length ? '<ul>' + items.map(x => `<li>${x}</li>`).join('') + '</ul>' : '';
+  const reasonItem = x => `${esc(x.label)} <span class="tag">影響 ${size(x.v)}</span>`;
+  const p = s => `<p>${s}</p>`;
+  const mini = s => `<p class="mini">${s}</p>`;
+  const r0 = x => Math.round(x);
 
-  function Explainer(D, E) { this.D = D; this.E = E; }
+  function Explainer(D, E, K, CF) { this.D = D; this.E = E; this.K = K; this.CF = CF; this.mem = {}; this._idx = null; this._pvm = null; }
   const P = Explainer.prototype;
 
+  // ---------- 名前 ----------
+  P.sn = function (id) { const s = this.D.species[id]; return s ? s.ja : String(id || '?'); };
+  P.mn = function (id) { const m = this.D.moves[id]; return m ? m.ja : String(id || '?'); };
+  P.inm = function (id) { const it = this.D.items[id]; return it ? it.ja : 'なし'; };
+  P.an = function (id) { return this.D.abilityJa[id] || id || '?'; };
+  P.tn = function (t) { return this.D.typeJa[t] || t; };
+  P.tl = function (ts) { return ts.map(t => this.tn(t)).join('・'); };
+
+  // 質問の中の名前を、長いものから順に見つける(重なりは取らない)
+  P.index = function () {
+    if (this._idx) return this._idx;
+    const D = this.D, out = [];
+    const add = (name, kind, id, minLen) => { const k = kata(name); if (k.length >= (minLen || 2)) out.push({k, kind, id}); };
+    for (const [id, s] of Object.entries(D.species)) if (!s.battleOnly) add(s.ja, 'species', id);
+    for (const [id, m] of Object.entries(D.moves)) add(m.ja, 'move', id);
+    for (const [id, it] of Object.entries(D.items)) add(it.ja, 'item', id);
+    for (const [id, a] of Object.entries(D.abilityJa)) add(a, 'ability', id, 3);
+    for (const [t, ws] of Object.entries(TYPE_WORDS)) for (const w of ws) add(w, 'type', t, 1);
+    for (const [w, id] of Object.entries(ITEM_ALIAS)) if (D.items[id]) add(w, 'item', id, 1);
+    out.sort((a, b) => b.k.length - a.k.length);
+    return (this._idx = out);
+  };
+  P.entities = function (q) {
+    let n = kata(q); const found = [];
+    for (const e of this.index()) {
+      const i = n.indexOf(e.k); if (i < 0) continue;
+      if (e.kind === 'type' && e.k.length === 1 && !n.slice(i + 1).startsWith('タイプ')) continue;
+      found.push(Object.assign({pos: i}, e));
+      n = n.slice(0, i) + '\u0000'.repeat(e.k.length) + n.slice(i + e.k.length);
+    }
+    found.sort((a, b) => a.pos - b.pos);
+    const by = k => found.filter(e => e.kind === k).map(e => e.id);
+    return {all: found, species: by('species'), moves: by('move'), items: by('item'), abilities: by('ability'), types: by('type')};
+  };
+
+  // ---------- タイプ相性 ----------
+  P.eff = function (atk, defTypes, ability) {
+    if (ability && AB_IMMUNE[ability] === atk) return 0;
+    let x = 1;
+    for (const dt of defTypes) { const c = (this.D.types[dt] || {})[atk] || 0; x *= [1, 2, 0.5, 0][c]; }
+    if (ability && AB_HALF[ability] && AB_HALF[ability].includes(atk)) x *= 0.5;
+    return x;
+  };
+  P.chart = function (types, ability) {
+    const o = {x4: [], x2: [], half: [], quarter: [], zero: []};
+    for (const t of ATK_TYPES) { const e = this.eff(t, types, ability); if (e >= 4) o.x4.push(t); else if (e >= 2) o.x2.push(t); else if (e === 0) o.zero.push(t); else if (e <= 0.25) o.quarter.push(t); else if (e < 1) o.half.push(t); }
+    return o;
+  };
+  P.chartHtml = function (types, ability) {
+    const c = this.chart(types, ability), L = [];
+    if (c.x4.length) L.push(`4倍: <b>${this.tl(c.x4)}</b>`);
+    if (c.x2.length) L.push(`2倍: <b>${this.tl(c.x2)}</b>`);
+    if (c.half.length) L.push(`半分: ${this.tl(c.half)}`);
+    if (c.quarter.length) L.push(`4分の1: ${this.tl(c.quarter)}`);
+    if (c.zero.length) L.push(`効かない: ${this.tl(c.zero)}${ability && AB_IMMUNE[ability] ? `(特性 ${esc(this.an(ability))} を含む)` : ''}`);
+    return list(L);
+  };
+
+  // ---------- メガシンカ ----------
+  P.megasOf = function (base) { return Object.entries(this.D.species).filter(([, s]) => s.mega && s.base === base).map(([id]) => id); };
+  P.megaDiff = function (from, to, fromAbility) {
+    const D = this.D, a = D.species[from], b = D.species[to], L = [];
+    const tA = this.tl(a.types), tB = this.tl(b.types);
+    L.push(tA === tB ? `タイプ: ${tB}(変わらない)` : `タイプ: ${tA} → <b>${tB}</b>`);
+    const abA = fromAbility ? this.an(fromAbility) : [...new Set(a.ab)].map(x => this.an(x)).join('/');
+    L.push(`特性: ${esc(abA)} → <b>${esc(this.an(b.ab[0]))}</b>`);
+    const ch = Object.keys(STAT_JA).filter(k => a.bs[k] !== b.bs[k]).map(k => `${STAT_JA[k]} ${a.bs[k]}→${b.bs[k]}`);
+    if (ch.length) L.push('種族値: ' + ch.join('、'));
+    // 弱点の変化
+    const ca = this.chart(a.types, fromAbility || null), cb = this.chart(b.types, b.ab[0]);
+    const weakA = new Set([...ca.x4, ...ca.x2]), weakB = new Set([...cb.x4, ...cb.x2]);
+    const lost = [...weakA].filter(t => !weakB.has(t)), got = [...weakB].filter(t => !weakA.has(t) && !cb.x4.includes(t));
+    const immB = cb.zero.filter(t => !ca.zero.includes(t)), immLost = ca.zero.filter(t => !cb.zero.includes(t));
+    const four = cb.x4.filter(t => !ca.x4.includes(t)), fourLost = ca.x4.filter(t => !cb.x4.includes(t));
+    if (lost.length) L.push(`弱点ではなくなる: ${this.tl(lost)}`);
+    if (got.length) L.push(`新しく弱点になる: <b>${this.tl(got)}</b>`);
+    if (four.length) L.push(`4倍弱点になる: <b>${this.tl(four)}</b>`);
+    if (fourLost.length) L.push(`4倍弱点ではなくなる: ${this.tl(fourLost)}`);
+    if (immB.length) L.push(`効かなくなる: ${this.tl(immB)}`);
+    if (immLost.length) L.push(`効くようになる: <b>${this.tl(immLost)}</b>`);
+    return L;
+  };
+  P.megaDex = function (id) {
+    const D = this.D, s = D.species[id], base = s.mega ? s.base : id, ms = this.megasOf(base);
+    if (!ms.length) return p(`${esc(this.sn(base))}はメガシンカしません。`);
+    let h = '';
+    for (const m of ms) {
+      const lm = this.CF.likelyMega(base);
+      h += p(`<b>${esc(this.sn(m))}</b>(${esc(this.inm(D.species[m].stone || this.K.stoneOf(m)))}で${esc(this.sn(base))}から)`) + list(this.megaDiff(base, m));
+      if (lm && lm.to === m && lm.p > 0) h += mini(`上位勢の対戦では、${esc(this.sn(base))}の持ち物が見えたうち約${pc(lm.p)}がメガストーンでした。`);
+    }
+    return h;
+  };
+
+  // ---------- 図鑑 ----------
+  P.dex = function (id) {
+    const D = this.D, s = D.species[id], u = D.usage ? D.usage[s.base] : null;
+    const bs = s.bs, tot = Object.values(bs).reduce((a, b) => a + b, 0);
+    let h = p(`<b>${esc(s.ja)}</b>(${esc(this.tl(s.types))})`);
+    const L = [`特性: ${[...new Set(s.ab)].map(x => esc(this.an(x))).join(' / ')}`,
+      `種族値: H${bs.hp} A${bs.atk} B${bs.def} C${bs.spa} D${bs.spd} S${bs.spe}(合計 ${tot})`];
+    const ms = s.mega ? [] : this.megasOf(id);
+    if (ms.length) L.push(`メガシンカ: ${ms.map(m => `${esc(this.sn(m))}(${esc(this.tl(D.species[m].types))}・${esc(this.an(D.species[m].ab[0]))})`).join(' / ')}`);
+    if (s.mega) L.push(`メガシンカ前: ${esc(this.sn(s.base))}`);
+    if (u && u.n) {
+      L.push(`上位勢がよく使う技: ${u.moves.slice(0, 5).map(([k, v]) => `${esc(this.mn(k))} ${pc(v / u.n)}`).join('、')}`);
+      if (u.nItem) L.push(`よく持たせている持ち物: ${u.items.slice(0, 3).map(([k, v]) => `${esc(this.inm(k))} ${pc(v / u.nItem)}`).join('、')}`);
+    }
+    h += list(L) + p('弱点など:') + this.chartHtml(s.types, s.mega ? s.ab[0] : (s.ab.length === 1 ? s.ab[0] : null));
+    if (!s.mega && s.ab.length > 1 && s.ab.some(a => AB_IMMUNE[a])) h += mini(`特性が${esc(this.an(s.ab.find(a => AB_IMMUNE[a])))}なら、${esc(this.tn(AB_IMMUNE[s.ab.find(a => AB_IMMUNE[a])]))}の技は効きません。`);
+    return h;
+  };
+
+  // ---------- モデルの点数の内訳 ----------
   P.group = function (f) { for (const [re, k, label] of GROUPS) if (re.test(f)) return {k, label}; return {k: 'other', label: 'その他の材料'}; };
   P.groups = function (cand) {
     if (cand._g) return cand._g;
@@ -45,7 +193,6 @@
     if (cand.lookTerm) g.look = {label: '1ターン先の試算', v: cand.lookTerm};
     cand._g = g; return g;
   };
-  // a を b より上(または下)にした理由: グループごとの点数の差
   P.diff = function (a, b) {
     const ga = this.groups(a), gb = this.groups(b), out = [];
     for (const k of new Set([...Object.keys(ga), ...Object.keys(gb)])) {
@@ -55,177 +202,532 @@
     out.sort((x, y) => Math.abs(y.v) - Math.abs(x.v));
     return {plus: out.filter(x => x.v > 0).slice(0, 3), minus: out.filter(x => x.v < 0).slice(0, 2)};
   };
-  const list = items => '<ul>' + items.map(x => `<li>${x}</li>`).join('') + '</ul>';
-  const reasonItem = x => `${esc(x.label)} <span class="tag">影響 ${size(x.v)}</span>`;
+  P.whyLine = function (c, other) {
+    if (!other) return '';
+    const d = this.diff(c, other), r = d.plus.slice(0, 2).map(x => '「' + esc(x.label) + '」');
+    return r.length ? `いちばん効いているのは${r.join('と')}です。` : '';
+  };
 
   // 候補ひとつの事実(ダメージ・倒せるか・行動順・1ターン先)
   P.facts = function (c, ctx) {
-    const out = [];
-    const cf = c.cf || {};
+    const out = [], cf = c.cf || {};
     const order = v => v === 1 ? '相手より先に動けます' : v === 0 ? '相手が先に動きます' : v === 0.5 ? '相手と同じ速さです(どちらが先かは運)' : '';
     if (c.kind === 'move') {
       const m = this.D.moves[c.id] || {};
       if (m.cat === 'Status') out.push(`変化技です${m.pri > 0 ? '(先制で使えます)' : ''}。`);
       else if (c.range) {
         const hp = ctx.op.hp * 100;
-        let t = `相手のHPを<b>${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%</b>削れる見込みです。相手の残りは${Math.round(hp)}%なので、`;
+        let t = `相手のHPを<b>${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%</b>削れる見込みです。相手の残りは${r0(hp)}%なので、`;
         if (c.range[0] >= hp) t += '<b>確定で倒せます</b>'; else if (c.range[1] >= hp) t += `<b>倒せる可能性があります</b>${Number.isFinite(cf.cf_ko) ? `(乱数で約${pc(cf.cf_ko)})` : ''}`; else t += '1回では倒しきれません';
         out.push(t + '。');
         if (c.notes && c.notes.length) out.push(c.notes.join('・') + '。');
       }
       const o = order(cf.cf_first); if (o) out.push(o + '。');
-    } else {
-      if (Number.isFinite(cf.cf_sw_in)) {
-        let t = `交代すると、出た直後に最大<b>${Math.round(cf.cf_sw_in)}%</b>のダメージを受ける見込みです`;
-        if (cf.cf_sw_in_ko >= 1) t += '(<b>そのまま倒される</b>見込み)'; else if (cf.cf_sw_in_ko > 0) t += `(倒される確率 約${pc(cf.cf_sw_in_ko)})`;
-        out.push(t + '。');
-        out.push(`次のターンは、相手に最大<b>${Math.round(cf.cf_sw_out)}%</b>を与えられます${cf.cf_sw_out_ko >= 1 ? '(倒せる見込み)' : ''}。${order(cf.cf_sw_first)}。`);
-      }
+    } else if (Number.isFinite(cf.cf_sw_in)) {
+      let t = `交代すると、出た直後に最大<b>${r0(cf.cf_sw_in)}%</b>のダメージを受ける見込みです`;
+      if (cf.cf_sw_in_ko >= 1) t += '(<b>そのまま倒される</b>見込み)'; else if (cf.cf_sw_in_ko > 0) t += `(倒される確率 約${pc(cf.cf_sw_in_ko)})`;
+      out.push(t + '。');
+      out.push(`次のターンは、相手に最大<b>${r0(cf.cf_sw_out)}%</b>を与えられます${cf.cf_sw_out_ko >= 1 ? '(倒せる見込み)' : ''}。${order(cf.cf_sw_first)}。`);
     }
-    if (Number.isFinite(c.look)) out.push(`1ターン先の試算は <b>${c.look >= 0 ? '+' : ''}${Math.round(c.look)}</b> です(プラスほど1ターン後に有利。倒す・倒されるは50点として数えています)。`);
+    if (Number.isFinite(c.look)) out.push(`1ターン先の試算は <b>${c.look >= 0 ? '+' : ''}${r0(c.look)}</b> です(プラスほど1ターン後に有利)。`);
     return out;
   };
-
   P.explainCand = function (c, ctx, cmpWith) {
     const rank = ctx.cands.indexOf(c) + 1, top = ctx.cands[0];
-    let h = `<p><b>${esc(c.name)}</b> は、おすすめの<b>${rank}位</b>です(おすすめ度 ${pc(c.p)})。</p>`;
-    h += list(this.facts(c, ctx));
     const other = cmpWith || (rank === 1 ? ctx.cands[1] : top);
+    let h = rank === 1 ? p(`<b>${esc(c.name)}</b>がいちばんのおすすめです(おすすめ度 ${pc(c.p)})。${this.whyLine(c, other)}`)
+      : p(`<b>${esc(c.name)}</b>は、おすすめの<b>${rank}位</b>です(おすすめ度 ${pc(c.p)})。`);
+    h += list(this.facts(c, ctx));
     if (other && other !== c) {
       const d = this.diff(c, other);
       if (rank === 1 || cmpWith) {
-        if (d.plus.length) h += `<p>「${esc(other.name)}」より上にした主な理由:</p>` + list(d.plus.map(reasonItem));
-        if (d.minus.length) h += `<p>逆に「${esc(other.name)}」のほうが良い点:</p>` + list(d.minus.map(reasonItem));
+        if (d.plus.length) h += p(`「${esc(other.name)}」より上にした主な理由:`) + list(d.plus.map(reasonItem));
+        if (d.minus.length) h += p(`逆に「${esc(other.name)}」のほうが良い点:`) + list(d.minus.map(reasonItem));
       } else {
         const dd = this.diff(top, c);
-        if (dd.plus.length) h += `<p>1位の「${esc(top.name)}」より下になった主な理由(1位のほうが良い点):</p>` + list(dd.plus.map(reasonItem));
-        if (dd.minus.length) h += `<p>「${esc(c.name)}」のほうが良い点:</p>` + list(dd.minus.map(reasonItem));
+        if (dd.plus.length) h += p(`1位の「${esc(top.name)}」より下になった主な理由(1位のほうが良い点):`) + list(dd.plus.map(reasonItem));
+        if (dd.minus.length) h += p(`「${esc(c.name)}」のほうが良い点:`) + list(dd.minus.map(reasonItem));
       }
     }
-    // 1ターン先の試算の内訳(相手が選びそうな技ごと)
     const per = ctx.detail && ctx.detail.per ? ctx.detail.per[c.oi] : null;
     if (per && per.length) {
       const top2 = per.slice().sort((a, b) => b.p - a.p).slice(0, 2);
-      h += '<p>相手の行動ごとの見込み:</p>' + list(top2.map(x => {
-        const mv = esc((this.D.moves[x.move] || {}).ja || x.move);
-        if (c.kind === 'switch') return `相手が${mv}を選んだら(見込み ${pc(x.p)}): 交代先が約${Math.round(x.taken)}%を受ける${x.koed > 0 ? `、倒される確率 ${pc(x.koed)}` : ''}`;
+      h += p('相手の行動ごとの見込み:') + list(top2.map(x => {
+        const mv = esc(this.mn(x.move));
+        if (c.kind === 'switch') return `相手が${mv}を選んだら(見込み ${pc(x.p)}): 交代先が約${r0(x.taken)}%を受ける${x.koed > 0 ? `、倒される確率 ${pc(x.koed)}` : ''}`;
         const bits = [];
         if (x.ko > 0) bits.push(`倒せる確率 ${pc(x.ko)}`);
         if (x.koed > 0) bits.push(`倒される確率 ${pc(x.koed)}`);
-        bits.push(`与える約${Math.round(x.dealt)}%・受ける約${Math.round(x.taken)}%`);
+        bits.push(`与える約${r0(x.dealt)}%・受ける約${r0(x.taken)}%`);
         return `相手が${mv}を選んだら(見込み ${pc(x.p)}): ${bits.join('、')}`;
       }));
     }
+    if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
     return h;
   };
+  P.planNote = function (ctx) {
+    const a = [];
+    if (ctx.me.plan) a.push(`あなたの${esc(this.sn(ctx.me.base))}はこのターンにメガシンカする(${esc(this.sn(ctx.me.plan))})前提`);
+    if (ctx.op.plan) a.push(`相手の${esc(this.sn(ctx.op.species))}もメガシンカする(${esc(this.sn(ctx.op.plan))})見込み`);
+    return a.length ? a.join('、') + 'で計算しています。' : '';
+  };
 
-  // ---- 対戦中の質問 ----
-  P.answerBattle = function (q, ctx) {
-    const n = kata(q);
-    const chips = ['なぜ1位?', '2位との違いは?', '交代したら?', '相手の次の技は?', 'どっちが速い?', '倒される?', '相手の型は?', 'ダメージ一覧'];
-    if (!ctx || !ctx.cands || !ctx.cands.length) return {html: '<p>まだおすすめが出ていません。対戦画面で、相手の場のポケモンを選んでください。</p>', chips: []};
-    const top = ctx.cands[0], second = ctx.cands[1];
-    // 候補の名前が入っていれば、その候補について答える
-    const named = ctx.cands.filter(c => c.key && n.includes(c.key)).sort((a, b) => b.key.length - a.key.length)[0];
-    if (/使い方|ヘルプ|何ができ|なにができ|できること/.test(q)) return {html: this.help(), chips};
-    if (named && /違|比べ|くらべ/.test(q) && named !== top) return {html: this.explainCand(named, ctx, top), chips};
-    if (named) return {html: this.explainCand(named, ctx), chips};
-    if (/2位|２位|二位|次点|ほか|他の|比べ|くらべ|違い/.test(q) && second) return {html: this.explainCand(top, ctx, second), chips};
-    if (/交代|引く|ひく|下げ|入れ替|いれかえ|控え/.test(q)) {
-      const sw = ctx.cands.filter(c => c.kind === 'switch')[0];
-      if (!sw) return {html: '<p>今は交代できる控えがいません。</p>', chips};
-      return {html: this.explainCand(sw, ctx, sw === top ? second : top), chips};
+  // ---------- 入口 ----------
+  // ctx: {view:'battle'|'pick'|'party', battle: 対戦の中身, pick: 選出の中身}
+  P.answer = function (q, ctx) {
+    q = String(q || '').trim();
+    const n = kata(q), ent = this.entities(q), mem = this.mem;
+    const out = r => { mem.last = q; return r; };
+    if (!n) return out({html: this.help(ctx), chips: this.defaultChips(ctx)});
+    // 雑談
+    const small = this.smalltalk(q, n, ctx); if (small) return out(small);
+    if (/使い方|ヘルプ|何ができ|なにができ|できること|何を聞け|なにをきけ|ナニヲキケ/.test(q) || /ナニガデキ|ツカイカタ/.test(n)) return out({html: this.help(ctx), chips: this.defaultChips(ctx)});
+    // 用語
+    if (/って|とは|意味|ってなに|って何|わからない|分からない/.test(q)) {
+      for (const [re, term, text] of GLOSSARY) if (re.test(q) && !ent.species.length) return out({html: p(`<b>${term}</b>: ${text}`), chips: this.defaultChips(ctx)});
     }
-    if (/速|はや|先に|後攻|先攻|行動順|すばや/.test(q)) return {html: this.speed(ctx), chips};
-    if (/倒さ|やられ|耐え|たえ|危|やば|負け|落ち/.test(q)) return {html: this.danger(ctx), chips};
-    if (/倒せ|落とせ|確定|乱数|一撃/.test(q)) return {html: this.koList(ctx), chips};
-    if (/型|持ち物|もちもの|性格|せいかく|振|ポイント|特性|とくせい|努力/.test(q)) return {html: ctx.inferHtml || '<p>相手の型の情報がまだありません。</p>', chips};
-    if (/相手.*(技|わざ|次|なに|何)|読み|予想|予測|何して|なにして/.test(q)) return {html: this.oppNext(ctx), chips};
-    if (/ダメ|計算|削|けず|一覧/.test(q)) return {html: this.damageList(ctx), chips};
-    return {html: this.explainCand(top, ctx), chips};
+    let r = null;
+    if (ctx.view === 'battle' && ctx.battle && ctx.battle.cands && ctx.battle.cands.length) r = this.battle(q, n, ent, ctx.battle);
+    else if (ctx.view === 'pick' && ctx.pick && ctx.pick.mons && ctx.pick.mons.length) r = this.pick(q, n, ent, ctx.pick);
+    if (!r) r = this.general(q, n, ent, ctx);
+    if (!r) r = {html: p('ごめんなさい、聞きたいことを読み取れませんでした。ポケモンや技の名前を入れるか、下のボタンから選んでください。') + this.helpList(ctx), chips: this.defaultChips(ctx)};
+    return out(r);
+  };
+  P.defaultChips = function (ctx) {
+    if (ctx.view === 'battle' && ctx.battle && ctx.battle.cands) return ['どうする?', 'なぜ1位?', '勝てる?', 'メガシンカしたら?', '交代したら?', 'どっちが速い?', '倒される?', '相手の型は?'];
+    if (ctx.view === 'pick' && ctx.pick && ctx.pick.mons) return ['選出の理由は?', '相手は何を出してきそう?', '一番怖い相手は?', 'メガシンカは?', '先発の理由は?', '外したポケモンは?'];
+    return ['ガブリアスの弱点は?', 'メガガブリアスZって?', 'ラティオスの素早さは?', '使い方'];
+  };
+  P.smalltalk = function (q, n, ctx) {
+    const chips = this.defaultChips(ctx);
+    if (/^(こんにち|こんばん|おはよ|はじめまして|やあ|hi|hello|ハロー|ヤッホー|やっほ)/i.test(q)) return {html: p('こんにちは!対戦や選出のことなら、なんでも聞いてください。おすすめの理由、ダメージ、素早さ、メガシンカ、相手の型などに答えられます。'), chips};
+    if (/ありがと|サンキュ|thank|助かっ|たすかっ/i.test(q)) return {html: p('どういたしまして!ほかにも気になる場面があれば、いつでも聞いてください。'), chips};
+    if (/すごい|えらい|天才|賢い|かしこい|やるじゃん|さすが/.test(q) && q.length < 15) return {html: p('ありがとうございます!上位勢の対戦から学んだ判断と、正確なダメージ計算を組み合わせて答えています。'), chips};
+    if (/(君|きみ|あなた|お前|おまえ)は(誰|だれ|何|なに)|何者|なにもの|自己紹介/.test(q)) return {html: p('私は、このアプリのおすすめの理由を説明する案内役です。外部のAIは使わず、この端末の中でダメージ計算・行動順・モデルの点数の内訳から答えています。通信やトークンはいりません。'), chips};
+    if (/正確|信用|信頼|当たる|精度|あってる|合ってる|本当|ほんと/.test(q) && q.length < 20) return {html: p(`ダメージは、Showdownと同じ計算式(乱数16段階)で出しています。相手の型が分からないあいだは「無振り〜特化」の範囲で幅を持たせ、記録を入れるほど絞り込みます。行動のおすすめは、上位勢の行動を${ctx.valTop1 ? '検証で' + pc(ctx.valTop1) + 'の場面で' : ''}当てられたモデルの点数です。上位勢でも迷う場面は、2位との差が小さくなります。`), chips};
+    if (/勝った|かった!|勝てた/.test(q) && q.length < 12) return {html: p('おめでとうございます!次の対戦も「選出」から始められます。'), chips};
+    if (/負けた|まけた/.test(q) && q.length < 12) return {html: p('おつかれさまでした。気になった場面があれば、ターンを戻して(「1つ戻す」)その場面のことを聞いてみてください。'), chips};
+    if (/使えな|役に立たな|ばか|バカ|アホ|クソ|ゴミ/.test(q)) return {html: p('うまく答えられずごめんなさい。決まったキーワードと名前から読み取っているので、「〇〇はなぜ?」「勝てる?」「メガシンカしたら?」のように短く聞いてもらえると答えやすいです。'), chips};
+    return null;
+  };
+  P.helpList = function (ctx) {
+    if (ctx.view === 'pick') return list(['選出の理由は? / 〇〇(ポケモン)を選んだ理由は?', '相手は何を出してきそう? / 相手の先発は?', '一番怖い相手は? / 〇〇には誰が強い?', 'メガシンカは? / 〇〇の弱点は?']);
+    if (ctx.view === 'battle') return list(['どうする? / なぜ1位? / 〇〇(技・ポケモン)はなぜ?', '2位との違いは? / 交代したら?', '勝てる? / どっちが速い? / 倒される? / 倒せる?', 'メガシンカしたら? / 相手がメガシンカしたら?', '相手の型は? / 相手がスカーフだったら?', '相手の〇〇(技)でどれくらい? / 〇〇(相手の控え)が来たら?', '〇〇(ポケモン)の弱点は? / ほのおは効く?']);
+    return list(['〇〇(ポケモン)のタイプ・特性・種族値は?', '〇〇の弱点は? / ほのおタイプが効かないのは?', 'メガ〇〇って? / 〇〇はメガシンカする?', '確定数って? / 能力ポイントって?']);
+  };
+  P.help = function (ctx) {
+    return p('外部のAIは使わず、この端末の中の計算から答えます(通信・トークンなし)。ポケモン・技・持ち物の名前と、聞きたいことのキーワードを読み取ります。たとえば:') + this.helpList(ctx || {}) +
+      mini('直前の話題を覚えているので、「なんで?」「じゃあ2位は?」と続けて聞けます。');
+  };
+
+  // ---------- どこでも答えられること(図鑑・タイプ・メガシンカ) ----------
+  P.general = function (q, n, ent, ctx) {
+    const sp = ent.species[0], mem = this.mem;
+    const chips = sp ? [`${this.sn(sp)}の弱点は?`, `${this.sn(sp)}のメガシンカは?`, `${this.sn(sp)}の種族値は?`] : this.defaultChips(ctx);
+    if (MEGA_RE.test(n) && sp) { mem.species = sp; return {html: this.megaDex(sp), chips}; }
+    const typeQ = /弱点|ジャクテン|抜群|バツグン|効く|きく|キク|効かな|いまひとつ|半減|耐性|無効|相性|カウンター/.test(q) || /ジャクテン|キカナ|イマヒトツ/.test(n);
+    if (typeQ && sp) { mem.species = sp; const s = this.D.species[sp]; return {html: p(`<b>${esc(s.ja)}</b>(${esc(this.tl(s.types))})のタイプ相性:`) + this.chartHtml(s.types, s.mega ? s.ab[0] : (s.ab.length === 1 ? s.ab[0] : null)) + (s.mega ? '' : (this.megasOf(sp).length ? mini(`メガシンカするとタイプや特性が変わります。「${esc(s.ja)}のメガシンカは?」で変化を出せます。`) : '')), chips}; }
+    if (typeQ && ent.types.length) {
+      const t = ent.types[0], c = {x2: [], half: [], zero: []};
+      for (const dt of ATK_TYPES) { const e = this.eff(t, [dt]); if (e >= 2) c.x2.push(dt); else if (e === 0) c.zero.push(dt); else if (e < 1) c.half.push(dt); }
+      const def = {x2: [], half: [], zero: []};
+      for (const at of ATK_TYPES) { const e = this.eff(at, [t]); if (e >= 2) def.x2.push(at); else if (e === 0) def.zero.push(at); else if (e < 1) def.half.push(at); }
+      return {html: p(`<b>${esc(this.tn(t))}</b>の技は:`) + list([`抜群: ${this.tl(c.x2) || 'なし'}`, `いまひとつ: ${this.tl(c.half) || 'なし'}`, `効かない: ${this.tl(c.zero) || 'なし'}`]) +
+        p(`${esc(this.tn(t))}タイプのポケモンは:`) + list([`弱点: ${this.tl(def.x2) || 'なし'}`, `半分: ${this.tl(def.half) || 'なし'}`, `効かない: ${this.tl(def.zero) || 'なし'}`]), chips};
+    }
+    if (sp && /素早|すばや|スバヤ|速さ|はやさ|ハヤサ|何族|何属/.test(q + n)) {
+      const s = this.D.species[sp], K = this.K, f = {};
+      const v = (nat, pt, it) => K.speed({species: sp, nature: nat, sp: {spe: pt}, item: it || null}, f, {});
+      return {html: p(`<b>${esc(s.ja)}</b>の素早さ(Lv50): 種族値 ${s.bs.spe}`) + list([`最速(32振り・性格↑): <b>${v('timid', 32)}</b>`, `準速(32振り・補正なし): ${v('serious', 32)}`, `無振り: ${v('serious', 0)}`, `最遅(0・性格↓): ${v('brave', 0)}`, `最速スカーフ: ${v('timid', 32, 'choicescarf')}`]), chips};
+    }
+    if (sp) { mem.species = sp; return {html: this.dex(sp), chips}; }
+    if (MEGA_RE.test(n) && ctx.view === 'party' && ctx.team) {
+      const L = ctx.team.filter(t => t.mega).map(t => `${esc(this.sn(t.species))} → <b>${esc(this.sn(t.mega))}</b>: ` + this.megaDiff(t.species, t.mega, t.ability).join('、'));
+      return {html: L.length ? p('あなたのパーティのメガシンカ:') + list(L) + mini('1回の対戦でメガシンカできるのは1匹だけです。') : p('今のパーティには、メガストーンを持ったポケモンがいません。'), chips};
+    }
+    if (ent.moves.length) { const m = this.D.moves[ent.moves[0]]; return {html: p(`<b>${esc(m.ja)}</b>: ${esc(this.tn(m.type))}タイプ・${m.cat === 'Physical' ? '物理' : m.cat === 'Special' ? '特殊' : '変化'}${m.bp ? `・威力 ${m.bp}` : ''}${m.acc === true || !m.acc ? '' : `・命中 ${m.acc}`}${m.pri ? `・優先度 ${m.pri > 0 ? '+' : ''}${m.pri}` : ''}`), chips}; }
+    return null;
+  };
+
+  // ---------- 対戦中 ----------
+  P.battle = function (q, n, ent, ctx) {
+    const mem = this.mem, cands = ctx.cands, top = cands[0], second = cands[1];
+    ctx._q = q;
+    const chips = ['どうする?', '2位との違いは?', '勝てる?', 'メガシンカしたら?', '交代したら?', 'どっちが速い?', '倒される?', '相手の型は?'];
+    const ret = (html, extra) => ({html, chips: extra || chips});
+    const isOpp = /相手|あいて|アイテ|向こう|むこう|敵/.test(q);
+    const ask = (c, cmp) => { mem.cand = c; mem.topic = 'cand'; return ret(this.explainCand(c, ctx, cmp), [c === top && second ? '2位との違いは?' : 'なぜ1位?', 'なんで?', '倒される?', '勝てる?', 'メガシンカしたら?']); };
+    // 順位で指す
+    const rk = /([1-9])位/.exec(n), rc = rk ? cands[+rk[1] - 1] : null;
+    if (rk && !rc) return ret(p(`候補は${cands.length}つだけです。`));
+    if (rc && /違|比べ|くらべ|クラベ|差/.test(q + n)) return ask(rc === top ? top : rc, rc === top ? second : top);
+    if (rc) return ask(rc);
+    // メガシンカ
+    if (MEGA_RE.test(n)) { mem.topic = 'mega'; return ret(this.megaBattle(ctx, ent, isOpp), ['勝てる?', 'どっちが速い?', '倒される?', 'どうする?']); }
+    // 名前が出てきた候補(技・交代先)。「〇〇が来たら」は相手のポケモンのこと
+    const comes = /来たら|きたら|キタラ|出てきたら|でてきたら|出られたら|出されたら|投げられたら|後出し/.test(q + n);
+    const named = cands.filter(c => c.key && n.includes(c.key) && !(comes && c.kind === 'switch')).sort((a, b) => b.key.length - a.key.length)[0];
+    const oppMoveQ = ent.moves.find(m => isOpp || !(ctx.me.moves || []).includes(m));
+    if (named && !(isOpp && named.kind === 'move')) {
+      if (/違|比べ|くらべ|クラベ/.test(q + n) && named !== top) return ask(named, top);
+      return ask(named);
+    }
+    // 技のタイプ相性
+    if (ent.moves.length && /効く|きく|効かな|抜群|バツグン|いまひとつ|相性/.test(q) && !isOpp) return ret(this.typeBattle(ctx, ent, false));
+    // 相手の技(もしくは自分が覚えていない技)のダメージ
+    if (oppMoveQ && this.D.moves[oppMoveQ].cat !== 'Status') { mem.topic = 'oppmove'; return ret(this.oppMove(ctx, oppMoveQ)); }
+    // 持ち物の「もし」
+    if (ent.items.length && (isOpp || /だったら|なら|持って|もって|モッテ|かも/.test(q))) return ret(this.whatIfItem(ctx, ent.items[0]));
+    // ポケモンの名前: 自分の控え → 交代、相手の控え・まだ見ていない相手 → その相手との打ち合い
+    const spq = ent.species.map(x => this.D.species[x].mega ? this.D.species[x].base : x);
+    if (spq.length) {
+      const sid = spq[0];
+      const bench = cands.find(c => c.kind === 'switch' && c.mon && (c.mon.species === sid || (this.D.species[c.mon.species] || {}).base === sid));
+      if (bench && !isOpp && !comes) return ask(bench, bench === top ? second : top);
+      const typeQ = /弱点|抜群|効く|きく|効かな|相性/.test(q);
+      if (typeQ) return null; // 図鑑の答えにまかせる
+      if (sid !== (this.D.species[ctx.op.species] || {}).base && sid !== ctx.op.species) { mem.topic = 'vs'; mem.species = sid; return ret(this.vsSpecies(ctx, sid), ['勝てる?', 'どうする?', '相手が交代したら?']); }
+    }
+    // タイプ相性(場の相手・自分)
+    if (/弱点|抜群|バツグン|効く|きく|効かな|いまひとつ|相性|耐性/.test(q) || /キク|キカナ/.test(n)) return ret(this.typeBattle(ctx, ent, isOpp));
+    if (/控え|ひかえ|残り|のこり|交代先|交換/.test(q) && isOpp || /相手.*(交代|引|下げ)/.test(q)) { mem.topic = 'opbench'; return ret(this.oppBench(ctx)); }
+    if (/交代|引く|ひく|下げ|入れ替|いれかえ|控え|逃げ/.test(q)) {
+      const sw = cands.filter(c => c.kind === 'switch')[0];
+      if (!sw) return ret(p('今は交代できる控えがいません。'));
+      return ask(sw, sw === top ? second : top);
+    }
+    if (/勝て|かて|カテ|有利|不利|勝負|対面|打ち合|うちあ|勝ち|勝算/.test(q) || /カテル|ユウリ|フリ/.test(n)) { mem.topic = 'matchup'; return ret(this.matchup(ctx)); }
+    if (/速|はや|ハヤ|先に|後攻|先攻|行動順|すばや|スバヤ|抜け|ぬけ|ヌケ/.test(q + n)) { mem.topic = 'speed'; return ret(this.speed(ctx)); }
+    if (/倒さ|やられ|ヤラレ|耐え|たえ|タエ|危|やば|ヤバ|負け|落ち|死|しぬ|受け/.test(q + n)) { mem.topic = 'danger'; return ret(this.danger(ctx)); }
+    if (/倒せ|たおせ|タオセ|落とせ|確定|乱数|一撃|ワンパン|削れ/.test(q + n)) { mem.topic = 'ko'; return ret(this.koList(ctx)); }
+    if (/型|持ち物|もちもの|モチモノ|性格|せいかく|振|ポイント|特性|とくせい|努力|調整|スカーフ|タスキ/.test(q + n)) { mem.topic = 'set'; return ret(ctx.inferHtml || p('相手の型の情報がまだありません。'), ['相手がスカーフだったら?', 'どっちが速い?', '倒される?']); }
+    if (/相手.*(技|わざ|ワザ|次|なに|何)|読み|予想|予測|何して|なにして|何をして|何打|なにう/.test(q)) { mem.topic = 'oppnext'; return ret(this.oppNext(ctx)); }
+    if (/ダメ|計算|削|けず|一覧|何%|なん%|何パー/.test(q)) { mem.topic = 'dmg'; return ret(this.damageList(ctx)); }
+    if (/どうす|おすすめ|オススメ|何す|なにす|何を|どれ|次|つぎ|ベスト|最善|正解|迷/.test(q + n)) { mem.cand = top; mem.topic = 'cand'; return ret(this.summaryTop(ctx), ['なんで?', '2位との違いは?', '勝てる?', '倒される?']); }
+    if (/なぜ|なんで|ナンデ|どうして|理由|根拠|詳しく|くわしく|もっと/.test(q + n)) {
+      const c = mem.cand && cands.includes(mem.cand) ? mem.cand : top;
+      if (mem.topic === 'cand' && mem.cand === c && /詳しく|くわしく|もっと/.test(q)) return ask(c, c === top ? second : top);
+      return ask(c);
+    }
+    if (ent.species.length || ent.types.length || ent.moves.length) return null; // 図鑑・タイプの答えにまかせる
+    return null;
+  };
+  P.summaryTop = function (ctx) {
+    const c = ctx.cands, top = c[0], second = c[1];
+    let h = p(`おすすめは<b>${esc(top.name)}</b>です(おすすめ度 ${pc(top.p)})。${this.whyLine(top, second)}`);
+    h += list(this.facts(top, ctx).slice(0, 3));
+    if (second && top.p - second.p < 0.12) h += p(`2位の「${esc(second.name)}」(${pc(second.p)})も近い点数で、上位勢でも分かれそうな場面です。`);
+    else if (second) h += p(`2位は「${esc(second.name)}」(${pc(second.p)})です。`);
+    if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
+    return h;
   };
   P.speed = function (ctx) {
     const s = ctx.speed;
-    if (!s) return '<p>素早さを計算できませんでした。</p>';
-    let h = `<p>あなたの${esc(ctx.me.name)}の素早さは <b>${s.me}</b>${s.meNote ? `(${esc(s.meNote)})` : ''}です。</p>`;
-    h += `<p>相手の${esc(ctx.op.name)}は、${s.known ? '記録から' : '型が分からないので無振り〜最速の範囲で'} <b>${s.lo}〜${s.hi}</b>`;
-    if (s.scarf) h += `(こだわりスカーフなら ${s.scarf})`;
-    h += 'です。</p>';
-    const tr = s.trickroom ? 'トリックルーム中なので、遅いほうが先に動きます。' : '';
+    if (!s) return p('素早さを計算できませんでした。');
+    let h = p(`あなたの${esc(ctx.me.name)}の素早さは <b>${s.me}</b>${s.meNote ? `(${esc(s.meNote)})` : ''}です。`);
+    h += p(`相手の${esc(ctx.op.formName || ctx.op.name)}は、${s.known ? '記録から' : '型が分からないので無振り〜最速の範囲で'} <b>${s.lo}〜${s.hi}</b>${s.scarf ? `(こだわりスカーフなら ${s.scarf})` : ''}です。`);
     let v;
     if (s.trickroom) v = s.me < s.lo ? '<b>あなたが先</b>に動けます。' : s.me > s.hi ? '<b>相手が先</b>に動きます。' : '型しだいでどちらもありえます。';
     else v = s.me > s.hi ? '<b>あなたが先</b>に動けます。' : s.me < s.lo ? '<b>相手が先</b>に動きます。' : '相手の型しだいで、どちらが先かは変わります。行動順を記録すると絞り込めます。';
-    return h + `<p>${tr}${v}</p>` + (s.note ? `<p class="mini">${esc(s.note)}</p>` : '');
+    h += p((s.trickroom ? 'トリックルーム中なので、遅いほうが先に動きます。' : '') + v);
+    if (s.scarf && !s.trickroom && s.me > s.hi && s.me <= s.scarf) h += p('ただし、相手がこだわりスカーフなら抜かれます。');
+    if (ctx.me.plan || ctx.op.plan) h += mini('メガシンカは技を選んだターンのはじめに起きるので、そのターンからメガシンカ後の素早さで動きます。' + this.planNote(ctx));
+    return h + (s.note ? mini(esc(s.note)) : '');
   };
   P.danger = function (ctx) {
-    const t = ctx.threats || [];
-    if (!t.length) return '<p>相手の攻撃技がまだ分からないので、上位勢がよく使う技で見込んでいます。</p>' + this.oppNext(ctx);
+    let t = ctx.threats || [], guess = false;
     const cur = ctx.me.cur;
-    let h = `<p>あなたの${esc(ctx.me.name)}の残りHPは ${cur} です。相手の技で受けるダメージ:</p>`;
-    h += list(t.map(x => `${esc(x.name)}: ${x.lo}〜${x.hi}(${x.loP}〜${x.hiP}%)${x.lo >= cur ? ' → <b>確定で倒されます</b>' : x.hi >= cur ? ' → <b>倒される可能性あり</b>' : ' → 耐えます'}`));
-    if (ctx.sash) h += '<p>きあいのタスキ・がんじょうで、満タンからなら1回は耐えます。</p>';
+    if (!t.length && ctx.detail && ctx.detail.opMoves) {
+      guess = true;
+      t = ctx.detail.opMoves.map(m => { const rg = this.K.rangeFromOpp(ctx.op.lite, ctx.me.spec, m, ctx.fld, ctx.op.inf); return rg ? {name: this.mn(m), lo: rg[0], hi: rg[1], loP: Math.floor(rg[0] / ctx.me.mx * 100), hiP: Math.ceil(rg[1] / ctx.me.mx * 100)} : null; }).filter(Boolean);
+    }
+    if (!t.length) return p('相手の技を見込めませんでした。');
+    const worst = t.slice().sort((a, b) => b.hi - a.hi)[0];
+    let h = p(worst.lo >= cur ? `はい、<b>${esc(worst.name)}で確定で倒されます</b>。` : worst.hi >= cur ? `<b>${esc(worst.name)}だと倒される可能性があります</b>。` : '見えている技では、1回では倒されません。');
+    h += p(`あなたの${esc(ctx.me.name)}の残りHPは ${cur} です。相手の技で受けるダメージ:`);
+    h += list(t.map(x => x.hi <= 0 ? `${esc(x.name)}: 効きません` : `${esc(x.name)}: ${x.lo}〜${x.hi}(${x.loP}〜${x.hiP}%)${x.lo >= cur ? ' → <b>確定で倒されます</b>' : x.hi >= cur ? ' → <b>倒される可能性あり</b>' : ' → 耐えます'}`));
+    if (ctx.sash) h += p('きあいのタスキ・がんじょうで、満タンからなら1回は耐えます。');
+    if (guess) h += mini('相手の技はまだ見えていないので、上位勢がよく使う技で計算しています(型は無振り〜特化の範囲)。');
+    if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
     return h;
   };
   P.koList = function (ctx) {
     const mv = ctx.cands.filter(c => c.kind === 'move' && c.range);
-    if (!mv.length) return '<p>攻撃技の候補がありません。</p>';
-    const hp = ctx.op.hp * 100;
-    return `<p>相手の残りは ${Math.round(hp)}% です。</p>` + list(mv.map(c => `${esc(c.name)}: ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}% → ${c.range[0] >= hp ? '<b>確定で倒せる</b>' : c.range[1] >= hp ? '<b>倒せる可能性あり</b>' : '倒しきれない'}${c.cf && c.cf.cf_first === 0 ? '(ただし相手が先に動く)' : ''}`));
+    if (!mv.length) return p('攻撃技の候補がありません。');
+    const hp = ctx.op.hp * 100, best = mv.slice().sort((a, b) => b.range[0] - a.range[0])[0];
+    let h = p(best.range[0] >= hp ? `<b>${esc(best.name)}で確定で倒せます</b>${best.cf && best.cf.cf_first === 0 ? '(ただし相手が先に動きます)' : ''}。` : mv.some(c => c.range[1] >= hp) ? '乱数しだいで倒せる技があります。' : '今の技では、1回では倒しきれません。');
+    h += p(`相手の残りは ${r0(hp)}% です。`) + list(mv.map(c => `${esc(c.name)}: ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}% → ${c.range[0] >= hp ? '<b>確定で倒せる</b>' : c.range[1] >= hp ? '<b>倒せる可能性あり</b>' : '倒しきれない'}${c.cf && c.cf.cf_first === 0 ? '(ただし相手が先に動く)' : ''}`));
+    return h;
   };
   P.oppNext = function (ctx) {
     const d = ctx.detail;
-    if (!d || !d.opMoves || !d.opMoves.length) return '<p>相手の技を見込めませんでした。</p>';
+    if (!d || !d.opMoves || !d.opMoves.length) return p('相手の技を見込めませんでした。');
     const rows = d.opMoves.map((m, i) => ({m, p: d.pb[i], v: d.vsMe[i]})).sort((a, b) => b.p - a.p);
-    return `<p>相手が選びそうな攻撃技(今のあなたの${esc(ctx.me.name)}へのダメージが大きい技ほど選ばれやすいと見込んでいます):</p>` +
-      list(rows.map(r => `${esc((this.D.moves[r.m] || {}).ja || r.m)}: 見込み ${pc(r.p)}(あなたに平均約${Math.round(r.v)}%)`)) +
-      '<p class="mini">見えた技に、足りない分は上位勢がよく使う技を足しています。相手が交代してくる可能性は、この見込みには入っていません(上位勢をまねたモデルの点数のほうには、交代されやすい場面の傾向も入っています)。</p>';
+    return p(`いちばんありそうなのは<b>${esc(this.mn(rows[0].m))}</b>です。相手が選びそうな攻撃技(今のあなたの${esc(ctx.me.name)}へのダメージが大きい技ほど選ばれやすいと見込んでいます):`) +
+      list(rows.map(r => `${esc(this.mn(r.m))}: 見込み ${pc(r.p)}(あなたに平均約${r0(r.v)}%)`)) +
+      mini('見えた技に、足りない分は上位勢がよく使う技を足しています。相手が交代してくる可能性は、この見込みには入っていません(モデルの点数のほうには、交代されやすい場面の傾向も入っています)。');
   };
   P.damageList = function (ctx) {
-    let h = '<p>あなたの技 → 相手(相手の最大HPに対する%):</p>';
-    const mv = ctx.cands.filter(c => c.kind === 'move');
-    h += list(mv.map(c => c.range ? `${esc(c.name)}: ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%` : `${esc(c.name)}: 変化技`));
-    if ((ctx.threats || []).length) h += `<p>相手の技 → あなたの${esc(ctx.me.name)}:</p>` + list(ctx.threats.map(x => `${esc(x.name)}: ${x.lo}〜${x.hi}(${x.loP}〜${x.hiP}%)`));
+    let h = p('あなたの技 → 相手(相手の最大HPに対する%):');
+    h += list(ctx.cands.filter(c => c.kind === 'move').map(c => c.range ? `${esc(c.name)}: ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%` : `${esc(c.name)}: 変化技`));
+    if ((ctx.threats || []).length) h += p(`相手の技 → あなたの${esc(ctx.me.name)}:`) + list(ctx.threats.map(x => `${esc(x.name)}: ${x.lo}〜${x.hi}(${x.loP}〜${x.hiP}%)`));
+    if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
     return h;
   };
-  P.help = function () {
-    return '<p>このAIは、おすすめを出した計算の中身から答えます(外部のAIは使っていないので、トークンや通信はいりません)。たとえば、こんなことを聞けます:</p>' +
-      list(['なぜ1位? / 〇〇(技やポケモンの名前)はなぜ?', '2位との違いは?', '交代したら?', '相手の次の技は?', 'どっちが速い?', '倒される? / 倒せる?', '相手の型は?', 'ダメージ一覧', '(選出の画面で)選出の理由は?']) +
-      '<p class="mini">自由な雑談はできません。言葉の中の名前やキーワードから、聞きたいことを読み取ります。</p>';
+  // 相手の技 → 自分(見えていない技でも)
+  P.oppMove = function (ctx, mid) {
+    const K = this.K, rg = K.rangeFromOpp(ctx.op.lite, ctx.me.spec, mid, ctx.fld, ctx.op.inf);
+    const nmv = esc(this.mn(mid));
+    if (!rg) return p(`${nmv}のダメージは計算できませんでした。`);
+    const cur = ctx.me.cur, mx = ctx.me.mx;
+    const seen = (ctx.op.moves || []).includes(mid);
+    let h = p(`相手の${nmv}${seen ? '' : '(まだ見えていない技)'}を受けると、<b>${rg[0]}〜${rg[1]}</b>(最大HPの${Math.floor(rg[0] / mx * 100)}〜${Math.ceil(rg[1] / mx * 100)}%)です。残りHPは${cur}なので、${rg[0] >= cur ? '<b>確定で倒されます</b>' : rg[1] >= cur ? '<b>倒される可能性があります</b>' : '1回は耐えます'}。`);
+    if (rg[1] <= 0) h = p(`相手の${nmv}は、あなたの${esc(ctx.me.name)}には<b>効きません</b>。`);
+    if (ctx.me.plan || ctx.op.plan) {
+      const alt = ctx.me.plan ? K.rangeFromOpp(ctx.op.lite, ctx.me.specBase, mid, ctx.fld, ctx.op.inf) : null;
+      if (alt && (alt[0] !== rg[0] || alt[1] !== rg[1])) h += p(`メガシンカしない場合は ${alt[0]}〜${alt[1]} です。`);
+      const alt2 = ctx.op.plan ? K.rangeFromOpp(ctx.op.liteBase, ctx.me.spec, mid, ctx.fld, ctx.op.inf) : null;
+      if (alt2 && (alt2[0] !== rg[0] || alt2[1] !== rg[1])) h += p(`相手がメガシンカしなかった場合は ${alt2[0]}〜${alt2[1]} です。`);
+      h += mini(this.planNote(ctx));
+    }
+    return h;
+  };
+  // 相手の持ち物が〇〇だったら
+  P.whatIfItem = function (ctx, it) {
+    const K = this.K, D = this.D, name = esc(this.inm(it));
+    if (ctx.op.isMega) return p(`相手はもうメガシンカしているので、持ち物はメガストーンです(${name}ではありません)。`);
+    // メガストーン以外を持っているなら、メガシンカはしないので元の姿で計算する
+    const lite = Object.assign({}, ctx.op.liteBase, {item: it, itemGone: false});
+    let h = ctx.op.plan ? p(`${name}を持っているなら、メガシンカはしないので、元の${esc(this.sn(ctx.op.species))}の姿で計算します。`) : '';
+    const obs = ctx.op.obs || [];
+    if (obs.length && !D.species[ctx.op.species].mega) {
+      // その持ち物に決めて、記録と合う型があるかを確かめる
+      let okk = true;
+      try { okk = K.infer({species: ctx.op.species, item: it, ability: ctx.op.ability || null}, obs.map(o => Object.assign({}, o))).combos.length > 0; } catch (e) { okk = true; }
+      h += p(okk ? `これまでの記録(${obs.length}件)とは矛盾しないので、${name}の可能性は残っています。` : `これまでの記録(${obs.length}件)と合わないので、${name}ではなさそうです。`);
+    }
+    const u = D.usage ? D.usage[(D.species[ctx.op.species] || {}).base] : null;
+    if (u && u.nItem) { const f = u.items.find(([k]) => k === it); h += p(`上位勢の${esc(this.sn(ctx.op.species))}で、持ち物が見えたうち${name}は${f ? pc(f[1] / u.nItem) : '0%'}でした。`); }
+    if (it === 'choicescarf') {
+      const sm = ctx.op.infSummary && ctx.op.infSummary.ok ? ctx.op.infSummary.stats.spe : null, f = ctx.fld || {};
+      const mk = (pt, nat) => K.speed({species: lite.species, nature: nat, sp: {spe: pt}, item: it, ability: ctx.op.ability, boosts: lite.boosts, status: lite.status}, f, f.opConds || {});
+      const hi = mk(sm ? sm.max : 32, 'timid'), lo = mk(sm ? sm.min : 0, 'serious'), me = ctx.speed ? ctx.speed.me : K.speed(ctx.me.spec, f, f.meConds || {});
+      const first = f.trickroom ? (me < lo ? 'me' : me > hi ? 'op' : null) : (me > hi ? 'me' : me < lo ? 'op' : null);
+      h += p(`スカーフなら相手の素早さは <b>${lo}〜${hi}</b> です。あなたは${me}なので、${first === 'me' ? '<b>それでも先に動けます</b>' : first === 'op' ? '<b>相手が先に動きます</b>' : '型しだいです'}${f.trickroom ? '(トリックルーム中)' : ''}。`);
+      return h;
+    }
+    const mvs = (ctx.op.moves || []).length ? ctx.op.moves : (ctx.detail && ctx.detail.opMoves) || [];
+    const rows = mvs.filter(m => D.moves[m] && D.moves[m].cat !== 'Status').map(m => { const a = K.rangeFromOpp(lite, ctx.me.spec, m, ctx.fld, null); return a ? `${esc(this.mn(m))}: ${a[0]}〜${a[1]}(${Math.floor(a[0] / ctx.me.mx * 100)}〜${Math.ceil(a[1] / ctx.me.mx * 100)}%)${a[0] >= ctx.me.cur ? ' → 確定で倒される' : a[1] >= ctx.me.cur ? ' → 倒されるかも' : ''}` : ''; }).filter(Boolean);
+    if (rows.length) h += p(`${name}だった場合に、あなたの${esc(ctx.me.name)}が受けるダメージ(型は無振り〜特化の範囲):`) + list(rows);
+    const myMv = ctx.cands.filter(c => c.kind === 'move' && D.moves[c.id].cat !== 'Status').map(c => { const a = K.rangeVsOpp(ctx.me.spec, lite, c.id, ctx.fld, null); return a ? `${esc(c.name)}: ${Math.floor(a.lo)}〜${Math.ceil(a.hi)}%` : ''; }).filter(Boolean);
+    if (['assaultvest', 'airballoon', 'focussash'].includes(it) && myMv.length) h += p(`${name}だった場合の、あなたの技のダメージ:`) + list(myMv);
+    return h || p(`${name}の場合を計算できませんでした。`);
+  };
+  // メガシンカの前後
+  P.megaBattle = function (ctx, ent, isOpp) {
+    const K = this.K, D = this.D, me = ctx.me, op = ctx.op;
+    let h = '';
+    const myBest = spec => { let b = null; for (const c of ctx.cands) { if (c.kind !== 'move' || D.moves[c.id].cat === 'Status') continue; const a = K.rangeVsOpp(spec, op.lite, c.id, ctx.fld, op.inf); if (a && (!b || a.hi > b.r.hi)) b = {c, r: a}; } return b; };
+    const oppBest = (lite, spec) => { let b = null; const mvs = (op.moves || []).length ? op.moves : (ctx.detail && ctx.detail.opMoves) || []; for (const m of mvs) { if (!D.moves[m] || D.moves[m].cat === 'Status') continue; const a = K.rangeFromOpp(lite, spec, m, ctx.fld, op.inf); if (a && (!b || a[1] > b.r[1])) b = {m, r: a}; } return b; };
+    // 自分
+    const myPart = () => {
+      if (me.plan) {
+        let t = p(`あなたの${esc(this.sn(me.base))}は、このターンに<b>${esc(this.sn(me.plan))}</b>にメガシンカする前提で計算しています(画面の「メガシンカしない」で切り替えられます)。`) + list(this.megaDiff(me.base, me.plan, me.ability));
+        const a = myBest(me.specBase), b = myBest(me.spec);
+        if (a && b) t += p(`いちばん削れる技: メガシンカなし ${esc(a.c.name)} ${Math.floor(a.r.lo)}〜${Math.ceil(a.r.hi)}% → メガシンカ後 ${esc(b.c.name)} <b>${Math.floor(b.r.lo)}〜${Math.ceil(b.r.hi)}%</b>`);
+        const x = oppBest(op.lite, me.specBase), y = oppBest(op.lite, me.spec);
+        if (x && y) t += p(`相手からいちばん受ける技: メガシンカなし ${esc(this.mn(x.m))} ${Math.floor(x.r[0] / me.mx * 100)}〜${Math.ceil(x.r[1] / me.mx * 100)}% → メガシンカ後 ${esc(this.mn(y.m))} <b>${Math.floor(y.r[0] / me.mx * 100)}〜${Math.ceil(y.r[1] / me.mx * 100)}%</b>`);
+        return t;
+      }
+      if (me.isMega) return p(`あなたの${esc(me.name)}は、もうメガシンカしています。`) + list(this.megaDiff(D.species[me.species].base, me.species, null));
+      if (me.teamMega && me.megaUsed) return p('あなたは、この対戦でもうメガシンカを使いました(1回の対戦で1匹だけです)。');
+      if (me.teamMega && me.noMega) return p(`「メガシンカしない」にしているので、${esc(this.sn(me.teamMega))}になる前提では計算していません。`);
+      return p(`あなたの${esc(me.name)}はメガシンカしません。`) + (me.benchMega ? p(`控えの${esc(this.sn(me.benchMega))}がメガシンカできます。出てきた直後(交代したターン)は元の姿でダメージを受け、次のターンからメガシンカ後の姿で動く計算です。`) : '');
+    };
+    const opPart = () => {
+      if (op.plan) {
+        let t = p(`相手の${esc(this.sn(op.species))}は、上位勢の約${pc(op.planP || 0)}がメガストーンを持たせているので、このターンに<b>${esc(this.sn(op.plan))}</b>にメガシンカすると見込んで計算しています。`) + list(this.megaDiff(op.species, op.plan, op.ability));
+        const a = myBest(me.spec), aBase = (() => { let b = null; for (const c of ctx.cands) { if (c.kind !== 'move' || D.moves[c.id].cat === 'Status') continue; const r = K.rangeVsOpp(me.spec, op.liteBase, c.id, ctx.fld, op.inf); if (r && (!b || r.hi > b.r.hi)) b = {c, r}; } return b; })();
+        if (a && aBase) t += p(`あなたのいちばん削れる技: 相手がメガシンカしなければ ${esc(aBase.c.name)} ${Math.floor(aBase.r.lo)}〜${Math.ceil(aBase.r.hi)}%、メガシンカ後なら ${esc(a.c.name)} <b>${Math.floor(a.r.lo)}〜${Math.ceil(a.r.hi)}%</b>`);
+        const x = oppBest(op.liteBase, me.spec), y = oppBest(op.lite, me.spec);
+        if (x && y) t += p(`相手からいちばん受ける技: メガシンカしなければ ${esc(this.mn(x.m))} ${Math.floor(x.r[0] / me.mx * 100)}〜${Math.ceil(x.r[1] / me.mx * 100)}%、メガシンカ後なら ${esc(this.mn(y.m))} <b>${Math.floor(y.r[0] / me.mx * 100)}〜${Math.ceil(y.r[1] / me.mx * 100)}%</b>`);
+        return t + mini('相手が本当にメガシンカしたかどうかは、ターンの結果の入力で直せます。');
+      }
+      if (op.isMega) return p(`相手の${esc(op.name)}は、もうメガシンカしています(特性は${esc(this.an(D.species[op.species].ab[0]))})。`);
+      if (op.megaUsed) return p('相手は、この対戦でもうメガシンカを使いました。ほかのポケモンはメガシンカしません。');
+      const ms = this.megasOf(op.species);
+      if (ms.length) return p(`相手の${esc(op.name)}はメガシンカできる種族ですが、上位勢でメガストーンを持たせているのは約${pc(op.planP || 0)}なので、メガシンカしない前提で計算しています。メガシンカすると:`) + list(this.megaDiff(op.species, ms[0], op.ability));
+      return p(`相手の${esc(op.name)}はメガシンカしません。`) + (op.benchMega ? p(`相手の控えでは、${esc(op.benchMega.map(x => this.sn(x)).join('・'))}がメガシンカしそうです。`) : '');
+    };
+    h = isOpp ? opPart() + myPart() : myPart() + opPart();
+    return h + mini('メガシンカは1回の対戦で1匹だけ、技を選んだターンのはじめに起きます。そのターンからタイプ・特性・素早さが変わります。');
+  };
+  // 場のポケモンのタイプ相性
+  P.typeBattle = function (ctx, ent, isOpp) {
+    const D = this.D, K = this.K, op = ctx.op, me = ctx.me;
+    const opS = D.species[op.lite.species], opAb = opS.mega ? opS.ab[0] : op.ability || (opS.ab.length === 1 ? opS.ab[0] : null);
+    if (ent.types.length) {
+      const t = ent.types[0], e = this.eff(t, opS.types, opAb);
+      return p(`${esc(this.tn(t))}の技は、相手の${esc(this.sn(op.lite.species))}(${esc(this.tl(opS.types))})に<b>${e === 0 ? '効きません' : e >= 4 ? '4倍で効きます' : e >= 2 ? '効果抜群です' : e < 1 ? 'いまひとつです' : '普通に効きます'}</b>。`) + (opS.ab.some(a => AB_IMMUNE[a] === t) && !opAb ? mini(`特性が${esc(this.an(opS.ab.find(a => AB_IMMUNE[a] === t)))}なら効きません。`) : '');
+    }
+    if (ent.moves.length) {
+      const m = ent.moves[0], a = K.rangeVsOpp(me.spec, op.lite, m, ctx.fld, op.inf), e = this.eff(D.moves[m].type, opS.types, opAb);
+      return p(`${esc(this.mn(m))}(${esc(this.tn(D.moves[m].type))})は相手に${e === 0 ? '<b>効きません</b>' : e >= 2 ? '<b>効果抜群</b>です' : e < 1 ? 'いまひとつです' : '普通に効きます'}。`) + (a && a.hi > 0 ? p(`ダメージは${Math.floor(a.lo)}〜${Math.ceil(a.hi)}%です。`) : '');
+    }
+    const target = isOpp || !/自分|じぶん|こっち|私|僕|俺/.test(ctx._q || '') ? 'op' : 'me';
+    if (target === 'op') {
+      const sup = ctx.cands.filter(c => c.kind === 'move' && D.moves[c.id].cat !== 'Status' && this.eff(D.moves[c.id].type, opS.types, opAb) >= 2).map(c => esc(c.name));
+      return p(`相手の${esc(this.sn(op.lite.species))}(${esc(this.tl(opS.types))}${op.plan ? '・メガシンカ後の見込み' : ''})のタイプ相性:`) + this.chartHtml(opS.types, opAb) +
+        (sup.length ? p(`あなたの技で抜群なのは: <b>${sup.join('、')}</b>`) : p('あなたの今の技には、抜群のものはありません。'));
+    }
+    const s = D.species[me.spec.species];
+    return p(`あなたの${esc(me.name)}(${esc(this.tl(s.types))})のタイプ相性:`) + this.chartHtml(s.types, me.spec.ability);
+  };
+  // 1対1の打ち合い
+  P.matchup = function (ctx) {
+    const me = ctx.me, op = ctx.op, d = ctx.detail || {}, s = ctx.speed;
+    const mv = ctx.cands.filter(c => c.kind === 'move' && c.range);
+    const myBest = mv.slice().sort((a, b) => (b.range[0] + b.range[1]) - (a.range[0] + a.range[1]))[0];
+    const opIdx = (d.vsMe || []).map((v, i) => [v, i]).sort((a, b) => b[0] - a[0])[0];
+    if (!myBest || !opIdx) return p('攻撃技が分からないので、打ち合いを見込めませんでした。') + this.summaryTop(ctx);
+    const myAvg = (myBest.range[0] + myBest.range[1]) / 2, opAvg = opIdx[0];
+    const opHp = op.hp * 100, myHp = me.cur / me.mx * 100;
+    const myTurns = Math.ceil(opHp / Math.max(myAvg, 1)), opTurns = Math.ceil(myHp / Math.max(opAvg, 1));
+    const first = !s ? null : s.trickroom ? (s.me < s.lo ? 'me' : s.me > s.hi ? 'op' : null) : (s.me > s.hi ? 'me' : s.me < s.lo ? 'op' : null);
+    const pri = this.D.moves[myBest.id].pri > 0;
+    const win = myTurns < opTurns || (myTurns === opTurns && (first === 'me' || pri));
+    const lose = opTurns < myTurns || (myTurns === opTurns && first === 'op' && !pri);
+    let h = p(win ? '<b>このまま打ち合えば有利</b>です。' : lose ? '<b>このまま打ち合うと不利</b>です。' : '<b>五分五分</b>です(素早さや乱数しだい)。');
+    h += list([`あなた: ${esc(myBest.name)}で平均約${r0(myAvg)}% → 相手の残り${r0(opHp)}%を<b>${myTurns}回</b>で倒す見込み`,
+      `相手: ${esc(this.mn(d.opMoves[opIdx[1]]))}で平均約${r0(opAvg)}% → あなたの残り${r0(myHp)}%を<b>${opTurns}回</b>で倒す見込み`,
+      `行動順: ${first === 'me' ? 'あなたが先' : first === 'op' ? '相手が先' : '型しだい'}${pri ? '(あなたの技は先制技)' : ''}`]);
+    h += p(`そのうえで、モデルのおすすめは「${esc(ctx.cands[0].name)}」です。`);
+    return h + mini('交代・状態異常・能力変化・急所は入れていない、単純な打ち合いの見込みです。' + this.planNote(ctx));
+  };
+  // ほかの相手(控え・まだ見ていないポケモン)に対して
+  P.vsLite = function (ctx, sid, hp) {
+    const lite = {species: sid, hp: hp == null ? 1 : hp, boosts: {}, status: '', item: null, itemGone: false, ability: null};
+    const f = this.CF.form({species: sid, canMega: !ctx.op.megaUsed});
+    if (f.species !== sid) { lite.species = f.species; lite.item = f.item; }
+    return lite;
+  };
+  P.vsSpecies = function (ctx, sid, hp) {
+    const D = this.D, K = this.K, lite = this.vsLite(ctx, sid, hp);
+    const rows = ctx.cands.filter(c => c.kind === 'move' && D.moves[c.id].cat !== 'Status').map(c => { const a = K.rangeVsOpp(ctx.me.spec, lite, c.id, ctx.fld, null); return a ? {c, a} : null; }).filter(Boolean).sort((x, y) => y.a.hi - x.a.hi);
+    let h = p(`相手の${esc(this.sn(sid))}${lite.species !== sid ? `(${esc(this.sn(lite.species))}にメガシンカする見込み)` : ''}が出てきた場合、あなたの${esc(ctx.me.name)}の技は:`);
+    h += list(rows.map(x => `${esc(x.c.name)}: ${Math.floor(x.a.lo)}〜${Math.ceil(x.a.hi)}%${x.a.lo >= lite.hp * 100 ? '(確定で倒せる)' : x.a.hi >= lite.hp * 100 ? '(倒せるかも)' : ''}`));
+    const u = D.usage ? D.usage[D.species[sid].base] : null;
+    const mvs = this.CF.likelyMoves({species: sid, moves: []}).slice(0, 4);
+    const th = mvs.map(m => { const a = K.rangeFromOpp(lite, ctx.me.spec, m, ctx.fld, null); return a ? `${esc(this.mn(m))}: ${Math.floor(a[0] / ctx.me.mx * 100)}〜${Math.ceil(a[1] / ctx.me.mx * 100)}%` : ''; }).filter(Boolean);
+    if (th.length) h += p(`逆に、${esc(this.sn(sid))}${u && u.n ? 'がよく使う技' : 'の技'}であなたが受けるダメージ(無振り〜特化):`) + list(th);
+    return h;
+  };
+  P.oppBench = function (ctx) {
+    const others = (ctx.opOthers || []).filter(m => !m.fainted);
+    if (!others.length) return p('相手の控えは、もう残っていないか、まだ分かりません。');
+    let h = p('相手が交代してくるかもしれないポケモンと、あなたの今のポケモンでの一番大きいダメージ:');
+    const D = this.D, K = this.K;
+    h += list(others.map(m => {
+      const lite = this.vsLite(ctx, m.species, m.hp);
+      let b = null;
+      for (const c of ctx.cands) { if (c.kind !== 'move' || D.moves[c.id].cat === 'Status') continue; const a = K.rangeVsOpp(ctx.me.spec, lite, c.id, ctx.fld, null); if (a && (!b || a.hi > b.a.hi)) b = {c, a}; }
+      return `${esc(this.sn(m.species))}${m.seen ? `(残り${r0(m.hp * 100)}%)` : '(まだ見ていない)'}: ${b ? `${esc(b.c.name)} ${Math.floor(b.a.lo)}〜${Math.ceil(b.a.hi)}%` : '計算できません'}`;
+    }));
+    return h + mini('まだ見ていないポケモンは、相手の6匹のうち選出されているか分からないものも含みます。名前を入れて「〇〇が来たら?」と聞くと、くわしく出します。');
   };
 
-  // ---- 選出の質問 ----
+  // ---------- 選出 ----------
   P.pvGroup = function (f, v, vocab, names) {
     const m = /^pv_op_(\d+)$/.exec(f);
     if (m) { const sp = vocab[+m[1]]; const nm = names(sp); return {k: f, label: v ? `相手に${nm}がいること` : `相手に${nm}がいないこと`}; }
     for (const [re, k, label] of PV_GROUPS) if (re.test(f)) return {k, label};
     return {k: 'other', label: 'その他の材料'};
   };
-  P.answerPick = function (q, pctx) {
-    if (!pctx || !pctx.mons || !pctx.mons.length) return {html: '<p>相手の6匹を入れると、選出の理由を説明できます。</p>', chips: []};
-    const n = kata(q), chips = ['選出の理由は?', '先発の理由は?', '外したポケモンは?'];
-    const named = pctx.mons.filter(m => m.key && n.includes(m.key))[0];
+  // 自分の6匹 × 相手の6匹の打ち合い(メガシンカ後の姿で)
+  P.pvMatrix = function (pctx) {
+    const key = JSON.stringify([pctx.my.map(m => [m.species, m.item, m.moves]), pctx.op]);
+    if (this._pvm && this._pvm.key === key) return this._pvm.m;
+    const CF = this.CF, F = {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}};
+    const fm = m => CF.form(Object.assign({hp: 1, canMega: true}, m));
+    const my = pctx.my.map(m => { const f = fm(m); return {f, s: CF.spec(f), mv: CF.likelyMoves(m)}; });
+    const op = pctx.op.map(sid => { const f = fm({species: sid}); return {f, s: CF.spec(f), mv: CF.likelyMoves({species: sid})}; });
+    const best = (A, B, moves, att) => { let b = {d: 0, m: null}; for (const mid of moves) { const h = CF.hit(A, B, mid, F, att); if (h && h.max > b.d) b = {d: h.max, lo: h.min, m: mid}; } return b; };
+    const M = my.map(a => op.map(o => ({off: best(a.s, o.s, a.mv, true), def: best(o.s, a.s, o.mv, false), first: CF.order(a.s, o.s, F, {}, {}, 0, 0)})));
+    const m = {my, op, M};
+    this._pvm = {key, m};
+    return m;
+  };
+  P.pick = function (q, n, ent, pctx) {
+    const chips = ['選出の理由は?', '相手は何を出してきそう?', '一番怖い相手は?', 'メガシンカは?', '先発の理由は?', '外したポケモンは?'];
+    const ret = html => ({html, chips});
+    const isOpp = /相手|あいて|アイテ|向こう|むこう|敵/.test(q);
     const reasons = m => {
       const r = this.E.contrib('bring', m.row, this.D.pvCols), g = {};
       for (const [f, v] of Object.entries(r.c)) { const {k, label} = this.pvGroup(f, m.row[f], this.D.opVocab, pctx.nameOf); g[k] = g[k] || {label, v: 0}; g[k].v += v; }
       return Object.values(g).filter(x => Math.abs(x.v) >= 0.05).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     };
+    const mat = () => this.pvMatrix(pctx);
     const line = m => {
-      const rs = reasons(m), plus = rs.filter(x => x.v > 0).slice(0, 3), minus = rs.filter(x => x.v < 0).slice(0, 2);
-      const f = m.row;
-      let h = `<p><b>${esc(m.name)}</b>(選ばれやすさ ${pc(m.bring)}・先発らしさ ${pc(m.lead)})${m.chosen ? (m.isLead ? ' → <b>先発</b>' : ' → 選出') : ' → 外した'}</p>`;
+      const rs = reasons(m), plus = rs.filter(x => x.v > 0).slice(0, 3), minus = rs.filter(x => x.v < 0).slice(0, 2), f = m.row;
+      let h = p(`<b>${esc(m.name)}</b>(選ばれやすさ ${pc(m.bring)}・先発らしさ ${pc(m.lead)})${m.chosen ? (m.isLead ? ' → <b>先発</b>' : ' → 選出') : ' → 外した'}`);
       const facts = [];
+      if (m.mega) facts.push(`${esc(this.sn(m.mega))}にメガシンカした姿で相性を計算(${esc(this.tl(this.D.species[m.mega].types))}・${esc(this.an(this.D.species[m.mega].ab[0]))})`);
       if (Number.isFinite(f.pc_first_ko)) facts.push(`相手の6匹のうち、先に動いて一撃で倒せる相手 ${f.pc_first_ko}匹、打ち合いで有利な相手 ${f.pc_wins}匹、自分の6匹の中でいちばん有利に戦える相手 ${f.pc_answer}匹`);
       if (Number.isFinite(f.pc_ohkoed)) facts.push(`一撃で倒されうる相手 ${f.pc_ohkoed}匹`);
-      if (facts.length) h += list(facts);
-      if (plus.length) h += '<p>プラスに働いた点:</p>' + list(plus.map(reasonItem));
-      if (minus.length) h += '<p>マイナスに働いた点:</p>' + list(minus.map(reasonItem));
+      h += list(facts);
+      if (plus.length) h += p('プラスに働いた点:') + list(plus.map(reasonItem));
+      if (minus.length) h += p('マイナスに働いた点:') + list(minus.map(reasonItem));
       return h;
     };
-    if (named) return {html: line(named), chips};
-    if (/先発|はじめ|最初/.test(q)) { const l = pctx.mons.find(m => m.isLead); return {html: l ? line(l) + '<p class="mini">先発は、選んだ3匹のうち「先発らしさ」がいちばん高いポケモンです。</p>' : '<p>先発が決まっていません。</p>', chips}; }
-    if (/外|はず|選ばな|控え/.test(q)) return {html: pctx.mons.filter(m => !m.chosen).slice(0, 3).map(line).join('') || '<p>外したポケモンはいません。</p>', chips};
-    return {html: pctx.mons.filter(m => m.chosen).map(line).join(''), chips};
+    // 相手の選出の見込み(相手の立場でモデルを動かす)
+    if (isOpp && /選出|出して|だして|ダシテ|出す|先発|連れ|持って|選ぶ|えらぶ|来そう|きそう/.test(q)) {
+      const r = pctx.oppPick && pctx.oppPick();
+      if (!r) return ret(p('相手の選出を見込めませんでした。'));
+      const ord = r.order.map(i => pctx.op[i]);
+      let h = p(`相手の立場でモデルを動かすと、選出は<b>${ord.slice(0, 3).map(s => esc(this.sn(s))).join('・')}</b>、先発は<b>${esc(this.sn(pctx.op[r.leadIdx]))}</b>が多そうです。`);
+      h += list(r.order.map(i => `${esc(this.sn(pctx.op[i]))}: 選ばれやすさ ${pc(r.bring[i])}・先発らしさ ${pc(r.lead[i])}`));
+      return ret(h + mini('相手からはあなたの技や持ち物は見えないので、種族と上位勢の傾向だけで見込んでいます。'));
+    }
+    if (/怖|こわ|コワ|要注意|危な|やば|ヤバ|脅威|きつい|キツイ|重い|おもい/.test(q + n)) {
+      const {my, op, M} = mat();
+      const rows = op.map((o, j) => {
+        const ko = M.filter(r => r[j].def.d >= 100).length, fast = M.filter(r => r[j].first === 0).length;
+        const ans = my.map((_, i) => i).filter(i => M[i][j].off.d >= 100 && M[i][j].first === 1).length;
+        return {j, ko, fast, ans, score: ko * 2 + fast - ans * 2};
+      }).sort((a, b) => b.score - a.score);
+      const t = rows[0];
+      let h = p(`いちばん注意したいのは<b>${esc(this.sn(pctx.op[t.j]))}</b>です。`);
+      h += list(rows.slice(0, 4).map(r => `${esc(this.sn(pctx.op[r.j]))}${op[r.j].f.species !== pctx.op[r.j] ? `(${esc(this.sn(op[r.j].f.species))}の見込み)` : ''}: あなたの6匹のうち一撃で倒されうる ${r.ko}匹、先に動かれる ${r.fast}匹、先に動いて一撃で倒せる ${r.ans}匹`));
+      return ret(h + mini('相手は標準の型(攻撃に32振り・上位勢がよく使う技)、メガシンカしそうな相手はメガシンカ後の姿で計算しています。'));
+    }
+    if (MEGA_RE.test(n)) {
+      const L = pctx.my.filter(m => m.mega).map(m => `あなたの${esc(this.sn(m.species))} → <b>${esc(this.sn(m.mega))}</b>(${esc(this.tl(this.D.species[m.mega].types))}・${esc(this.an(this.D.species[m.mega].ab[0]))})`);
+      const O = pctx.op.map(sid => ({sid, lm: this.CF.likelyMega(sid)})).filter(x => x.lm && x.lm.p > 0).map(x => `相手の${esc(this.sn(x.sid))} → ${esc(this.sn(x.lm.to))}(上位勢の約${pc(x.lm.p)}がメガストーン${x.lm.p >= 0.5 ? '・メガシンカ後の姿で計算' : ''})`);
+      let h = (L.length ? p('あなたのメガシンカ:') + list(L) : p('あなたのパーティには、メガストーンを持ったポケモンがいません。')) + (O.length ? p('相手のメガシンカの見込み:') + list(O) : p('相手には、メガシンカしそうなポケモンはいません。'));
+      if (pctx.my.filter(m => m.mega).length > 1) h += mini('メガシンカできるのは1回の対戦で1匹だけです。選出に2匹入れても、メガシンカするのは先にした1匹だけです。');
+      return ret(h + mini('選出の相性計算は、メガシンカ後のタイプ・特性・種族値で行っています。'));
+    }
+    // 名前: 自分の6匹 → その理由 / 相手の6匹 → 誰が強いか
+    const mySid = ent.species.map(x => this.D.species[x].mega ? this.D.species[x].base : x);
+    const named = pctx.mons.find(m => mySid.includes(m.species)) || pctx.mons.find(m => m.key && n.includes(m.key));
+    const opNamed = mySid.find(s => pctx.op.includes(s));
+    if (opNamed && (isOpp || !named || /強|つよ|勝て|有利|対策|受け|誰|だれ/.test(q))) {
+      const {my, op, M} = mat(), j = pctx.op.indexOf(opNamed);
+      const rows = my.map((a, i) => ({i, off: M[i][j].off, def: M[i][j].def, first: M[i][j].first})).sort((x, y) => (y.off.d - y.def.d) - (x.off.d - x.def.d));
+      let h = p(`相手の${esc(this.sn(opNamed))}${op[j].f.species !== opNamed ? `(${esc(this.sn(op[j].f.species))}にメガシンカする見込み)` : ''}に強いのは<b>${esc(this.sn(pctx.my[rows[0].i].species))}</b>です。`);
+      h += list(rows.map(r => `${esc(this.sn(pctx.my[r.i].species))}: 与える最大${r0(r.off.d)}%${r.off.m ? `(${esc(this.mn(r.off.m))})` : ''}・受ける最大${r0(r.def.d)}%${r.def.m ? `(${esc(this.mn(r.def.m))})` : ''}・${r.first === 1 ? '先に動ける' : r.first === 0 ? '相手が先' : '同じ速さ'}`));
+      return ret(h);
+    }
+    if (named) return ret(line(named));
+    if (/先発|はじめ|最初|初手/.test(q)) { const l = pctx.mons.find(m => m.isLead); return ret(l ? line(l) + mini('先発は、選んだ3匹のうち「先発らしさ」がいちばん高いポケモンです。') : p('先発が決まっていません。')); }
+    if (/外|はず|選ばな|控え|入れな/.test(q)) return ret(pctx.mons.filter(m => !m.chosen).slice(0, 3).map(line).join('') || p('外したポケモンはいません。'));
+    if (/選出|理由|なぜ|なんで|どうして|おすすめ|どれ|誰|だれ/.test(q) || !ent.all.length) return ret(p(`おすすめの選出は<b>${pctx.mons.filter(m => m.chosen).map(m => esc(m.name)).join('・')}</b>です。`) + pctx.mons.filter(m => m.chosen).map(line).join(''));
+    return null;
   };
+
+  // 前の版との互換(古い呼び方)
+  P.answerBattle = function (q, ctx) { return this.answer(q, {view: 'battle', battle: ctx}); };
+  P.answerPick = function (q, pctx) { return this.answer(q, {view: 'pick', pick: pctx}); };
   Explainer.kata = kata;
   if (typeof module !== 'undefined' && module.exports) module.exports = Explainer; else root.Explainer = Explainer;
 })(typeof self !== 'undefined' ? self : this);

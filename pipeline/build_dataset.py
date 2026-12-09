@@ -29,9 +29,13 @@ def base_of(dex, sid):
     return s["baseSpecies"] if s else sid
 
 
-def mon_scn(m):
-    return {"species": m.species, "hp": m.hp, "status": m.status, "boosts": dict(m.boosts), "moves": list(m.moves),
-            "item": m.item, "itemGone": bool(getattr(m, "item_gone", False)), "ability": m.ability}
+def mon_scn(m, side=None):
+    d = {"species": m.species, "hp": m.hp, "status": m.status, "boosts": dict(m.boosts), "moves": list(m.moves),
+         "item": m.item, "itemGone": bool(getattr(m, "item_gone", False)), "ability": m.ability}
+    if side is not None:
+        # まだメガシンカしておらず、その側もメガシンカを使っていない(計算ではメガシンカ後の姿で動く)
+        d["canMega"] = (not side.used_mega) and (not m.mega)
+    return d
 
 
 def hindsight(lines):
@@ -94,7 +98,7 @@ class Collector:
                 m = Mon(nick, first_species.get((sid, nick), fm.species))
                 m.moves = list(fm.moves)
                 m.ability = fm.ability
-                m.item = fm.item if not fm.mega else None
+                m.item = fm.item
             if m.fainted or m is side.active:
                 continue
             out.append(m)
@@ -117,10 +121,10 @@ class Collector:
             for m in self._bench_candidates(st, sid, final, first_species):
                 cands.append((("switch", m.nick), switch_features(self.dex, st, sid, m, sf, forced)))
                 sc_c.append({"kind": "switch", "b": len(bench)})
-                bench.append(mon_scn(m))
+                bench.append(mon_scn(m, side))
             scn = {"field": {"weather": st.weather, "terrain": st.terrain, "trickroom": st.trickroom,
                              "meConds": dict(side.conds), "opConds": dict(op.conds)},
-                   "me": {"active": mon_scn(side.active), "bench": bench}, "op": {"active": mon_scn(op.active)},
+                   "me": {"active": mon_scn(side.active, side), "bench": bench}, "op": {"active": mon_scn(op.active, op)},
                    "cands": sc_c, "forced": forced}
         finally:
             self._restore(saved)

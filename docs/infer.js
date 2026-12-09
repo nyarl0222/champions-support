@@ -91,8 +91,11 @@
   // ---- 1件の記録が、ある仮説と合うか ----
   // obs.kind: 'def'(自分の攻撃→相手) / 'off'(相手の攻撃→自分) / 'spe'(行動順)
   P.obsStat = function (o) { return o.kind === 'def' ? this.defStat(o.move) : o.kind === 'off' ? this.offStat(o.move) : 'spe'; };
+  // 記録したときの相手の姿(メガシンカの前か後か)。メガシンカした姿の特性は決まっている
+  P.obsSpecies = function (opp, o) { return o.opSpecies && this.D.species[o.opSpecies] ? o.opSpecies : opp.species; };
   P.oppSpec = function (opp, o, nat, item, ab, sp) {
-    return {species: opp.species, nature: nat, sp, item, ability: ab, boosts: o.opBoosts, status: o.opStatus};
+    const sid = this.obsSpecies(opp, o), s = this.D.species[sid];
+    return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: s.mega ? s.ab[0] : ab, boosts: o.opBoosts, status: o.opStatus};
   };
   P.checkOff = function (opp, o, nat, item, ab, asp) {
     const a = this.offStat(o.move), sp = {}; if (a) sp[a] = asp;
@@ -104,7 +107,7 @@
     return r.exact ? r.list.includes(dmg) : (dmg >= r.min && dmg <= r.max);
   };
   P.checkSpe = function (opp, o, nat, item, ab, ssp) {
-    const op = this.speed({species: opp.species, nature: nat, sp: {spe: ssp}, item, ability: ab, boosts: o.opBoosts, status: o.opStatus}, o.field, o.field.opConds);
+    const op = this.speed(this.oppSpec(opp, o, nat, item, ab, {spe: ssp}), o.field, o.field.opConds);
     const me = this.speed(o.me, o.field, o.field.meConds);
     if (op === me) return true;
     const opFirst = o.field.trickroom ? op < me : op > me;
@@ -115,7 +118,8 @@
   P.candidateItems = function (opp, obs) {
     const D = this.D;
     if (opp.item) return [opp.item];
-    if (D.species[opp.species].mega) return [this.stoneOf(opp.species) || '_none'];
+    const megaObs = obs.map(o => this.obsSpecies(opp, o)).find(x => D.species[x].mega);
+    if (D.species[opp.species].mega || megaObs) return [this.stoneOf(D.species[opp.species].mega ? opp.species : megaObs) || '_none'];
     const set = new Set(['_none']);
     for (const [it] of this.usageItems(opp.species, 0)) if (D.items[it] && !D.items[it].mega && obs.some(o => !o.opItem && this.itemEffect(it, o) !== '_none')) set.add(it);
     for (const o of obs) {
@@ -171,8 +175,10 @@
     return 'serious';
   };
   P.infer = function (opp, obs) {
-    const D = this.D, s = D.species[opp.species];
-    const abil = opp.ability ? [opp.ability] : [...new Set(s.ab)];
+    const D = this.D, s = D.species[opp.species], bs = D.species[s.base] || s;
+    // 特性の仮説は元の姿のもの(メガシンカした後の記録は、メガシンカ後の特性で計算する)
+    const anyBase = obs.some(o => !D.species[this.obsSpecies(opp, o)].mega);
+    const abil = !anyBase ? [s.mega ? s.ab[0] : bs.ab[0]] : opp.ability && bs.ab.includes(opp.ability) ? [opp.ability] : [...new Set(bs.ab)];
     const items = this.candidateItems(opp, obs);
     const byStat = {};
     obs.forEach((o, i) => { o._i = i; const st = this.obsStat(o); if (st === null) return; (byStat[st] = byStat[st] || []).push(o); });
@@ -198,7 +204,7 @@
     };
     const defOk = (o, r, hp) => {
       if (!r) return true;
-      const mx = this.maxHP(opp.species, hp), lo = o.before - o.after - 1, hi = o.before - o.after + 1;
+      const mx = this.maxHP(this.obsSpecies(opp, o), hp), lo = o.before - o.after - 1, hi = o.before - o.after + 1;
       if (o.after <= 0 || o.endured) return r.max / mx * 100 >= o.before - 1;
       if (!r.exact) return r.max / mx * 100 >= lo && r.min / mx * 100 <= hi;
       return r.list.some(x => { const p = x / mx * 100; return p >= lo && p <= hi; });
@@ -304,7 +310,7 @@
     for (const c of this.oppCorners(opp, res, st, 'def', mid)) {
       if (c.item === 'airballoon' && m.type === 'Ground' && !opp.itemGone) { notes.add('balloon'); continue; }
       const spLo = {hp: c.hpHi}, spHi = {hp: c.hpLo}; spLo[st] = c.hi; spHi[st] = c.lo;
-      const base = {species: opp.species, nature: c.nat, item: opp.itemGone ? '_none' : c.item, ability: c.ab, boosts: opp.boosts, status: opp.status};
+      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: s.mega ? s.ab[0] : c.ab, boosts: opp.boosts, status: opp.status};
       if (opp.hp < 1) base.curHP = 1;
       const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo}), mid, false, field, true);
       const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi}), mid, false, field, true);
@@ -322,10 +328,10 @@
   };
   // 相手の技 → 自分: ダメージの実数 [最小, 最大]
   P.rangeFromOpp = function (opp, meSpec, mid, field, res) {
-    const st = this.offStat(mid);
+    const st = this.offStat(mid), s = this.D.species[opp.species];
     let lo = Infinity, hi = -Infinity;
     for (const c of this.oppCorners(opp, res, st, 'off', mid)) {
-      const base = {species: opp.species, nature: c.nat, item: opp.itemGone ? '_none' : c.item, ability: c.ab, boosts: opp.boosts, status: opp.status};
+      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: s.mega ? s.ab[0] : c.ab, boosts: opp.boosts, status: opp.status};
       const spLo = {}, spHi = {}; if (st) { spLo[st] = c.lo; spHi[st] = c.hi; }
       const a = this.rolls(Object.assign({}, base, {sp: spLo}), meSpec, mid, false, field, false);
       const b = this.rolls(Object.assign({}, base, {sp: spHi}), meSpec, mid, false, field, false);
