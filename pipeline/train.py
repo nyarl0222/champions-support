@@ -45,6 +45,7 @@ def main():
     ap.add_argument("--min-leaf", type=int, default=100)
     ap.add_argument("--ff", type=float, default=0.5, help="feature_fraction")
     ap.add_argument("--pv-leaves", type=int, default=31)
+    ap.add_argument("--pv-lr", type=float, default=0.08)
     ap.add_argument("--no-pv-calc", action="store_true", help="選出の相性計算を使わない(比べるとき用)")
     args = ap.parse_args()
 
@@ -121,7 +122,7 @@ def main():
         vg = set(rng.choice(groups, size=max(1, len(groups) * 15 // 100), replace=False).tolist())
         pval = np.array([x in vg for x in pg])
     pidx = [pcols.index(c) for c in CAT_PV]
-    cp = dict(objective="binary", learning_rate=0.03, num_leaves=args.pv_leaves, min_data_in_leaf=20,
+    cp = dict(objective="binary", learning_rate=args.pv_lr, num_leaves=args.pv_leaves, min_data_in_leaf=20,
               feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0,
               cat_smooth=20, min_data_per_group=20, verbose=-1)
     models = {}

@@ -148,7 +148,9 @@ def compact_tree(node, nodes, leaves, cats):
     mt = {"None": 0, "Zero": 1, "NaN": 2}[node.get("missing_type", "None")]
     left = compact_tree(node["left_child"], nodes, leaves, cats)
     right = compact_tree(node["right_child"], nodes, leaves, cats)
-    nodes[i] = [node["split_feature"], thr, kind, 1 if node.get("default_left") else 0, mt, left, right]
+    # 8番目: その枝までの平均の値(どの特徴量が点数を動かしたかを説明するのに使う)
+    nodes[i] = [node["split_feature"], thr, kind, 1 if node.get("default_left") else 0, mt, left, right,
+                float("%.7g" % node.get("internal_value", 0.0))]
     return i
 
 

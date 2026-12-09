@@ -239,6 +239,34 @@
     }
     return t.l[-i - 1];
   }
+  // 点数の内訳: 木をたどる途中で、どの特徴量の分かれ道で値がどれだけ動いたかを足し合わせる
+  // 返り値 {bias, c:{特徴量名: 寄与}}。bias + 寄与の合計 = 点数
+  P.contrib = function (name, row, cols) {
+    const model = this.m[name], x = cols.map(c => (c in row ? Math.fround(row[c]) : NaN)), c = {};
+    let bias = 0;
+    for (const t of model.trees) {
+      let i = t.r;
+      if (i < 0) { bias += t.l[-i - 1]; continue; }
+      bias += t.n[i][7];
+      while (i >= 0) {
+        const n = t.n[i]; let v = x[n[0]], nx;
+        if (n[2] === 0) {
+          if (Number.isNaN(v) && n[4] !== 2) v = 0;
+          if ((n[4] === 1 && Math.abs(v) <= 1e-35) || (n[4] === 2 && Number.isNaN(v))) nx = n[3] ? n[5] : n[6];
+          else nx = v <= n[1] ? n[5] : n[6];
+        } else {
+          let iv;
+          if (Number.isNaN(v)) { if (n[4] === 2) iv = -1; else iv = 0; } else iv = Math.trunc(v);
+          nx = (iv >= 0 && t.c[n[1]].includes(iv)) ? n[5] : n[6];
+        }
+        const nv = nx >= 0 ? t.n[nx][7] : t.l[-nx - 1];
+        const f = cols[n[0]];
+        c[f] = (c[f] || 0) + (nv - n[7]);
+        i = nx;
+      }
+    }
+    return {bias, c};
+  };
   P.predict = function (name, rows, cols) {
     const model = this.m[name];
     return rows.map(r => {

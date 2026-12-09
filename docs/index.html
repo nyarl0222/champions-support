@@ -159,6 +159,24 @@ summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:
 .ck input{width:22px;height:22px;accent-color:var(--acc)}
 </style>
 <div class="sheet" id="sheet"><div class="in"><div class="row" style="justify-content:space-between"><h3 id="shT"></h3><button class="btn sm" id="shX">閉じる</button></div><input type="search" id="shQ" placeholder="名前で検索(ひらがな・カタカナ・英語)" autocomplete="off"><div class="list" id="shL"></div></div></div>
+<style>
+.ask{position:fixed;right:max(14px,env(safe-area-inset-right,0px));bottom:calc(74px + env(safe-area-inset-bottom,0px));z-index:25;min-height:48px;padding:0 16px;border-radius:24px;border:0;background:var(--ink);color:var(--bg);font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.why{margin-left:4px;min-height:28px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:12px;font-weight:700;color:var(--sub)}
+#chatLog{overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0;min-height:120px;max-height:52vh}
+.msg{max-width:92%;padding:8px 12px;border-radius:14px;font-size:15px;line-height:1.6}
+.msg.u{align-self:flex-end;background:var(--acc);color:#fff;border-bottom-right-radius:4px}
+.msg.a{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg p{margin:4px 0}.msg ul{margin:4px 0;padding-left:1.2em}.msg li{margin:2px 0}
+.msg .tag{font-size:11px;font-weight:700;border-radius:6px;padding:0 5px;background:var(--accs);color:var(--acc);white-space:nowrap}
+.msg .mini{font-size:12px;color:var(--sub)}
+.chatin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:6px}
+.chatin input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px}
+</style>
+<div class="sheet" id="chat"><div class="in"><div class="row" style="justify-content:space-between"><h3>AIに聞く</h3><button class="btn sm" data-act="cclose">閉じる</button></div>
+<p class="note" style="margin:0">おすすめの計算の中身から答えます。外部のAIは使わないので、トークンも通信もいりません。</p>
+<div id="chatLog"></div><div class="chips" id="chatChips" style="margin-top:6px"></div>
+<form class="chatin" id="chatForm"><input id="chatQ" placeholder="例: なぜムーンフォース? / 交代したら?" autocomplete="off" enterkeyhint="send"><button class="btn pri" type="submit">送る</button></form></div></div>
+<button class="ask" id="askBtn" data-act="chat" hidden>AIに聞く</button>
 <div class="sheet" id="form"><div class="in"><div class="row" style="justify-content:space-between"><h3 id="fmT"></h3><button class="btn sm" data-act="fclose">閉じる</button></div><div id="fmB"></div></div></div>
 
 <nav class="tabs" id="tabs"><a href="#party"><b>◎</b>パーティ</a><a href="#pick"><b>◇</b>選出</a><a href="#battle"><b>▶</b>対戦</a></nav>
@@ -167,6 +185,7 @@ summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:
 <script src="calc.js"></script>
 <script src="infer.js"></script>
 <script src="calcfeat.js"></script>
+<script src="explain.js"></script>
 <script>
 {
 const TC={Normal:'#9a9c9a',Fire:'#e62829',Water:'#2980ef',Electric:'#d9a800',Grass:'#3fa129',Ice:'#2fb8dc',Fighting:'#ff8000',Poison:'#9141cb',Ground:'#915121',Flying:'#6fa3df',Psychic:'#ef4179',Bug:'#839212',Rock:'#a39b6f',Ghost:'#704170',Dragon:'#5060e1',Dark:'#624d4e',Steel:'#5a97ad',Fairy:'#e05ee0'};
@@ -188,7 +207,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kata=s=>String(s||'').replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).toLowerCase();
 const toId=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-let D,E,K,CF,S;
+let D,E,K,CF,X,S,LAST=null,LASTPICK=null;
 
 // ---------- 読み込み(進み具合を表示) ----------
 async function getJSON(url,label){
@@ -270,6 +289,7 @@ function renderPick(){
       <div class="meter"><i style="width:${(res.r.bring[i]*100).toFixed(0)}%;background:${on?'var(--acc)':'var(--sub)'}"></i></div>
       <div class="rmeta" style="grid-column:1/2"><span>選ばれやすさ <b>${(res.r.bring[i]*100).toFixed(0)}%</b></span><span>先発らしさ <b>${(res.r.lead[i]*100).toFixed(0)}%</b></span></div></div>`;}).join('');
   }
+  LASTPICK=res?{mons:res.order.map(i=>({name:nm(S.team[i].species),key:Explainer.kata(nm(S.team[i].species)),row:res.r.rows[i],bring:res.r.bring[i],lead:res.r.lead[i],chosen:S.pick.sel.includes(i),isLead:S.pick.lead===i})),nameOf:x=>nm(x)}:null;
   const ready=S.pick&&S.pick.sel.length===3&&S.pick.sel.includes(S.pick.lead);
   $('v-pick').innerHTML=`<h2>相手の6匹</h2>${S.sampleOpp?'<p class="note">見本: 上位の対戦でよく見た6匹を入れてあります。</p>':''}
    <div class="slots">${opSlots}</div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="oppclear">相手をクリア</button></div>
@@ -340,10 +360,10 @@ function renderRecs(){
   try{cfs=CF.features(scenarioNow(lim,forced,swIdx));extra=cfs.cands.map(c=>Object.assign({},cfs.state,c));}catch(e){console.warn('calcfeat',e);extra=null;}
   let res=E.rankActions(st,cands,extra);
   // 1ターン先の試算(相手の技の選び方を見込んだ、1ターン後のHP差の期待値)を足す
-  let look=null;
-  try{look=CF.lookahead(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30);}catch(e){console.warn('lookahead',e);}
+  let look=null,det=null;
+  try{det=CF.lookahead(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30,true);look=det.values;}catch(e){console.warn('lookahead',e);}
   const lw=(D.look||{}).w||0;
-  res.forEach((r,i)=>{r.cf=extra?extra[i]:null;r.look=look?look[i]:null;if(look&&lw)r.score+=lw*look[i]/100;});
+  res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;r.look=look?look[i]:null;r.lookTerm=look&&lw?lw*look[i]/100:0;r.score+=r.lookTerm;});
   if(!res.length){$('recs').innerHTML='<h2>おすすめの行動</h2><p class="note">選べる行動がありません。</p>';return;}
   const mx=Math.max(...res.map(r=>r.score));
   const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);
@@ -354,6 +374,7 @@ function renderRecs(){
     if(r.kind==='move'){const m=D.moves[r.id];col=TC[m.type]||col;name=`${esc(mvn(r.id))} ${tchip(m.type)}`;
       if(m.cat!=='Status'){
         const rg=K.rangeVsOpp(mySpec,oppSpecLite(op),r.id,fld,inf),hpP=op.hp*100;
+        if(rg&&rg.hi>0){r.range=[rg.lo,rg.hi];r.notes=(rg.notes||[]).map(n=>n==='balloon'?'ふうせんを持っていれば地面技は効きません':n==='sash'?'きあいのタスキなら満タンから1回は耐えられます':'がんじょうなら満タンから1回は耐えられます');}
         if(rg&&rg.hi<=0&&!(rg.notes||[]).includes('balloon'))meta+='<span><b>効果なし</b></span>';
         else if(rg){if(rg.hi>0)meta+=`<span>相手のHP <b>${Math.floor(rg.lo)}〜${Math.ceil(rg.hi)}%</b></span>`;name+=koBadge(rg,hpP);}
         else meta+=`<span>相手のHP 約<b>${Math.round(r.row.mv_dmg*100)}%</b></span>`;
@@ -372,12 +393,45 @@ function renderRecs(){
     return `<div class="rec ${i===0?'top':''}"><div class="rk">${i+1}</div><div class="rn">${name}</div>
      <button class="btn sm use" data-act="use" data-k="${r.kind}" data-id="${r.kind==='move'?esc(r.id):r.mi}">これにした</button>
      <div class="meter"><i style="width:${Math.max(3,r.p*100).toFixed(0)}%;background:${col}"></i></div>
-     <div class="rmeta"><span>おすすめ度 <b>${Math.round(r.p*100)}%</b></span>${meta}${r.look!=null&&Number.isFinite(r.look)?`<span>1ターン後の見込み <b>${r.look>=0?'+':''}${Math.round(r.look)}</b></span>`:''}</div></div>`;}).join('');
+     <div class="rmeta"><span>おすすめ度 <b>${Math.round(r.p*100)}%</b> <button class="why" data-act="why" data-i="${i}">なぜ?</button></span>${meta}${r.look!=null&&Number.isFinite(r.look)?`<span>1ターン後の見込み <b>${r.look>=0?'+':''}${Math.round(r.look)}</b></span>`:''}</div></div>`;}).join('');
+  // 「AIに聞く」用に、今の判断の中身を残しておく
+  res.forEach(r=>{r.name=r.kind==='move'?mvn(r.id):(forced?'':'交代 → ')+nm(r.mon.species);r.key=Explainer.kata(r.kind==='move'?mvn(r.id):nm(r.mon.species));});
+  LAST={cands:res,detail:det,forced,me:{name:nm(me.species),cur:Math.round(me.hp*maxHPOf(S.team[me.slot],me.species)),mx:maxHPOf(S.team[me.slot],me.species)},op:{name:nm(op.species),hp:op.hp},
+    speed:speedInfo(mySpec,op,inf,fld),threats:threatsData(),inferHtml:inferSummary(op),sash:me.hp>=1&&(S.team[me.slot].item==='focussash'||mySpec.ability==='sturdy')};
   $('recs').innerHTML=`<div class="rhead"><h2>${forced?'次に出すポケモン':'おすすめの行動'}</h2><span class="note">ターン ${B.turn}</span></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${rows}
    <p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。交代先の「受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出した点数に、1ターン先の試算(相手がどの技を選びそうかを見込んだ、1ターン後のHP差の期待値)を足したものです。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。</p>`;
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}
 
+// 会話用: 素早さの比較
+function speedInfo(mySpec,op,inf,fld){
+  try{
+    const B=S.battle,me=K.speed(mySpec,fld,B.me.conds);
+    const sm=inf&&inf.combos.length?K.summarize(inf).stats.spe:null;
+    const mk=(sp,nat,item)=>K.speed({species:op.species,nature:nat,sp:{spe:sp},item:item||null,ability:op.ability,boosts:op.boosts,status:op.status||''},fld,B.op.conds);
+    const eff=sm?[...sm.eff]:['0','+'];
+    const lo=mk(sm?sm.min:0,eff.includes('-')?'brave':'serious',op.itemGone?null:op.item),hi=mk(sm?sm.max:32,eff.includes('+')?'timid':'serious',op.itemGone?null:op.item);
+    const scarf=!op.item&&!sp(op.species).mega?mk(sm?sm.max:32,eff.includes('+')?'timid':'serious','choicescarf'):null;
+    const notes=[];if(mySpec.item==='choicescarf')notes.push('こだわりスカーフ込み');if(B.me.conds.tailwind)notes.push('おいかぜ込み');if((mySpec.boosts||{}).spe)notes.push('能力変化込み');
+    return{me,lo,hi,scarf,known:!!sm,trickroom:!!B.trickroom,meNote:notes.join('・'),note:'特性(すいすい等)は、分かっているときだけ反映しています。'};
+  }catch(e){return null;}
+}
+// 会話用: 相手の技で受けるダメージ
+function threatsData(){
+  const me=myActive(),op=oppActive();if(!op||me.hp<=0)return [];
+  const t=S.team[me.slot],spec=slotSpec(t,me),mx=maxHPOf(t,me.species),inf=inferOf(op),fld=fieldNow();
+  return op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status').map(id=>{const rg=K.rangeFromOpp(oppSpecLite(op),spec,id,fld,inf);return rg?{name:mvn(id),lo:rg[0],hi:rg[1],loP:Math.floor(rg[0]/mx*100),hiP:Math.ceil(rg[1]/mx*100)}:null;}).filter(Boolean);
+}
+// 会話用: 相手の型のまとめ
+function inferSummary(m){
+  const inf=inferOf(m),u=usageOf(m.species);
+  if(!inf){const it=u&&u.nItem?u.items.slice(0,3).map(([k,v])=>`${itn(k)} ${pctTxt(v/u.nItem)}`).join('、'):'';
+    return `<p>${esc(nm(m.species))}の記録がまだないので、標準的な型(攻撃に32・HP16・素早さ18、攻撃が上がる性格)として計算しています。「これにした」のあとにターンの結果を入れると、型を絞り込みます。</p>${it?`<p>上位勢がよく持たせている持ち物: ${esc(it)}</p>`:''}`;}
+  const sm=K.summarize(inf);
+  if(!sm.ok)return '<p>記録に当てはまる型が見つかりません。記録のまちがいや、計算に入っていない効果の可能性があります。</p>';
+  const lines=['hp','atk','def','spa','spd','spe'].filter(k=>sm.stats[k]).map(k=>{const o=sm.stats[k];const eff=k==='hp'?'':'(性格 '+[...o.eff].map(e=>e==='+'?'↑':e==='-'?'↓':'補正なし').join('/')+')';return `<li>${SLN[k]}: 能力ポイント ${o.min}〜${o.max}${eff}</li>`;}).join('');
+  return `<p>${esc(nm(m.species))}の型(記録 ${sm.n}件から):</p><ul>${lines}<li>持ち物: ${esc(sm.items.map(x=>x==='_none'?'補正のない持ち物':itn(x)).join(' / '))}</li></ul>`;
+}
 // 相手の型の推定の表示
 function inferBox(m){
   const inf=inferOf(m),u=usageOf(m.species);
@@ -649,6 +703,27 @@ function openExport(){formKind='exp';$('fmT').textContent='Showdown形式で書�
   $('fmB').innerHTML=`<div class="frm"><textarea id="fTxt" rows="14" readonly style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px">${esc(exportShowdown())}</textarea><p class="note" id="fErr"></p><button class="btn pri" data-act="copy">コピー</button></div>`;
   $('form').classList.add('on');}
 
+// ---------- AIに聞く ----------
+let CHAT=[];
+function view(){const h=location.hash.slice(1);return ['party','pick','battle'].includes(h)?h:(S.battle?'battle':'pick');}
+function drawChat(chips){
+  $('chatLog').innerHTML=CHAT.map(m=>m.u?`<div class="msg u">${esc(m.u)}</div>`:`<div class="msg a">${m.a}</div>`).join('');
+  $('chatChips').innerHTML=(chips||[]).map(c=>`<button class="chip" data-act="cask" data-q="${esc(c)}">${esc(c)}</button>`).join('');
+  const L=$('chatLog');L.scrollTop=L.scrollHeight;
+}
+function ask(q){
+  q=String(q||'').trim();if(!q)return;
+  let r;
+  try{r=view()==='pick'?X.answerPick(q,LASTPICK):X.answerBattle(q,LAST);}catch(e){console.warn('explain',e);r={html:'<p>うまく答えられませんでした。別の聞き方を試してください。</p>',chips:[]};}
+  CHAT.push({u:q});CHAT.push({a:r.html});CHAT=CHAT.slice(-30);drawChat(r.chips);
+}
+function openChat(q){
+  $('chat').classList.add('on');
+  if(q)ask(q);else if(!CHAT.length){CHAT.push({a:X.help()});drawChat(view()==='pick'?['選出の理由は?','先発の理由は?','外したポケモンは?']:['なぜ1位?','2位との違いは?','交代したら?','相手の次の技は?','どっちが速い?']);}
+  else drawChat([]);
+}
+$('chatForm').addEventListener('submit',ev=>{ev.preventDefault();const q=$('chatQ').value;$('chatQ').value='';ask(q);});
+
 // ---------- 対戦の開始・進行 ----------
 function startBattle(sample){
   const p=S.pick,order=[p.lead].concat(p.sel.filter(i=>i!==p.lead));
@@ -679,7 +754,8 @@ const VIEWS=['party','pick','battle'];
 function show(){const h=location.hash.slice(1),v=VIEWS.includes(h)?h:(S.battle?'battle':'pick');
   for(const x of VIEWS)$('v-'+x).classList.toggle('on',x===v);
   for(const a of $('tabs').querySelectorAll('a'))a.classList.toggle('on',a.getAttribute('href')==='#'+v);
-  if(v==='party')renderParty();if(v==='pick')renderPick();if(v==='battle')renderBattle();}
+  if(v==='party')renderParty();if(v==='pick')renderPick();if(v==='battle')renderBattle();
+  $('askBtn').hidden=v==='party';}
 function rerender(){save();show();}
 
 // ---------- 操作 ----------
@@ -687,6 +763,7 @@ document.addEventListener('click',ev=>{
   const pb=ev.target.closest('[data-pick]');if(pb&&pickCb){const cb=pickCb;closeSheet();cb(pb.dataset.pick);return;}
   if(ev.target===$('sheet')||ev.target===$('shX')){closeSheet();return;}
   if(ev.target===$('form')){closeForm();return;}
+  if(ev.target===$('chat')){$('chat').classList.remove('on');return;}
   const el=ev.target.closest('[data-act]');if(!el)return;
   const act=el.dataset.act,i=+el.dataset.i,B=S.battle;
   if(act==='opp')openSheet('相手の'+(i+1)+'匹目',speciesItems(),k=>{S.opp6[i]=k;S.sampleOpp=false;S.pick=null;rerender();});
@@ -711,6 +788,10 @@ document.addEventListener('click',ev=>{
   else if(act==='delobs'){pushHist();oppActive().obs.splice(i,1);rerender();}
   else if(act==='use'){const ctx=useAction(el.dataset.k,el.dataset.id);rerender();if(ctx&&oppActive())openTurnForm(ctx);}
   else if(act==='tsave')saveTurn();
+  else if(act==='chat')openChat();
+  else if(act==='cclose')$('chat').classList.remove('on');
+  else if(act==='cask')ask(el.dataset.q);
+  else if(act==='why'){const c=LAST&&LAST.cands[i];if(c)openChat((c.kind==='move'?mvn(c.id):nm(c.mon.species))+'はなぜ?');}
   else if(act==='undo'){undo();rerender();}
   else if(act==='umove'){const m=oppActive();const k=el.dataset.id;if(!m.moves.includes(k))m.moves.push(k);rerender();}
   else if(act==='imp')openImport();
@@ -749,7 +830,7 @@ document.addEventListener('input',ev=>{
   $('hpb-'+side).style.width=(h*100)+'%';$('hpb-'+side).style.background=hpCol(h);$('hpo-'+side).textContent=h<=0?'ひんし':side==='op'?v+'%':v+'/'+mx;
   renderRecs();save();
 });
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){closeSheet();closeForm();}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){closeSheet();closeForm();$('chat').classList.remove('on');}});
 window.addEventListener('hashchange',show);
 
 // ---------- 起動 ----------
@@ -757,7 +838,7 @@ window.addEventListener('hashchange',show);
   try{
     D=await getJSON('data.json','ポケモンのデータ');
     const M=await getJSON('models.json','学習済みモデル');
-    E=new Engine(D,M);K=new DmgCalc(SmogonCalc,D);CF=new CalcFeat(K,D);
+    E=new Engine(D,M);K=new DmgCalc(SmogonCalc,D);CF=new CalcFeat(K,D);X=new Explainer(D,E);
   }catch(e){$('load').textContent='読み込みに失敗しました。ページを開き直してください。('+e.message+')';return;}
   $('load').remove();
   $('fmt').textContent=(D.meta&&D.meta.formatName||'シングル')+(D.meta&&D.meta.updated?' ・ データ '+D.meta.updated.slice(0,10):'');

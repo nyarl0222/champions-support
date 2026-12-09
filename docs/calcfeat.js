@@ -192,10 +192,11 @@
 
   // ---- 1ターン先の試算 ----
   // 相手は「今の自分の場のポケモンに一番効く技」を選びやすいとみなし、各候補の1ターン後のHP差の期待値を返す
-  P.lookahead = function (scn, tau) {
+  P.lookahead = function (scn, tau, detail) {
     const out = scn.cands.map(() => 0);
+    const det = {opMoves: [], pb: [], per: scn.cands.map(() => [])};
     const F = scn.field, me = scn.me.active, op = scn.op.active;
-    if (!this.ok(me) || !this.ok(op)) return out;
+    if (!this.ok(me) || !this.ok(op)) { if (detail) { det.values = out; return det; } return out; }
     const meConds = F.meConds || {}, opConds = F.opConds || {};
     const A = this.spec(me), O = this.spec(op);
     const opMoves = this.likelyMoves(op);
@@ -206,6 +207,7 @@
     const vsMe = opMoves.map(mid => { const r = this.K.rolls(O.spec, A.spec, mid, false, F, false); return r ? mean(r) / A.mx * 100 : 0; });
     const t = tau || 15, mx = Math.max(0, ...vsMe);
     let pb = vsMe.map(v => Math.exp((v - mx) / t)); const z = pb.reduce((a, b) => a + b, 0) || 1; pb = pb.map(x => x / z);
+    det.opMoves = opMoves; det.pb = pb; det.vsMe = vsMe;
     const opHp = O.cur / O.mx * 100, myHp = A.cur / A.mx * 100;
     scn.cands.forEach((c, i) => {
       if (!opMoves.length) return;
@@ -221,6 +223,7 @@
           const ko = r ? koP(r, Math.max(0, Bs.cur - hz)) : 0;
           // 交代先が受けるダメージ(交代先の最大HPに対する%)と、倒される危険
           v += pbi * (-(dm / Bs.mx * 100) - KO * ko);
+          det.per[i].push({move: bmid, p: pbi, taken: dm / Bs.mx * 100, koed: ko});
           return;
         }
         const m = this.D.moves[c.id]; if (!m) return;
@@ -236,9 +239,11 @@
         const myKo = pFirst * kA + (1 - pFirst) * (1 - kB) * kA;
         const opKo = (1 - pFirst) * kB + pFirst * (1 - kA) * kB;
         v += pbi * (myDealt - opDealt + KO * (myKo - opKo));
+        det.per[i].push({move: bmid, p: pbi, first: pFirst, dealt: myDealt, taken: opDealt, ko: myKo, koed: opKo});
       });
       out[i] = v;
     });
+    if (detail) { det.values = out; return det; }
     return out;
   };
   // 記録から絞り込んだ相手の型のうち、標準の型にいちばん近いもの(対戦時に使う)
