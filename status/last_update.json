@@ -1,6 +1,6 @@
 {
  "ok": true,
- "started": "2026-12-09T23:49:45.721269+09:00",
+ "started": "2026-12-10T00:26:27.095070+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
@@ -16,5 +16,5 @@
  "pvLead": 0.4734904270986745,
  "sampleTeamValid": true,
  "sampleTeamProblems": "",
- "finished": "2026-12-09T23:52:33.879477+09:00"
+ "finished": "2026-12-10T00:30:28.232676+09:00"
 }
