@@ -41,6 +41,7 @@ button{cursor:pointer}
 .infr:first-of-type{border-top:0}
 .infr small{grid-column:2/3;color:var(--sub)}
 .infr.dim b{color:var(--sub);font-weight:600}
+.obs .btn{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -623,11 +624,14 @@ function matchBar(L){
 }
 function renderRecs(){
   const B=S.battle;
-  if(!B){$('mbar').innerHTML='';$('recs').innerHTML='<div class="empty"><h2>対戦</h2><p class="note">「選出」で3匹を決めると始められます。</p><a class="btn pri" style="display:inline-flex;align-items:center;text-decoration:none" href="#pick">選出へ</a></div>';return;}
+  if(!B){$('mbar').innerHTML='';$('recs').innerHTML='<div class="empty"><h2>対戦</h2><p class="note">「選出」で3匹を決めると始められます。</p><a class="btn pri" style="display:inline-flex;align-items:center;text-decoration:none" href="#pick">選出へ</a></div>'+recordsBox();return;}
+  // どちらかの3匹がすべて倒れたら終わり。結果を自動で記録する(「1つ戻す」で取り消せる)
+  if(!B.over){const o=battleOver(B);if(o){B.over=o;if(o!=='draw')saveRecord(o,true);save();}}
+  if(B.over){renderResult(B);return;}
   if(B.op.active==null){$('mbar').innerHTML=matchBar(null);
     $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンをタップしてください。</p><div class="chips">${B.op.mons.map((m,i)=>`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}</button>`).join('')}</div></div>`;return;}
   if(B.op.mons[B.op.active].hp<=0){$('mbar').innerHTML=matchBar(null);
-    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンをタップしてください。</p><div class="chips">${B.op.mons.map((m,i)=>m.hp>0?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`:'').join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンをタップしてください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${B.op.mons.map((m,i)=>opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`:'').join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
   const st=engineState(),a=st.me.active,pivot=!!B.pivot&&!a.fainted,forced=a.fainted||pivot,lim=forced?{moves:[],why:[],notes:{}}:myMoveLimits();
   if(lim.recharge){$('mbar').innerHTML=matchBar(null);
     $('recs').innerHTML=`<div class="rhead"><h2>おすすめ</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div><div class="hero" style="--tc:var(--sub)"><div class="hn">反動で動けない</div><p class="note" style="margin:0">前のターンの${esc(mvn(myActive().last_move))}の反動で、このターンは動けません。相手の行動だけ入れてください。</p><div class="ha"><button class="btn pri big" data-act="use" data-k="recharge" data-id="">次へ(相手の行動を入れる)</button></div></div>`;return;}
@@ -721,7 +725,7 @@ function renderRecs(){
   if(B.intimAsk&&B.intimAsk===op.species&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}の特性は「いかく」だった?<div class="chips" style="margin-top:6px"><button class="chip" data-act="intim" data-v="1">いかくされた(こうげき−1)</button><button class="chip" data-act="intim" data-v="0">されていない</button></div></div>`);
   if(inf&&inf.combos&&!inf.combos.length)banners.push('<div class="banner">記録に合う相手の型が見つかりません。「相手」の「型の推定」から、入れまちがいの記録を消してください(それまでは型が分からない前提で計算します)。</div>');
   if(pw.length)banners.push(`<div class="banner">相手の先制技に注意: ${pw.map(x=>`${esc(mvn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(残りHP ${Math.round(me.hp*mxHP)})</div>`);
-  $('recs').innerHTML=`<div class="rhead"><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${pivot?`<p class="note"><b>${esc(B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</b></p>`:''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
+  $('recs').innerHTML=`<div class="rhead"><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button><button class="btn sm" data-act="endgame">終える</button></div></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${pivot?`<p class="note"><b>${esc(B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</b></p>`:''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
    <details class="about"><summary>このおすすめの見方</summary><p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。メガシンカできるポケモンは、技を選んだターンにメガシンカする前提で、メガシンカ後のタイプ・特性・素早さで計算します。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。「確定2発」などは、今の相手の残りHPを何回で削りきれるかです。交代先の「受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出した点数に、1ターン先の試算を足したものです。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。上の「予想」は、同じモデルを相手の立場で動かした、相手の行動の見込みです。</p></details>`;
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}
@@ -908,6 +912,8 @@ function logBox(){
 function renderBattle(){
   const B=S.battle;
   if(!B){$('bctl').innerHTML='';renderRecs();return;}
+  // 終わった対戦は、この対戦の流れ(記録)だけ出す
+  if(B.over||battleOver(B)){$('bctl').innerHTML=(B.log||[]).length?`<h3 style="margin:14px 0 0;font-size:15px;color:var(--sub)">この対戦の流れ</h3>${logBox()}`:'';renderRecs();return;}
   S.ui=S.ui||{};const tab=S.ui.panel||'op';
   const tabs=[['op','相手'],['me','自分'],['field','場'],['log','記録']];
   const body=tab==='op'?sideBox('op'):tab==='me'?sideBox('me'):tab==='field'?fieldBox():logBox();
@@ -1446,7 +1452,7 @@ function saveTurn(){
   if(R.myRes.pivot&&!R.myPivoted&&myActive().hp>0&&bench)B.pivot={move:c.myMove};
   else if(R.forcedMe&&myActive().hp>0&&bench)B.pivot={forced:true,move:c.opAct};
   B.sample=false;
-  if(oppActive()&&oppActive().hp<=0){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手をタップしてください',3000),350);}
+  if(oppActive()&&oppActive().hp<=0&&!battleOver(S.battle)){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手をタップしてください',3000),350);}
   formKind=null;closeForm();rerender();
   if(B.pivot)setTimeout(()=>toast(B.pivot.forced?'入れ替わって出てきたポケモンを選んでください':'交代先を選んでください',2600),300);
 }
@@ -1564,7 +1570,74 @@ function sampleBattle(){
   Object.assign(B.me.mons[0],{hp:.62,turns_in:3});
 }
 function pushHist(){const B=S.battle;if(!B)return;S.hist=(S.hist||[]).concat(JSON.stringify(B)).slice(-15);}
-function undo(){if(!S.hist||!S.hist.length)return;S.battle=JSON.parse(S.hist.pop());}
+function undo(){if(!S.hist||!S.hist.length)return;const B=S.battle;if(B&&B.recId)S.records=(S.records||[]).filter(r=>r.id!==B.recId);S.battle=JSON.parse(S.hist.pop());}
+
+// ---------- 対戦の結果(シングルは3対3: どちらかの3匹が全部倒れたら終わり) ----------
+const BRING=3;
+const opShown=B=>B.op.mons.filter(m=>m.seen);
+// 相手が次に出せるポケモン: 3匹がもう見えていれば、その中で倒れていないものだけ
+const opCanCome=(B,m)=>m.hp>0&&(m.seen||opShown(B).length<BRING);
+function battleOver(B){
+  if(!B||B.sample)return null;
+  const opDown=B.op.mons.filter(m=>m.seen&&m.hp<=0).length,meDown=B.me.mons.filter(m=>m.hp<=0).length;
+  if(meDown>=BRING&&opDown>=BRING)return 'draw';
+  return opDown>=BRING?'win':meDown>=BRING?'lose':null;
+}
+function makeRecord(B,result,auto){
+  const r2=x=>Math.round(x*100)/100;
+  return {id:B.recId||('r'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)),at:new Date().toISOString(),result,auto:!!auto,turns:B.turn,
+    fmt:(D.meta||{}).formatName||'',data:(D.meta||{}).updated||'',rl:D.rl?D.rl.version:null,
+    team:S.team.map(t=>t.species),
+    my:B.me.mons.map(m=>({s:S.team[m.slot].species,mega:m.mega?m.species:null,hp:r2(m.hp),out:!!m.seen})),
+    op6:S.opp6.filter(Boolean),opLead:B.opLead||null,
+    op:opShown(B).map(m=>({s:m.base||m.species,mega:m.mega?m.species:null,hp:r2(m.hp),moves:m.moves.slice(),item:m.item||null,ability:m.ability||null})),
+    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40)};
+}
+function saveRecord(result,auto){const B=S.battle;const r=makeRecord(B,result,auto);B.recId=r.id;B.recDeleted=false;S.records=(S.records||[]).filter(x=>x.id!==r.id).concat(r).slice(-300);return r;}
+const RES_JA={win:'勝ち',lose:'負け',draw:'引き分け'};
+function renderResult(B){
+  const r=(S.records||[]).find(x=>x.id===B.recId),res=B.over,w=res==='win';
+  const mine=B.me.mons.map(m=>`<span class="chip ${m.hp<=0?'dead':''}">${esc(nm(m.species))}${m.hp<=0?' ✕':''}</span>`).join('');
+  const ops=opShown(B).map(m=>`<span class="chip ${m.hp<=0?'dead':''}">${esc(nm(m.species))}${m.hp<=0?' ✕':''}</span>`).join('')||'<span class="note">-</span>';
+  const why=B.overManual?'(手で終えた対戦)':res==='win'?'相手の3匹をすべて倒しました。':res==='lose'?'自分の3匹がすべて倒れました。':'';
+  $('mbar').innerHTML='';
+  $('recs').innerHTML=`<div class="hero" style="--tc:${w?'var(--ok)':res==='lose'?'var(--acc)':'var(--sub)'}"><div class="hrow"><span>対戦終了</span><span>ターン ${B.turn}</span></div>
+    <div class="hn">${RES_JA[res]||res}${w?'!':''}</div><p class="note" style="margin:4px 0 8px">${why}</p>
+    <div class="note" style="margin:0 0 4px">自分</div><div class="chips">${mine}</div>
+    <div class="note" style="margin:8px 0 4px">相手</div><div class="chips">${ops}</div>
+    <p class="note" style="margin:10px 0 0">${r?'この対戦を戦績に記録しました。':'この対戦は記録していません。'}</p>
+    <div class="ha"><button class="btn pri big" data-act="nextgame">次の対戦へ</button></div>
+    <div class="row" style="margin-top:8px">${res!=='draw'?`<button class="btn sm" data-act="flipres">${w?'負け':'勝ち'}に直す</button>`:`<button class="btn sm" data-act="setres" data-v="win">勝ちにする</button><button class="btn sm" data-act="setres" data-v="lose">負けにする</button>`}
+    <button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button>${r?'<button class="btn sm" data-act="delrec">記録を消す</button>':'<button class="btn sm" data-act="saverec">記録する</button>'}</div></div>${recordsBox()}`;
+}
+// 戦績を書き出す(クリップボードへ。できなければファイル)
+function exportRecords(){
+  const txt=JSON.stringify({app:'champions-support',exported:new Date().toISOString(),format:(D.meta||{}).formatName||'',records:S.records||[]});
+  const file=()=>{try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download='champions-records.json';document.body.appendChild(a);a.click();a.remove();toast('戦績をファイルに書き出しました',3000);}catch(e){toast('書き出せませんでした',3000);}};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>toast('戦績をコピーしました。Claude に貼り付けると分析できます',3500),file);else file();
+}
+// 戦績: 勝率(目標70%)、先発別・選んだポケモン別・相手のポケモン別、おすすめ1位を選んだ割合
+const GOAL=0.7;
+function recordsBox(){
+  const all=S.records||[],R=all.filter(r=>r.result==='win'||r.result==='lose');
+  if(!R.length)return `<div class="box"><h3>戦績</h3><p class="note">対戦が終わると(どちらかの3匹がすべて倒れたら)、ここに自動で記録されます。降参・時間切れのときは、対戦画面の「終える」から記録できます。</p></div>`;
+  const W=x=>x.filter(r=>r.result==='win').length,n=R.length,w=W(R),last=R.slice(-20);
+  const agg=keyFn=>{const m={};for(const r of R)for(const k of new Set(keyFn(r).filter(Boolean))){m[k]=m[k]||{n:0,w:0};m[k].n++;if(r.result==='win')m[k].w++;}return Object.entries(m).map(([k,v])=>({k,n:v.n,r:v.w/v.n}));};
+  const tbl=(title,rows)=>rows.length?`<h4>${title}</h4>${rows.map(x=>`<div class="thr"><span>${esc(nm(x.k))}</span><b>${pctTxt(x.r)} <small class="note" style="margin:0">${x.n}戦</small></b></div>`).join('')}`:'';
+  const mine=agg(r=>r.my.map(x=>x.s)).sort((a,b)=>b.n-a.n);
+  const lead=agg(r=>[r.my[0]&&r.my[0].s]).sort((a,b)=>b.n-a.n);
+  const tough=agg(r=>r.op.map(x=>x.s)).filter(x=>x.n>=3).sort((a,b)=>a.r-b.r).slice(0,6);
+  const dec=R.flatMap(r=>r.dec||[]).filter(d=>!d.forced),follow=dec.length?dec.filter(d=>d.rank===1).length/dec.length:null;
+  const rate=w/n,bar=`<div class="meter" style="position:relative;height:12px;margin:6px 0 2px"><i style="width:${(rate*100).toFixed(0)}%;background:${rate>=GOAL?'var(--ok)':'var(--acc)'}"></i><span style="position:absolute;left:${GOAL*100}%;top:-3px;bottom:-3px;border-left:2px dashed var(--ink)"></span></div>`;
+  const recent=all.slice(-10).reverse().map(r=>`<div class="obs"><span><b>${RES_JA[r.result]||r.result}</b> ${esc(r.my.map(x=>nm(x.s)).join('・'))} vs ${esc(r.op.map(x=>nm(x.s)).join('・')||'-')} <small class="note" style="margin:0">${r.turns}ターン ・ ${esc(new Date(r.at).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'}))}</small></span><button class="btn sm" data-act="delrecid" data-id="${esc(r.id)}" aria-label="この記録を消す">消す</button></div>`).join('');
+  return `<div class="box"><h3>戦績</h3>
+    <div class="row" style="justify-content:space-between"><b style="font-size:22px">${pctTxt(rate)}</b><span class="note" style="margin:0">${n}戦 ${w}勝${n-w}敗 ・ 目標 ${pctTxt(GOAL)}</span></div>${bar}
+    <p class="note" style="margin:4px 0">最近${last.length}戦: ${pctTxt(W(last)/last.length)}${follow!=null?` ・ おすすめ1位を選んだ割合 ${pctTxt(follow)}(${dec.length}回)`:''}</p>
+    ${tbl('先発ごとの勝率',lead)}${tbl('選出したポケモンごとの勝率',mine)}${tbl('相手が出してきたポケモン(勝率が低い順・3戦以上)',tough)}
+    <h4>最近の対戦</h4>${recent}
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="exportrec">記録を書き出す</button><button class="btn sm" data-act="clearrec">全部消す</button></div>
+    <p class="note">記録はこの端末にだけ保存されます。「書き出す」でコピーしたものを貼れば、Claude と一緒に分析できます。</p></div>`;
+}
 // 引っ込めたときに消えるもの(能力変化・状態変化・タイプや特性の変化・もうどくのカウントなど)。ねむりのカウントと、ふんどのこぶしの回数は残る
 function resetMon(m){m.boosts={};m.vol=[];m.last_move=null;m.turns_in=1;m.typesNow=null;m.abilityNow=null;m.proteanUsed=false;m.roosted=false;m.roostPrev=null;m.toxN=0;m.trapN=0;m.stockpile=0;m.lastIn=null;m.droppedTurn=null;m.lock=null;m.recharge=false;}
 // バインド・にげられない状態は、かけた側が引っ込んだり倒れたりすると解ける
@@ -1659,7 +1732,7 @@ document.addEventListener('click',ev=>{
   else if(act==='newgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';}
   else if(act==='turn'){B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
   else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null;if(P.active!=null&&P.active!==i){switchOutFx(side,P.mons[P.active]);releaseTraps(side);resetMon(P.mons[P.active]);}
-    if(P.active!==i){P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
+    if(P.active!==i){if(first)B.opLead=P.mons[i].species;P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
       if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);}
     B.sample=false;rerender();}
   else if(act==='intim'){pushHist();const op=oppActive(),me=myActive();if(el.dataset.v==='1'&&me&&op){op.ability='intimidate';const t=RU.onEntry('op',op,me,B,false,'相手','あなた');addLog(`相手の${nm(op.species)}: いかく ${t.join('、')}`);}B.intimAsk=null;rerender();}
@@ -1700,7 +1773,22 @@ document.addEventListener('click',ev=>{
   else if(act==='fsave')saveForm();
   else if(act==='fspe'){oppActive().obs.push(snapshot('spe',{first:el.dataset.k}));S.battle.sample=false;closeForm();rerender();}
   else if(act==='delobs'){pushHist();oppActive().obs.splice(i,1);rerender();}
-  else if(act==='use'){buzz();const ctx=useAction(el.dataset.k,el.dataset.id);rerender();if(ctx&&oppActive())openTurnForm(ctx);}
+  else if(act==='use'){buzz();
+    if(LAST&&LAST.cands&&B&&!B.sample&&el.dataset.k!=='recharge'){const cs=LAST.cands,k=el.dataset.k,id=el.dataset.id;
+      const j=cs.findIndex(c=>k==='move'?(c.kind==='move'&&c.id===id):(c.kind==='switch'&&String(c.mi)===String(id)));
+      if(j>=0)B.dec=(B.dec||[]).concat({t:B.turn,top:cs[0].name,pick:cs[j].name,rank:j+1,p:Math.round(cs[j].p*1000)/1000,forced:!!LAST.forced}).slice(-80);}
+    const ctx=useAction(el.dataset.k,el.dataset.id);rerender();if(ctx&&oppActive()&&!S.battle.over)openTurnForm(ctx);}
+  else if(act==='nextgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';rerender();}
+  else if(act==='flipres'){const B2=S.battle;B2.over=B2.over==='win'?'lose':'win';if(!B2.recDeleted)saveRecord(B2.over,false);rerender();}
+  else if(act==='setres'){const B2=S.battle;B2.over=el.dataset.v;saveRecord(B2.over,false);rerender();}
+  else if(act==='delrec'){const B2=S.battle;S.records=(S.records||[]).filter(r=>r.id!==B2.recId);B2.recId=null;B2.recDeleted=true;rerender();}
+  else if(act==='saverec'){const B2=S.battle;if(B2.over&&B2.over!=='draw')saveRecord(B2.over,false);rerender();}
+  else if(act==='delrecid'){S.records=(S.records||[]).filter(r=>r.id!==el.dataset.id);if(S.battle&&S.battle.recId===el.dataset.id){S.battle.recId=null;S.battle.recDeleted=true;}rerender();}
+  else if(act==='clearrec'){if(confirm('戦績をすべて消しますか?(元に戻せません)')){S.records=[];if(S.battle)S.battle.recId=null;rerender();}}
+  else if(act==='exportrec'){exportRecords();}
+  else if(act==='endgame'){openSheet('対戦を終える',[{id:'win',label:'勝ちで記録(相手の降参・時間切れなど)',key:'かち'},{id:'lose',label:'負けで記録(降参・時間切れなど)',key:'まけ'},{id:'none',label:'記録しないで終える',key:'きろくしない'}],k=>{
+      const B2=S.battle;if(!B2)return;if(k==='none'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';rerender();return;}
+      pushHist();B2.over=k;B2.overManual=true;saveRecord(k,false);rerender();});}
   else if(act==='tsave'){buzz();saveTurn();}
   else if(act==='chat')openChat();
   else if(act==='cclose')closeLayer('chat');
