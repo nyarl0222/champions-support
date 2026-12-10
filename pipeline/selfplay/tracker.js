@@ -62,7 +62,8 @@ class BattleState {
   }
   revealFrom(tags, m) {
     const fr = tags.from || '';
-    if (fr.startsWith('item:')) m.item = toId(fr.slice(5));
+    // ゴツゴツメットなど: [of] があれば、持ち物の持ち主はそちら(ダメージを受けた側ではない)
+    if (fr.startsWith('item:')) { let holder = m; if (tags.of) holder = this.mon(tags.of)[1]; holder.item = toId(fr.slice(5)); }
     else if (fr.startsWith('ability:')) { let holder = m; if (tags.of) holder = this.mon(tags.of)[1]; holder.ability = toId(fr.slice(8)); }
   }
 }

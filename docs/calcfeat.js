@@ -36,8 +36,55 @@
     for (const [id, s] of Object.entries(D.species)) if (s.mega && s.base === base) out.push({to: id, stone: s.stone || this.K.stoneOf(id)});
     return out;
   };
+  // ---- 型の候補(D.sets: リプレイで同じポケモンが持っていた持ち物と使った技の組み合わせを、メガ・物理・特殊・両刀・補助に分けたもの) ----
+  P.setsOf = function (species) {
+    const D = this.D, s = D.species[species];
+    return s && D.sets ? D.sets[s.base] || null : null;
+  };
+  // 見えた技・持ち物・特性・メガシンカから、どの型っぽいか。[{set, p}](p の大きい順)。型のデータがなければ null
+  // m: {species, item, itemGone, moves, ability, canMega}。canMega(まだメガシンカしておらず、その側もメガシンカを使っていない)のまま
+  //    技を使っていれば「メガシンカせずに攻撃した」ので、メガストーン持ちの見込みを下げる
+  P.setPosterior = function (m) {
+    const D = this.D, s = m && D.species[m.species], sets = s ? this.setsOf(m.species) : null;
+    if (!sets || !sets.length) return null;
+    let cands = sets;
+    if (s.mega) { cands = sets.filter(k => k.mega === m.species); if (!cands.length) return null; }
+    const item = m.item || null, stone = item && D.items[item] && D.items[item].mega ? item : null;
+    const moves = (m.moves || []).filter(x => x !== 'struggle');
+    const multiAb = (s.ab || []).length > 1;
+    const out = cands.map(k => {
+      let w = k.n;
+      const cnt = {}; for (const [x, c] of k.moves) cnt[x] = c;
+      for (const x of moves) w *= ((cnt[x] || 0) + 0.3) / (k.n + 1);
+      if (item && !s.mega) {
+        if (k.mega) w *= stone && (D.species[k.mega] || {}).stone === stone || (stone && this.K.stoneOf(k.mega) === stone) ? 1 : 0.02;
+        else if (stone) w *= 0.02;
+        else { const f = k.items.find(x => x[0] === item); w *= ((f ? f[1] : 0) + 0.5) / (k.nItem + 2); }
+      }
+      if (m.ability && multiAb && !s.mega) { const f = k.abil.find(x => x[0] === m.ability); w *= ((f ? f[1] : 0) + 0.5) / (k.nAbil + 2); }
+      if (k.mega && !s.mega && m.canMega && moves.length && !stone) w *= 0.15;
+      return {set: k, w};
+    });
+    const z = out.reduce((a, x) => a + x.w, 0) || 1;
+    return out.map(x => ({set: x.set, p: x.w / z})).sort((a, b) => b.p - a.p);
+  };
+  // 技ごとの「この相手が持っていそうな割合」(型の見込みで重みをつけた、上位勢のその型での使用率)
+  P.moveOdds = function (m, post) {
+    post = post || this.setPosterior(m); if (!post) return null;
+    const o = {};
+    for (const {set: k, p} of post) for (const [x, c] of k.moves) o[x] = (o[x] || 0) + p * c / k.n;
+    return o;
+  };
   P.likelyMega = function (species) {
     const D = this.D, s = D.species[species]; if (!s || s.mega) return null;
+    // 型のデータがあれば、メガシンカした型の割合(メガストーンは必ず見えるので、見えた持ち物の割合だけだと多く出すぎる)
+    const sets = this.setsOf(species);
+    if (sets && sets.length) {
+      const tot = sets.reduce((a, k) => a + k.n, 0), megas = sets.filter(k => k.mega && D.species[k.mega]);
+      if (!megas.length) return null;
+      const best = megas.reduce((a, b) => (b.n > a.n ? b : a));
+      return {to: best.mega, stone: D.species[best.mega].stone || this.K.stoneOf(best.mega), p: megas.reduce((a, k) => a + k.n, 0) / tot};
+    }
     const opts = this.megaOptions(s.base); if (!opts.length) return null;
     const u = D.usage ? D.usage[s.base] : null;
     let best = null, tot = 0;
@@ -51,6 +98,13 @@
     if (m.megaTo && D.species[m.megaTo]) return m.megaTo;
     const it = m.itemGone ? null : m.item;
     if (it) { const st = D.items[it]; if (!st || !st.mega) return null; return st.mega.find(x => D.species[x] && D.species[x].base === s.base) || null; }
+    // 型のデータがあれば、見えた技などから見たメガシンカの型の見込み
+    const post = this.setPosterior(m);
+    if (post) {
+      const megas = post.filter(x => x.set.mega && D.species[x.set.mega]);
+      const pm = megas.reduce((a, x) => a + x.p, 0);
+      return pm >= 0.5 ? megas.reduce((a, b) => (b.p > a.p ? b : a)).set.mega : null;
+    }
     const lm = this.likelyMega(m.species);
     return lm && lm.p >= 0.5 ? lm.to : null;
   };
@@ -82,7 +136,11 @@
     const bl = new Set(m.blocked || []);
     const out = (m.moves || []).filter(x => dmg(x) && !bl.has(x));
     const s = D.species[m.species], u = D.usage && s ? D.usage[s.base] : null;
-    if (u && (m.moves || []).length < 4) for (const [k] of u.moves) { if (out.length >= 4) break; if (dmg(k) && !out.includes(k) && !bl.has(k)) out.push(k); }
+    if ((m.moves || []).length >= 4) return out;
+    // 足りない分: 型のデータがあれば、見えた技から見た型で持っていそうな順(物理のガブリアスに特殊技を足さない、など)
+    const odds = this.moveOdds(m);
+    const order = odds ? Object.keys(odds).sort((a, b) => odds[b] - odds[a]) : (u ? u.moves.map(x => x[0]) : []);
+    for (const k of order) { if (out.length >= 4) break; if (dmg(k) && !out.includes(k) && !bl.has(k)) out.push(k); }
     return out;
   };
   // 1回の攻撃: 最大HPに対する割合 [最小, 最大] と、今のHPを削りきる乱数の割合

@@ -181,7 +181,7 @@
     for (const m of ms) {
       const lm = this.CF.likelyMega(base);
       h += p(`<b>${esc(this.sn(m))}</b>(${esc(this.inm(D.species[m].stone || this.K.stoneOf(m)))}で${esc(this.sn(base))}から)`) + list(this.megaDiff(base, m));
-      if (lm && lm.to === m && lm.p > 0) h += mini(`上位勢の対戦では、${esc(this.sn(base))}の持ち物が見えたうち約${pc(lm.p)}がメガストーンでした。`);
+      if (lm && lm.to === m && lm.p > 0) h += mini(`上位勢の対戦では、${esc(this.sn(base))}の約${pc(lm.p)}がメガシンカする型でした(持ち物と使った技の組み合わせから)。`);
     }
     return h;
   };
@@ -636,7 +636,7 @@
     };
     const opPart = () => {
       if (op.plan) {
-        let t = p(`相手の${esc(this.sn(op.species))}は、上位勢の約${pc(op.planP || 0)}がメガストーンを持たせているので、このターンに<b>${esc(this.sn(op.plan))}</b>にメガシンカすると見込んで計算しています。`) + list(this.megaDiff(op.species, op.plan, op.ability));
+        let t = p(`相手の${esc(this.sn(op.species))}は、使ってきた技などから見て約${pc(op.planP || 0)}の見込みでメガシンカする型なので、このターンに<b>${esc(this.sn(op.plan))}</b>にメガシンカすると見込んで計算しています。`) + list(this.megaDiff(op.species, op.plan, op.ability));
         const a = myBest(me.spec), aBase = (() => { let b = null; for (const c of ctx.cands) { if (c.kind !== 'move' || D.moves[c.id].cat === 'Status') continue; const r = K.rangeVsOpp(me.spec, op.liteBase, c.id, ctx.fld, op.inf); if (r && (!b || r.hi > b.r.hi)) b = {c, r}; } return b; })();
         if (a && aBase) t += p(`あなたのいちばん削れる技: 相手がメガシンカしなければ ${esc(aBase.c.name)} ${Math.floor(aBase.r.lo)}〜${Math.ceil(aBase.r.hi)}%、メガシンカ後なら ${esc(a.c.name)} <b>${Math.floor(a.r.lo)}〜${Math.ceil(a.r.hi)}%</b>`);
         const x = oppBest(op.liteBase, me.spec), y = oppBest(op.lite, me.spec);
@@ -646,7 +646,7 @@
       if (op.isMega) return p(`相手の${esc(op.name)}は、もうメガシンカしています(特性は${esc(this.an(D.species[op.species].ab[0]))})。`);
       if (op.megaUsed) return p('相手は、この対戦でもうメガシンカを使いました。ほかのポケモンはメガシンカしません。');
       const ms = this.megasOf(op.species);
-      if (ms.length) return p(`相手の${esc(op.name)}はメガシンカできる種族ですが、上位勢でメガストーンを持たせているのは約${pc(op.planP || 0)}なので、メガシンカしない前提で計算しています。メガシンカすると:`) + list(this.megaDiff(op.species, ms[0], op.ability));
+      if (ms.length) return p(`相手の${esc(op.name)}はメガシンカできる種族ですが、使ってきた技などから見て、メガシンカする型の見込みは約${pc(op.planP || 0)}なので、メガシンカしない前提で計算しています。メガシンカすると:`) + list(this.megaDiff(op.species, ms[0], op.ability));
       return p(`相手の${esc(op.name)}はメガシンカしません。`) + (op.benchMega ? p(`相手の控えでは、${esc(op.benchMega.map(x => this.sn(x)).join('・'))}がメガシンカしそうです。`) : '');
     };
     h = isOpp ? opPart() + myPart() : myPart() + opPart();
@@ -795,7 +795,7 @@
     }
     if (MEGA_RE.test(n)) {
       const L = pctx.my.filter(m => m.mega).map(m => `あなたの${esc(this.sn(m.species))} → <b>${esc(this.sn(m.mega))}</b>(${esc(this.tl(this.D.species[m.mega].types))}・${esc(this.an(this.D.species[m.mega].ab[0]))})`);
-      const O = pctx.op.map(sid => ({sid, lm: this.CF.likelyMega(sid)})).filter(x => x.lm && x.lm.p > 0).map(x => `相手の${esc(this.sn(x.sid))} → ${esc(this.sn(x.lm.to))}(上位勢の約${pc(x.lm.p)}がメガストーン${x.lm.p >= 0.5 ? '・メガシンカ後の姿で計算' : ''})`);
+      const O = pctx.op.map(sid => ({sid, lm: this.CF.likelyMega(sid)})).filter(x => x.lm && x.lm.p > 0).map(x => `相手の${esc(this.sn(x.sid))} → ${esc(this.sn(x.lm.to))}(上位勢の約${pc(x.lm.p)}がメガシンカする型${x.lm.p >= 0.5 ? '・メガシンカ後の姿で計算' : ''})`);
       let h = (L.length ? p('あなたのメガシンカ:') + list(L) : p('あなたのパーティには、メガストーンを持ったポケモンがいません。')) + (O.length ? p('相手のメガシンカの見込み:') + list(O) : p('相手には、メガシンカしそうなポケモンはいません。'));
       h += this.megaPickNote(pctx);
       if (pctx.my.filter(m => m.mega).length > 1) h += mini('メガシンカできるのは1回の対戦で1匹だけです。選出に2匹入れても、メガシンカするのは先にした1匹だけです。');

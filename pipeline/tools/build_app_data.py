@@ -63,6 +63,57 @@ def usage_stats(dex, replay_dirs, min_rating):
                   "abil": [[k, v] for k, v in abil[b].most_common(3)]}
     return out, replays
 
+def set_archetypes(dex, replay_dirs, min_rating):
+    """上位プレイヤーのポケモン1匹ごとに「持ち物と使った技・特性」の組み合わせを集め、型(メガ・物理・特殊・両刀・補助)に分ける。
+    使用率の合計だけだと、たとえば物理のガブリアスの技と、特殊で戦うメガガブリアスZの石が混ざるため。
+    アプリは、相手が見せた技・持ち物から、どの型っぽいかを出すのに使う"""
+    recs = collections.defaultdict(list)
+    for d in replay_dirs:
+        for f in glob.glob(os.path.join(d, "*.json")):
+            log = json.load(open(f, encoding="utf-8"))["log"]
+            st = BattleState()
+            st.feed_all(log.split("\n"))
+            for side in st.sides.values():
+                if (side.rating or 0) < min_rating:
+                    continue
+                for m in side.mons.values():
+                    s = dex.sp(m.species)
+                    if not s:
+                        continue
+                    base = s["baseSpecies"]
+                    mega = m.species if (m.mega or (s.get("isMega") if "isMega" in s else "mega" in m.species)) and m.species != base else None
+                    if not m.moves and not mega:
+                        continue  # 技も見えずメガシンカもしていないポケモンは、型の手がかりにならない
+                    cats = [dex.mv(x)["cat"] for x in m.moves if dex.mv(x)]
+                    p, sp_ = cats.count("Physical"), cats.count("Special")
+                    key = ("mega:" + mega) if mega else ("mixed" if p and sp_ else "phys" if p else "spec" if sp_ else "support")
+                    recs[base].append((key, m.item, m.moves, m.ability))
+    out = {}
+    for base, rs in recs.items():
+        total = len(rs)
+        groups = collections.defaultdict(list)
+        for r in rs:
+            groups[r[0]].append(r)
+        sets = []
+        for key, g in groups.items():
+            n = len(g)
+            if n < max(4, 0.06 * total):
+                continue
+            mv, it, ab = collections.Counter(), collections.Counter(), collections.Counter()
+            for _, item, moves, abil in g:
+                mv.update(set(moves))
+                if item:
+                    it[item] += 1
+                if abil:
+                    ab[abil] += 1
+            sets.append({"key": key, "mega": key[5:] if key.startswith("mega:") else None, "n": n,
+                         "moves": [[k, v] for k, v in mv.most_common(10)], "items": [[k, v] for k, v in it.most_common(5)],
+                         "nItem": sum(it.values()), "abil": [[k, v] for k, v in ab.most_common(3)], "nAbil": sum(ab.values())})
+        if sets:
+            out[base] = sorted(sets, key=lambda x: -x["n"])
+    return out
+
+
 TYPE_JA = {"Normal": "ノーマル", "Fire": "ほのお", "Water": "みず", "Electric": "でんき", "Grass": "くさ",
            "Ice": "こおり", "Fighting": "かくとう", "Poison": "どく", "Ground": "じめん", "Flying": "ひこう",
            "Psychic": "エスパー", "Bug": "むし", "Rock": "いわ", "Ghost": "ゴースト", "Dragon": "ドラゴン",
@@ -253,6 +304,7 @@ def main():
     rdirs = args.replays or [os.path.join("data", "replays", raw["format"])]
     usage, n_rep = usage_stats(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
     data["usage"] = usage
+    data["sets"] = set_archetypes(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
     data["look"] = {"w": args.look, "tau": args.look_tau}
     # 自己対戦で学んだ勝率モデル(毎晩の tools/rl_cycle.py で、今の方針に勝ち越したときだけ入れ替わる)
     q_path, rl_path = os.path.join(args.rl, "q.json"), os.path.join(args.rl, "rl.json")
