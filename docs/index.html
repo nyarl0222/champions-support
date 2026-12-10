@@ -623,6 +623,9 @@ function renderRecs(){
   try{det=CF.lookahead(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30,true);look=det.values;}catch(e){console.warn('lookahead',e);}
   const lw=(D.look||{}).w||0;
   res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;r.look=look?look[i]:null;r.lookTerm=look&&lw?lw*look[i]/100:0;r.score+=r.lookTerm;});
+  // 自己対戦で学んだ勝率モデル(毎晩、今の方針に勝ち越したときだけ入れ替わる)
+  let wt=null;try{wt=E.winTerms(res,look);}catch(e){console.warn('winTerms',e);}
+  if(wt)res.forEach((r,i)=>{r.winP=wt[i].p;r.winTerm=wt[i].term;r.score+=r.winTerm;});
   if(!res.length){$('recs').innerHTML='<h2>おすすめ</h2><p class="note">選べる行動がありません。</p>';return;}
   const mx=Math.max(...res.map(r=>r.score));
   const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);
@@ -669,6 +672,7 @@ function renderRecs(){
       }else o.meta.push(`受ける 約<b>${Math.round(r.row.sw_threat_in*100)}%</b>`,`与える 約<b>${Math.round(r.row.sw_offense*100)}%</b>`);
     }
     if(r.look!=null&&Number.isFinite(r.look))o.meta.push(`1ターン後 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
+    if(r.winP!=null&&Number.isFinite(r.winP))o.meta.push(`自己対戦の勝率 <b>${Math.round(r.winP*100)}%</b>`);
     return o;
   });
   const useBtn=(r,cls,label)=>`<button class="btn ${cls}" data-act="use" data-k="${r.kind}" data-id="${r.kind==='move'?esc(r.id):r.mi}">${label}</button>`;

@@ -212,6 +212,7 @@
     const r = this.E.contrib('battle', cand.row, this.D.battleCols), g = {};
     for (const [f, v] of Object.entries(r.c)) { const {k, label} = this.group(f); g[k] = g[k] || {label, v: 0}; g[k].v += v; }
     if (cand.lookTerm) g.look = {label: '1ターン先の試算', v: cand.lookTerm};
+    if (cand.winTerm) g.win = {label: '自己対戦で学んだ勝ちやすさ', v: cand.winTerm};
     cand._g = g; return g;
   };
   P.diff = function (a, b) {
@@ -260,6 +261,7 @@
       out.push(`次のターンは、相手に最大<b>${r0(cf.cf_sw_out)}%</b>を与えられます${cf.cf_sw_out_ko >= 1 ? '(倒せる見込み)' : ''}。${order(cf.cf_sw_first)}。`);
     }
     if (Number.isFinite(c.look)) out.push(`1ターン先の試算は <b>${c.look >= 0 ? '+' : ''}${r0(c.look)}</b> です(プラスほど1ターン後に有利)。`);
+    if (Number.isFinite(c.winP)) out.push(`ボット同士の自己対戦では、この場面でこれを選んだときの勝率は 約<b>${pc(c.winP)}</b> です(人との対戦の勝率とは違います)。`);
     return out;
   };
   P.explainCand = function (c, ctx, cmpWith) {

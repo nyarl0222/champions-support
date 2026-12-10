@@ -286,6 +286,15 @@
     const sc = rows.length ? this.predict('battle', rows, this.d.battleCols) : [];
     return keys.map((k, i) => Object.assign(k, {score: sc[i], row: rows[i]}));
   };
+  // 自己対戦で学んだ勝率モデル(models.q と data.rl があるときだけ)。
+  // res: rankActions の結果、look: 1ターン先の試算(候補と同じ順)。
+  // 返り値: 候補ごとの {p: この行動を選んだときの勝率の見込み(0〜1), term: 点数に足す値} の配列。モデルがなければ null
+  P.winTerms = function (res, look) {
+    const q = this.m.q, rl = this.d.rl;
+    if (!q || !rl || !rl.cols || !res.length) return null;
+    const rows = res.map((r, i) => Object.assign({}, r.row, {look: look && Number.isFinite(look[i]) ? look[i] : NaN}));
+    return this.predict('q', rows, rl.cols).map(z => ({p: 1 / (1 + Math.exp(-z)), term: (rl.w || 0) * z}));
+  };
   // extra: 1匹ごとの追加の特徴量(総当たりの相性計算 calcfeat.js の previewFeatures)
   P.rankPreview = function (my, op, extra) {
     const rows = this.previewFeatures(my, op);

@@ -1,0 +1,103 @@
+# 毎晩、ボット同士の自己対戦で強くする(強化学習)
+# 1. 今の方針どうしで自己対戦して、選んだ行動と勝ち負けを記録する
+# 2. 記録から「この行動を選ぶと勝ちやすいか」(勝率モデル)を学び直す
+# 3. 新しい勝率モデルを入れたボットと今のボットを対戦させ、はっきり勝ち越したときだけ採用する
+# 採用したら status/rl に残し、アプリを公開し直す(次からアプリのおすすめに入る)
+# 4. pipeline/teams/ の自分のパーティを上位勢のパーティと戦わせ、改善点を status/rl/team_report.md にまとめる
+# 公開リポジトリなので、GitHub の実行は無料。Claude などのトークンは使わない
+name: 自己対戦で強くする(毎晩)
+
+on:
+  schedule:
+    - cron: "40 16 * * *"   # 毎日 1:40(日本時間)
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "使う時間(分)"
+        required: false
+        default: "240"
+
+permissions:
+  contents: write           # 採用した勝率モデル(status/rl)を残すため
+  actions: write            # 採用したあと、アプリの公開をやり直すため
+
+concurrency:
+  group: rl
+  cancel-in-progress: false
+
+jobs:
+  selfplay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      # 上位勢の6匹の組み合わせを使うため、3時間ごとの更新で集めたリプレイを借りる(なくても動く)
+      - name: リプレイを借りる
+        uses: actions/cache/restore@v4
+        with:
+          path: pipeline/data/replays
+          key: replays-none
+          restore-keys: replays-
+
+      # 自己対戦の記録は毎晩足していく(消えても、その晩の分からやり直せる)
+      - name: 自己対戦の記録
+        uses: actions/cache@v4
+        with:
+          path: pipeline/data/rl/buffer
+          key: rlbuf-${{ github.run_id }}
+          restore-keys: rlbuf-
+
+      - name: 準備(Showdown・アプリのデータ)
+        working-directory: pipeline
+        run: |
+          pip install -r requirements.txt
+          git clone --depth 1 https://github.com/smogon/pokemon-showdown.git ../pokemon-showdown
+          (cd ../pokemon-showdown && npm install --silent && node build)
+          mkdir -p app
+          cp ../docs/engine.js ../docs/calc.js ../docs/infer.js ../docs/calcfeat.js app/
+          # いま公開しているモデルとデータ(アプリと同じもの)。取れなければリポジトリの中のものを使う
+          BASE="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          curl -fsSL "$BASE/data.json" -o app/data.json && curl -fsSL "$BASE/models.json" -o app/models.json \
+            || { cp ../docs/data.json ../docs/models.json app/; echo "公開中のデータを取れないので、リポジトリの中のデータを使います"; }
+
+      - name: 自己対戦 → 学び直し → 対戦で確かめる
+        working-directory: pipeline
+        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '240' }}
+
+      # 自分のパーティ(pipeline/teams/*.txt。見本の sample_team.txt 以外)を、上位勢のパーティと戦わせて改善点を探す
+      - name: 自分のパーティの分析
+        if: always()
+        working-directory: pipeline
+        run: |
+          FMT=$(python3 -c "import json;print(json.load(open('app/data.json'))['format'])")
+          REP=""; [ -d "data/replays/$FMT" ] && REP="--replays data/replays/$FMT"
+          node selfplay/analyze.js --minutes 45 $REP --out ../status/rl/team_report || echo "分析はできませんでした"
+
+      - name: 結果
+        if: always()
+        run: cat pipeline/app_build/rl_report.json || true
+
+      - name: 採用したモデルと記録を残す
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add status/rl
+          git commit -m "自己対戦 $(TZ=Asia/Tokyo date +%F)" || exit 0
+          git pull --rebase || true
+          git push
+          # 新しい勝率モデルを採用したときは、すぐにアプリを公開し直す
+          if python3 -c "import json,sys;sys.exit(0 if json.load(open('pipeline/app_build/rl_report.json')).get('accepted') else 1)"; then
+            gh workflow run update.yml
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

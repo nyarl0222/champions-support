@@ -1,0 +1,14 @@
+{
+  "memo": "パーティの役割(分析で変えないもの)。fixed: ポケモンごとに変えない持ち物・技のID",
+  "fixed": {
+    "meowscarada": ["choiceband", "lowkick", "thunderpunch"],
+    "garchomp": ["garchompitez"],
+    "golisopod": ["golisopite"]
+  },
+  "roles": {
+    "meowscarada": "こだわりハチマキ: けたぐりでヒードランを高乱数1発、かみなりパンチでアシレーヌもある程度まで1発",
+    "garchomp": "メガガブリアスZ(特殊)。メガシンカ前提",
+    "golisopod": "メガシンカ前提"
+  },
+  "oneMega": true
+}
