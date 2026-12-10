@@ -71,6 +71,8 @@ def parse_hp(s):
     st = parts[1] if len(parts) > 1 else None
     if "/" in hp:
         a, b = hp.split("/")
+        # チャンピオンズでは、ちょうど20%・50%のときに色の文字が付く(例: 50/100g)
+        b = b.rstrip("gyr")
         try:
             frac = float(a) / float(b) if float(b) > 0 else 0.0
         except ValueError:

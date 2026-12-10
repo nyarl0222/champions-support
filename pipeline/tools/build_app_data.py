@@ -203,6 +203,7 @@ def main():
     ap.add_argument("--skip-models", action="store_true", help="学習の前に、計算の特徴量づくり用のデータだけ作る")
     ap.add_argument("--look", type=float, default=3.0, help="1ターン先の試算の重み(ボット同士の対戦で決めた値)")
     ap.add_argument("--look-tau", type=float, default=30.0)
+    ap.add_argument("--rl", default="../status/rl", help="自己対戦で採用した勝率モデルの置き場所(q.json と rl.json)。なければ使わない")
     args = ap.parse_args()
 
     dex = Dex()
@@ -253,6 +254,13 @@ def main():
     usage, n_rep = usage_stats(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
     data["usage"] = usage
     data["look"] = {"w": args.look, "tau": args.look_tau}
+    # 自己対戦で学んだ勝率モデル(毎晩の tools/rl_cycle.py で、今の方針に勝ち越したときだけ入れ替わる)
+    q_path, rl_path = os.path.join(args.rl, "q.json"), os.path.join(args.rl, "rl.json")
+    rlq = None
+    if os.path.exists(q_path) and os.path.exists(rl_path):
+        rlq = json.load(open(q_path, encoding="utf-8"))
+        rl = json.load(open(rl_path, encoding="utf-8"))
+        data["rl"] = {"w": rl.get("w", 0), "cols": rlq["cols"], "version": rl.get("version"), "updated": rl.get("updated"), "vsBase": rl.get("vsBase")}
     jst = datetime.timezone(datetime.timedelta(hours=9))
     letter = raw["format"].rsplit("reg", 1)[-1].upper()
     fmt_name = args.format_name or (f"シングル Reg {letter[0]}-{letter[1:]}" if len(letter) >= 2 else raw["format"])
@@ -266,6 +274,8 @@ def main():
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     if not args.skip_models:
         models = {k: compact_model(os.path.join(args.models, k + ".txt")) for k in ("battle", "bring", "lead")}
+        if rlq:
+            models["q"] = rlq["model"]
         with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
             json.dump(models, f, separators=(",", ":"))
     missing = [s["en"] for s in species.values() if s["ja"] == s["en"]]
