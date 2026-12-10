@@ -20,30 +20,76 @@ class TeamMaker {
     this.setCache = new Map();
   }
 
+  // リプレイで「同じポケモンが持っていた持ち物と、使った技・特性」を集める(使用率の合計だけだと、
+  // たとえば物理のガブリアスの技と、特殊で戦うメガガブリアスZの石が混ざってしまうため)
+  learnSets(dirs, minRating) {
+    const {BattleState} = require('./tracker');
+    this.obs = {};
+    for (const d of dirs) {
+      if (!d || !fs.existsSync(d)) continue;
+      for (const f of fs.readdirSync(d).filter(x => x.endsWith('.json'))) {
+        let log;
+        try { log = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')).log; } catch (e) { continue; }
+        const rating = {p1: 0, p2: 0};
+        for (const ln of log.split('\n')) { const p = ln.split('|'); if (p[1] === 'player' && p[5] && /^\d+$/.test(p[5].trim())) rating[p[2]] = parseInt(p[5], 10); if (p[1] === 'start') break; }
+        const st = new BattleState();
+        for (const ln of log.split('\n')) st.feed(ln);
+        for (const sid of ['p1', 'p2']) {
+          if (rating[sid] < minRating) continue;
+          for (const m of st.sides[sid].mons.values()) {
+            const sd = this.D.species[m.species]; if (!sd) continue;
+            const base = sd.base || m.species;
+            (this.obs[base] = this.obs[base] || []).push({item: m.item, moves: m.moves.slice(), ability: m.ability});
+          }
+        }
+      }
+    }
+    return Object.keys(this.obs).length;
+  }
+
+  // メガストーンを持たせるときは、メガシンカ後の姿で物理か特殊かを決める
+  megaFormOf(base, item) {
+    const it = this.D.items[item];
+    if (!it || !it.mega) return null;
+    const to = it.mega.find(x => (this.D.species[x] || {}).base === base);
+    return to ? this.D.species[to] : null;
+  }
+
   // 上位勢がよく使う型(技4つ・持ち物・特性・性格と能力ポイント)
   buildSet(base, usedItems) {
     const D = this.D, s = D.species[base], u = (D.usage || {})[base];
     if (!s || s.mega || s.battleOnly) return null;
     const pool = new Set(s.pool || []);
     const ok = m => D.moves[m] && (!pool.size || pool.has(m));
+    const obs = (this.obs || {})[base] || [];
+    const count = (list, key) => { const c = {}; for (const o of list) for (const k of [].concat(o[key] || [])) if (k) c[k] = (c[k] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]).map(x => x[0]); };
+    // 持ち物: リプレイで見えた持ち物 → 使用率の順(ほかの5匹と重ならないもの)
+    let item = null;
+    for (const it of count(obs, 'item').concat(u ? u.items.map(x => x[0]) : [])) if (!usedItems.has(it) && D.items[it]) { item = it; break; }
+    if (!item) item = FALLBACK_ITEMS.find(it => !usedItems.has(it) && D.items[it]) || '';
+    const mf = this.megaFormOf(base, item), body = mf || s;
+    // 技: 同じ持ち物のポケモンが使った技 → 足りなければ使用率の順(メガなら、メガシンカ後の姿に合う物理・特殊の技だけ)
+    const offCat = body.bs.atk >= body.bs.spa ? 'Physical' : 'Special';
+    const fits = m => !mf || D.moves[m].cat === 'Status' || D.moves[m].cat === offCat;
+    const withItem = obs.filter(o => o.item === item);
     const moves = [];
-    for (const [m] of (u ? u.moves : [])) { if (moves.length >= 4) break; if (ok(m) && !moves.includes(m)) moves.push(m); }
+    for (const m of (withItem.length >= 5 ? count(withItem, 'moves') : []).concat(u ? u.moves.map(x => x[0]) : [])) {
+      if (moves.length >= 4) break; if (ok(m) && fits(m) && !moves.includes(m)) moves.push(m);
+    }
     if (moves.length < 4) {
       // 足りない分は、タイプ一致の威力の高い技から
-      const extra = [...pool].filter(m => D.moves[m] && D.moves[m].cat !== 'Status' && !moves.includes(m))
+      const extra = [...pool].filter(m => D.moves[m] && D.moves[m].cat !== 'Status' && fits(m) && !moves.includes(m))
         .sort((a, b) => (D.moves[b].bp * (s.types.includes(D.moves[b].type) ? 1.5 : 1)) - (D.moves[a].bp * (s.types.includes(D.moves[a].type) ? 1.5 : 1)));
       for (const m of extra) { if (moves.length >= 4) break; moves.push(m); }
     }
     if (!moves.length) return null;
-    let item = null;
-    for (const [it] of (u ? u.items : [])) if (!usedItems.has(it) && D.items[it]) { item = it; break; }
-    if (!item) item = FALLBACK_ITEMS.find(it => !usedItems.has(it) && D.items[it]) || '';
-    const ability = (u && u.abil.length ? u.abil[0][0] : s.ab[0]);
+    const abObs = count(withItem.length ? withItem : obs, 'ability').filter(a => s.ab.includes(a));
+    const ability = abObs[0] || (u && u.abil.length ? u.abil[0][0] : s.ab[0]);
     // こうげき/とくこう: 技の物理・特殊の数で決める(同じなら種族値)
     const phys = moves.filter(m => D.moves[m].cat === 'Physical').length, spec = moves.filter(m => D.moves[m].cat === 'Special').length;
-    const off = phys > spec || (phys === spec && s.bs.atk >= s.bs.spa) ? 'atk' : 'spa';
+    const off = phys > spec || (phys === spec && body.bs.atk >= body.bs.spa) ? 'atk' : 'spa';
     const tr = moves.includes('trickroom');
-    const fast = !tr && s.bs.spe >= 70;
+    const fast = !tr && body.bs.spe >= 70;
     const evs = {hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0};
     evs[off] = 32;
     if (fast) { evs.spe = 32; evs.hp = 2; } else { evs.hp = 32; evs.def = 1; evs.spd = 1; }
@@ -93,6 +139,7 @@ class TeamMaker {
 
   // リプレイの選出画面(|poke|)から、上位勢の6匹の組み合わせを集める
   metaTeamsFromReplays(dirs, minRating, max) {
+    if (!this.obs) this.learnSets(dirs, minRating);
     const out = [];
     for (const d of dirs) {
       if (!d || !fs.existsSync(d)) continue;

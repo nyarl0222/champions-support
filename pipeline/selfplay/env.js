@@ -41,7 +41,7 @@ function makePolicy(app, spec) {
   const D = Object.assign({}, app.D, {rl});
   const look = Object.assign({}, app.D.look || {}, spec.lw != null ? {w: spec.lw} : {});
   D.look = look;
-  return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, tau: look.tau || 30, qw: rl ? rl.w : 0};
+  return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, tau: look.tau || 30, qw: rl ? rl.w : 0, oneMega: !!spec.oneMega};
 }
 
 module.exports = {loadApp, loadSim, makePolicy};

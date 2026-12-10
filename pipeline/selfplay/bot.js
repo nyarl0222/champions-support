@@ -66,6 +66,15 @@ class Bot {
       const best = mc.reduce((a, b) => (r.bring[b] > r.bring[a] ? b : a));
       if (r.bring[best] >= MEGA_KEEP * r.bring[top[2]]) top = [top[0], top[1], best];
     }
+    // メガシンカは1試合に1回だけなので、メガストーン持ちは1匹だけ選ぶ(方針の oneMega)
+    if (this.pol.oneMega) {
+      const megas = top.filter(i => mc.includes(i));
+      if (megas.length >= 2) {
+        const keep = megas.reduce((a, b) => (r.bring[b] > r.bring[a] ? b : a));
+        const rest = order.filter(i => !top.includes(i) && !mc.includes(i));
+        top = top.map(i => (mc.includes(i) && i !== keep && rest.length ? rest.shift() : i));
+      }
+    }
     let lead;
     if (this.pvTemp > 0) lead = top[softmaxPick(top.map(i => logit(r.lead[i])), this.pvTemp, 0, this.rng).i];
     else lead = top.reduce((a, b) => (r.lead[b] > r.lead[a] ? b : a), top[0]);
