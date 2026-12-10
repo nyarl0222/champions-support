@@ -125,7 +125,10 @@ class Bot {
     // 候補: 技(今使えるもの)→ 交代
     const ra = !forced && req.active ? req.active[0] : null;
     const moveIdx = [];
-    if (ra) ra.moves.forEach((m, j) => { if (!m.disabled) moveIdx.push({id: toId(m.id), j}); });
+    // であいがしら・ねこだましは、場に出た最初のターンだけ(Showdownは選べてしまうが失敗する。アプリも候補から外す)
+    const firstOnly = new Set(['fakeout', 'firstimpression', 'matblock']);
+    if (ra) ra.moves.forEach((m, j) => { if (!m.disabled && !(firstOnly.has(toId(m.id)) && (active.turns_in || 1) > 1)) moveIdx.push({id: toId(m.id), j}); });
+    if (ra && !moveIdx.length) ra.moves.forEach((m, j) => { if (!m.disabled) moveIdx.push({id: toId(m.id), j}); });
     const trapped = ra && (ra.trapped || ra.maybeTrapped);
     const switches = trapped ? [] : meMons.filter(m => !m._req.active && !m.fainted);
     const cands = {forced, moves: moveIdx.map(x => x.id), switches};
@@ -143,11 +146,16 @@ class Bot {
     };
     const om = O.active;
     const opIt = om.item || null;
+    // 相手の、これから出てきうるポケモン(見えている控え + まだ見えていない数。3匹選出)
+    const opSeen = [...O.mons.values()].filter(m => m.seen);
+    const opRest = {seen: opSeen.filter(m => m !== om && !m.fainted).map(m => m.species), unseen: Math.max(0, 3 - opSeen.length)};
     const scn = {field: {weather: bs.weather, terrain: bs.terrain, trickroom: bs.trickroom, meConds: Object.assign({}, S.conds), opConds: Object.assign({}, O.conds)},
       me: {active: mine(active, true), bench: switches.map(m => mine(m, false))},
       op: {active: {species: om.species, hp: om.hp, status: om.status, vol: [...om.vol], boosts: Object.assign({}, om.boosts), moves: om.moves.slice(), item: opIt,
-        abilityNow: null, typesNow: null, alliesDown: [...O.mons.values()].filter(m => m.fainted).length, itemGone: !!om.item_gone, ability: om.ability || null, set: null,
-        canMega: !om.mega && !O.used_mega, blocked: [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}},
+        abilityNow: null, typesNow: null, alliesDown: [...O.mons.values()].filter(m => m.fainted).length, itemGone: !!om.item_gone, ability: om.ability || null,
+        // アプリと同じ: 型の見込みのいちばん高い型(5割以上)の、いちばん多い振り方(なければ標準の型)
+        set: (() => { try { return CF.guessSet({species: om.species, item: opIt, itemGone: !!om.item_gone, moves: om.moves.slice(), ability: om.ability || null, canMega: !om.mega && !O.used_mega, sideMega: !om.mega && !!O.used_mega}); } catch (e) { return null; } })(),
+        canMega: !om.mega && !O.used_mega, blocked: [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}, rest: opRest},
       cands: cands.moves.map(id => ({kind: 'move', id})).concat(switches.map((_, b) => ({kind: 'switch', b}))), forced};
 
     let pick, res = null, look = null, wt = null;
@@ -159,7 +167,18 @@ class Bot {
       try { look = CF.lookahead(scn, this.pol.tau, false); } catch (e) { look = null; }
       res.forEach((r, i) => { r.look = look ? look[i] : NaN; if (look && this.pol.lw) r.score += this.pol.lw * look[i] / 100; });
       // 2ターン目の見込み(交代先が次のターンに有利か)
-      if (this.pol.l2w) { let c2 = null; try { c2 = CF.lookahead2(scn, this.pol.tau); } catch (e) { c2 = null; } if (c2) res.forEach((r, i) => { r.score += this.pol.l2w * c2[i] / 100; }); }
+      if (this.pol.l2w) { let c2 = null; try { c2 = CF.lookahead2(scn, this.pol.tau, {v: this.pol.l2v}); } catch (e) { c2 = null; } if (c2) res.forEach((r, i) => { r.score += this.pol.l2w * c2[i] / 100; }); }
+      // ふいうちの失敗・設置技の価値(tw)と、最後の1匹どうしの勝率(we)
+      if (this.pol.tw) { let tc = null; try { tc = CF.tactics(scn); } catch (e) { tc = null; } if (tc) res.forEach((r, i) => { r.score += this.pol.tw * tc.values[i] / 100; }); }
+      if (this.pol.we) {
+        let eg = null; try { eg = CF.endgameTerms(CF.endgame(scn), this.pol.we); } catch (e) { eg = null; }
+        if (eg) {
+          const am = () => res.reduce((b, r, i) => (r.score > res[b].score ? i : b), 0), before = am();
+          res.forEach((r, i) => { r.score += eg[i]; });
+          // 調べるとき(SP_DIAG=ファイル): 最後の1匹どうしの勝率で、いちばん点の高い行動が変わったか
+          if (process.env.SP_DIAG) require('fs').appendFileSync(process.env.SP_DIAG, `eg ${before !== am() ? 1 : 0}\n`);
+        }
+      }
       wt = E.winTerms(res, look);
       if (wt) res.forEach((r, i) => { r.score += wt[i].term; r.q = wt[i].p; });
       pick = softmaxPick(res.map(r => r.score), this.temp, this.eps, this.rng);

@@ -35,7 +35,10 @@ async function main() {
   const {TeamMaker} = require('./teams');
   const tm = new TeamMaker(app, sim, format, rng);
   let opps = tm.metaTeamsFromReplays((A.replays || '').split(',').filter(Boolean), parseInt(A['min-rating'] || '0', 10), parseInt(A['max-teams'] || '400', 10));
-  if (opps.length < 60) opps = opps.concat(tm.randomTeams(150 - opps.length));
+  // リプレイの上位勢のパーティだけだと、ゲーム内でよく使われるのにリプレイに少ないポケモンを学べないので、
+  // 使用率(ゲーム内のデータ)から組んだパーティも混ぜる(--random-frac: リプレイのパーティの数に対する割合)
+  const fromRep = opps.length, frac = parseFloat(A['random-frac'] || '0.33');
+  opps = opps.concat(tm.randomTeams(Math.max(150 - fromRep, Math.round(fromRep * frac))));
   const rl = fs.existsSync(path.join(stateDir, 'rl.json')) ? JSON.parse(fs.readFileSync(path.join(stateDir, 'rl.json'), 'utf8')) : {};
   const pol = Object.assign(fs.existsSync(path.join(stateDir, 'q.json')) ? {q: path.join(stateDir, 'q.json'), qw: rl.w || 0} : {q: null}, A.policy ? JSON.parse(A.policy) : {});
   // メガストーン持ちを2匹選ぶ選出は、notes の oneMega なら試さない(実際にはしないので)

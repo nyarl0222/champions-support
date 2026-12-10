@@ -35,6 +35,11 @@ def main():
     ap.add_argument("--out", default="../status/rl/pick.json")
     ap.add_argument("--min-op", type=int, default=15, help="相手のポケモンを特徴量にする最低の出現回数")
     ap.add_argument("--max-files", type=int, default=12, help="新しい記録からこの数まで使う")
+    ap.add_argument("--pairs", type=int, default=0, help="1: 選んだ2匹の組み合わせ(pair_a_b)も特徴量にする(試したところ検証の当たりが下がったので、ふだんは使わない)")
+    ap.add_argument("--leaves", type=int, default=15)
+    ap.add_argument("--min-leaf", type=int, default=60)
+    ap.add_argument("--ff", type=float, default=0.8)
+    ap.add_argument("--lr", type=float, default=0.05)
     args = ap.parse_args()
     t0 = time.time()
     metas = sorted(glob.glob(os.path.join(args.data, "*.json")), key=os.path.getmtime, reverse=True)
@@ -58,7 +63,8 @@ def main():
         used += 1
     cnt = collections.Counter(s for r in rows for s in set(r["op"]))
     vocab = sorted(s for s, c in cnt.items() if c >= args.min_op)
-    cols = [f"in_{i}" for i in range(6)] + [f"lead_{i}" for i in range(6)] + [f"op_{s}" for s in vocab]
+    pairs = [(a, b) for a in range(6) for b in range(a + 1, 6)] if args.pairs else []
+    cols = [f"in_{i}" for i in range(6)] + [f"lead_{i}" for i in range(6)] + [f"pair_{a}_{b}" for a, b in pairs] + [f"op_{s}" for s in vocab]
     ci = {c: j for j, c in enumerate(cols)}
     X = np.zeros((len(rows), len(cols)), dtype=np.float32)
     y = np.zeros(len(rows), dtype=np.float32)
@@ -67,13 +73,16 @@ def main():
         for i in r["pick"]:
             X[k, ci[f"in_{i}"]] = 1
         X[k, ci[f"lead_{r['pick'][0]}"]] = 1
+        for a, b2 in pairs:
+            if a in r["pick"] and b2 in r["pick"]:
+                X[k, ci[f"pair_{a}_{b2}"]] = 1
         for s in set(r["op"]):
             if f"op_{s}" in ci:
                 X[k, ci[f"op_{s}"]] = 1
         y[k] = r["win"]
         val[k] = int(hashlib.md5(",".join(sorted(r["op"])).encode()).hexdigest()[:8], 16) % 5 == 0
     print(f"記録 {len(rows)}戦(ファイル {used})/ 相手のポケモン {len(vocab)}種類 / 検証 {val.sum()}戦")
-    params = dict(objective="binary", learning_rate=0.05, num_leaves=15, min_data_in_leaf=60, feature_fraction=0.8,
+    params = dict(objective="binary", learning_rate=args.lr, num_leaves=args.leaves, min_data_in_leaf=args.min_leaf, feature_fraction=args.ff,
                   bagging_fraction=0.8, bagging_freq=1, lambda_l2=5.0, verbose=-1, num_threads=os.cpu_count() or 2)
     dtr = lgb.Dataset(X[~val], y[~val], feature_name=cols)
     dva = lgb.Dataset(X[val], y[val], feature_name=cols, reference=dtr)

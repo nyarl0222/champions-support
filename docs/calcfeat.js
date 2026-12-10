@@ -20,6 +20,7 @@
     'pc_first_ko', 'pc_wins', 'pc_answer'];
 
   function CalcFeat(K, D) { this.K = K; this.D = D; }
+  const CHOICE_IT = new Set(['choiceband', 'choicespecs', 'choicescarf']);
   const P = CalcFeat.prototype;
 
   // 標準の型(学習時は両方、対戦時は型が分からない相手に使う)
@@ -53,11 +54,16 @@
   // 見えた技・持ち物・特性・メガシンカから、どの型っぽいか。[{set, p}](p の大きい順)。型のデータがなければ null
   // m: {species, item, itemGone, moves, ability, canMega}。canMega(まだメガシンカしておらず、その側もメガシンカを使っていない)のまま
   //    技を使っていれば「メガシンカせずに攻撃した」ので、メガストーン持ちの見込みを下げる
+  // さらに(アプリから渡すもの): m.notChoice / m.notAV(使い方から持っていないと分かった持ち物)、m.speObs(行動順の記録)、
+  //   m.acts(場に出ているあいだに技を使った回数。よく使われる技をなかなか使わないなら、その技を持つ型を少し下げる)、
+  //   m.sideMega(相手の側がもう別のポケモンでメガシンカした。メガストーンを持つ型はほぼない)
   P.setPosterior = function (m) {
     const D = this.D, s = m && D.species[m.species], sets = s ? this.setsOf(m.species) : null;
     if (!sets || !sets.length) return null;
     let cands = sets;
     if (s.mega) { cands = sets.filter(k => k.mega === m.species); if (!cands.length) return null; }
+    const share = (k, ids) => { if (!k.nItem) return 0; let c = 0; for (const [x, n] of k.items || []) if (ids.has(x)) c += n; return Math.min(1, c / k.nItem); };
+    const CH = new Set(['choiceband', 'choicespecs', 'choicescarf']), AV = new Set(['assaultvest']);
     const item = m.item || null, stone = item && D.items[item] && D.items[item].mega ? item : null;
     const moves = (m.moves || []).filter(x => x !== 'struggle');
     const multiAb = (s.ab || []).length > 1;
@@ -72,10 +78,87 @@
       }
       if (m.ability && multiAb && !s.mega) { const f = k.abil.find(x => x[0] === m.ability); w *= ((f ? f[1] : 0) + 0.5) / (k.nAbil + 2); }
       if (k.mega && !s.mega && m.canMega && moves.length && !stone) w *= 0.15;
+      if (k.mega && !s.mega && m.sideMega && !stone) w *= 0.1;
+      if (!item && !s.mega && !k.mega) {
+        if (m.notChoice) w *= Math.max(0.02, 1 - share(k, CH));
+        if (m.notAV) w *= Math.max(0.02, 1 - share(k, AV));
+      }
+      // 使っていない、よく使われる技(その型で6割以上): 技を使った回数が多いほど、持っていない見込みが上がる
+      if (m.acts >= 2 && moves.length < 4) {
+        const seen = new Set(moves);
+        for (const [x, c] of k.moves) { const f = c / k.n; if (f >= 0.6 && !seen.has(x) && D.moves[x]) w *= (1 - f) + f * Math.pow(0.85, m.acts - 1); }
+      }
+      // 行動順の記録: その型の振り方(とスカーフの割合)で、記録どおりの順番になるか
+      if (m.speObs && m.speObs.length) w *= this.speLik(m, k);
       return {set: k, w};
     });
     const z = out.reduce((a, x) => a + x.w, 0) || 1;
     return out.map(x => ({set: x.set, p: x.w / z})).sort((a, b) => b.p - a.p);
+  };
+  // 型 k の素早さの候補 [{v: 実数値(能力変化などの前), w: 割合, scarf}]。form: 計算する姿
+  P.speedCands = function (m, k, form) {
+    const D = this.D, out = [];
+    const sps = (k.spreads || []).filter(x => D.natures[x[0]]).slice(0, 5);
+    const list = sps.length ? sps.map(x => ({nature: x[0], spe: x[1][5], w: x[2]})) : [(() => { const st = this.stdSet(form); return {nature: st.nature, spe: st.sp.spe, w: 1}; })()];
+    const z = list.reduce((a, x) => a + x.w, 0) || 1;
+    const fs = D.species[form] || D.species[m.species];
+    let scarf = 0;
+    if (!fs.mega && !k.mega) {
+      if (m.item) scarf = m.item === 'choicescarf' && !m.itemGone ? 1 : 0;
+      else if (!m.notChoice) { const f = (k.items || []).find(x => x[0] === 'choicescarf'); scarf = f && k.nItem ? f[1] / k.nItem : 0; }
+    }
+    for (const x of list) {
+      if (scarf < 1) out.push({nature: x.nature, spe: x.spe, w: x.w / z * (1 - scarf), scarf: false});
+      if (scarf > 0) out.push({nature: x.nature, spe: x.spe, w: x.w / z * scarf, scarf: true});
+    }
+    return out;
+  };
+  // 行動順の記録が、型 k で起こる割合(記録ごとの積)。同じ速さは半々、記録のまちがいの分として少しだけ残す
+  P.speLik = function (m, k) {
+    const D = this.D;
+    let L = 1;
+    for (const o of m.speObs) {
+      const form = o.opSpecies && D.species[o.opSpecies] ? o.opSpecies : (k.mega && D.species[k.mega] ? k.mega : m.species);
+      const f = o.field || {}, my = this.K.speed(o.me, f, f.meConds || {});
+      let q = 0;
+      for (const c of this.speedCands(m, k, form)) {
+        const sd = D.species[form];
+        const v = this.K.speed({species: form, nature: c.nature, sp: {spe: c.spe}, boosts: o.opBoosts || {}, status: o.opStatus || '', item: c.scarf ? 'choicescarf' : null, ability: o.opAbility || (sd.mega ? sd.ab[0] : null)}, f, f.opConds || {});
+        const opFirst = f.trickroom ? v < my : v > my;
+        q += c.w * (v === my ? 0.5 : (opFirst === (o.first === 'op') ? 1 : 0));
+      }
+      L *= 0.04 + 0.96 * q;
+    }
+    return L;
+  };
+  // 相手が、自分の場のポケモン(mySpec)より先に動く見込み(型の見込み・振り方・スカーフの割合から)。{p, tie, scarf}
+  P.speedOdds = function (m, mySpec, field, post) {
+    post = post || this.setPosterior(m); if (!post) return null;
+    const D = this.D, F = field || {}, my = this.K.speed(mySpec, F, F.meConds || {});
+    let p = 0, tie = 0, sc = 0;
+    for (const {set: k, p: pk} of post) {
+      const form = D.species[m.species].mega ? m.species : (k.mega && D.species[k.mega] && m.canMega !== false ? k.mega : m.species);
+      const sd = D.species[form];
+      for (const c of this.speedCands(m, k, form)) {
+        const v = this.K.speed({species: form, nature: c.nature, sp: {spe: c.spe}, boosts: m.boosts || {}, status: m.status || '', item: c.scarf ? 'choicescarf' : null, ability: m.abilityNow || (sd.mega ? sd.ab[0] : m.ability || null)}, F, F.opConds || {});
+        const w = pk * c.w;
+        if (v === my) tie += w; else if (F.trickroom ? v < my : v > my) p += w;
+        if (c.scarf) sc += w;
+      }
+    }
+    return {p, tie, scarf: sc, my};
+  };
+  // 型の見込みのいちばん高い型の、いちばん多い振り方(記録からの絞り込みがないときに計算に使う)。今の姿に合う型だけ
+  P.guessSet = function (m, post) {
+    post = post || this.setPosterior(m); if (!post || !post.length) return null;
+    const D = this.D, s = D.species[m.species];
+    const fit = post.filter(x => (s.mega ? x.set.mega === m.species : true));
+    const top = fit[0]; if (!top || top.p < 0.5) return null;
+    const sp0 = (top.set.spreads || []).find(x => D.natures[x[0]]);
+    if (!sp0) return null;
+    // メガシンカする型の振り方は、メガシンカ後の姿の振り方(元の姿で計算するときも同じ振り方)
+    const v = sp0[1];
+    return {nature: sp0[0], sp: {hp: v[0], atk: v[1], def: v[2], spa: v[3], spd: v[4], spe: v[5]}};
   };
   // 技ごとの「この相手が持っていそうな割合」(型の見込みで重みをつけた、その型での使用率)
   P.moveOdds = function (m, post) {
@@ -376,7 +459,12 @@
   // 交代はそのターンは相手の攻撃を受けるだけなので、1ターン先の試算だけだと低く出る。交代先が次のターンに有利かどうかをここで見る。
   // ひんしのあとに出すポケモン(forced)は、相手の攻撃を受けずに出てくるので、出てすぐの1ターンを戦ったときの見込みにする。
   // 候補と同じ順の配列を返す(交代先が倒されそうなら、その分だけ小さくなる)
-  P.lookahead2 = function (scn, tau) {
+  // opt.v: 2 なら細かいところも見る(自己対戦で比べて決めた):
+  //   こだわり系の持ち物は、このターンに選んだ技に次のターンも固定 / であいがしら・ねこだましは次のターンには使えない /
+  //   つるぎのまいなどの積み技、りゅうせいぐんなどの能力ダウンは、次のターンの能力に入れる /
+  //   とんぼがえり・クイックターン・ボルトチェンジは、控えのいちばん有利なポケモンに引いて次のターンを戦う
+  P.lookahead2 = function (scn, tau, opt) {
+    const v2 = !!(opt && opt.v >= 2);
     const out = scn.cands.map(() => 0);
     const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
     if (!this.ok(op)) return out;
@@ -413,6 +501,31 @@
       return best;
     };
     const A = this.ok(me) ? this.spec(me) : null;
+    // 交代先が出たあと次のターンに戦う見込み(hit: このターンに相手の技を受けるか)。交代と、とんぼがえりなどで使う
+    const benchValue = (b, hit, oCur) => {
+      const Bs = this.spec(b); Bs.spec.boosts = {};
+      const hz = this.hazard(b, meConds) / 100 * Bs.mx;
+      const bf = this.form(b), BO = bf === b ? Bs : this.spec(bf); BO.spec.boosts = {};
+      let cur = Math.max(0, Bs.cur - hz), pSurv = cur > 0 ? 1 : 0;
+      if (hit && pbNow) {
+        let taken = 0, ko = 0;
+        opMoves.forEach((bmid, bi) => { const r = this.K.rolls(O.spec, Bs.spec, bmid, false, F, false); if (r) { taken += pbNow[bi] * Math.min(cur, mean(r)); ko += pbNow[bi] * koP(r, cur); } });
+        cur = Math.max(1, cur - taken); pSurv *= 1 - ko;
+      }
+      return pSurv * duel(BO, (bf.moves || []).filter(x => this.D.moves[x]), cur / Bs.mx * BO.mx, oCur == null ? O.cur : oCur);
+    };
+    // このターンに使った技のあとの、次のターンの自分の場のポケモン(能力の変化と、使える技)
+    const FIRST_TURN = new Set(['fakeout', 'firstimpression', 'matblock']);
+    const afterMove = (m, mid) => {
+      let moves = (me.moves || []).filter(x => this.D.moves[x] && !FIRST_TURN.has(x));
+      if (CHOICE_IT.has(A.spec.item) && m.cat !== 'Status') moves = [mid];
+      const bo = Object.assign({}, A.spec.boosts || {});
+      const add = d => { for (const [k, x] of Object.entries(d || {})) bo[k] = Math.max(-6, Math.min(6, (bo[k] || 0) + x)); };
+      if (m.target === 'self' && m.boosts) add(m.boosts);
+      if (m.selfBoost) add(m.selfBoost);
+      const X = Object.assign({}, A, {spec: Object.assign({}, A.spec, {boosts: bo})});
+      return {X, moves};
+    };
     // このターンの、相手の技の選び方(今の自分の場のポケモンに一番効く技を選びやすい)
     let pbNow = null, vsNow = null;
     if (A) {
@@ -420,6 +533,11 @@
       const mx = Math.max(0, ...vsNow); pbNow = vsNow.map(v => Math.exp((v - mx) / t)); const z = pbNow.reduce((a, b) => a + b, 0) || 1; pbNow = pbNow.map(x => x / z);
     }
     scn.cands.forEach((c, i) => {
+      if (c.kind === 'switch' && v2) {
+        const b = scn.me.bench[c.b]; if (!this.ok(b)) return;
+        out[i] = benchValue(b, !scn.forced);
+        return;
+      }
       if (c.kind === 'switch') {
         const b = scn.me.bench[c.b]; if (!this.ok(b)) return;
         const Bs = this.spec(b); Bs.spec.boosts = {};
@@ -440,7 +558,7 @@
       if (!A) return;
       // 技: このターンのあと、両方が残っていれば、同じ組み合わせでもう1ターン
       const m = this.D.moves[c.id]; if (!m) return;
-      let myLeft = 0, opLeft = 0, both = 0;
+      let myLeft = 0, opLeft = 0, both = 0, pAct = 0, pFirstAvg = 0, koSum = 0;
       opMoves.forEach((bmid, bi) => {
         const bm = this.D.moves[bmid], first = this.order(A, O, F, meConds, opConds, m.pri || 0, bm.pri || 0), pF = first === 0.5 ? 0.5 : first;
         const rb = this.K.rolls(O.spec, A.spec, bmid, false, F, false), dB = rb ? Math.min(A.cur, mean(rb)) : 0, kB = rb ? koP(rb, A.cur) : 0;
@@ -451,10 +569,154 @@
         both += p * (1 - myKo) * (1 - opKo);
         myLeft += p * Math.max(1, A.cur - ((1 - pF) * dB + pF * (1 - kA) * dB));
         opLeft += p * Math.max(1, O.cur - (pF * dA + (1 - pF) * (1 - kB) * dA));
+        pAct += p * (pF + (1 - pF) * (1 - kB)); pFirstAvg += p * pF; koSum += p * myKo;
       });
-      out[i] = both * duel(A, (me.moves || []).filter(x => this.D.moves[x]), myLeft, opLeft);
+      if (!v2) { out[i] = both * duel(A, (me.moves || []).filter(x => this.D.moves[x]), myLeft, opLeft); return; }
+      // 交代技: 技のあと控えに引く(先に動けば、出てきたポケモンが相手の技を受ける。後に動けば、受けずに出られる)
+      if (m.selfSwitch && scn.me.bench.length) {
+        let best = -Infinity;
+        const oc = Math.max(1, opLeft);
+        for (const b of scn.me.bench) { if (!this.ok(b)) continue; const v = pFirstAvg * benchValue(b, true, oc) + (1 - pFirstAvg) * benchValue(b, false, oc); if (v > best) best = v; }
+        if (best > -Infinity) { out[i] = Math.max(0, pAct - koSum) * best; return; }
+      }
+      const nx = afterMove(m, c.id);
+      out[i] = both * duel(nx.X, nx.moves, myLeft, opLeft);
     });
     return out;
+  };
+  // ---- 技ごとの細かい見込み(1ターン先の試算に入らないもの) ----
+  // ふいうち: 相手が攻撃技を使わない(交代・変化技)と失敗する。opt.pFail(アプリは相手の行動の予測から)がなければ、相手の型の変化技の割合から
+  // ステルスロック・まきびし: まだ出てきていない相手・控えの相手が、出てくるたびに受けるダメージ(HPの%)
+  // 返り値: {values: 候補と同じ順(HPの%に換算), why: [{kind, ...} or null]}
+  const SUCKER = new Set(['suckerpunch', 'thunderclap']);
+  P.tactics = function (scn, opt) {
+    opt = opt || {};
+    const D = this.D, out = scn.cands.map(() => 0), why = scn.cands.map(() => null);
+    const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
+    if (!me || !op) return {values: out, why};
+    const A = this.spec(me), O = this.spec(op), opConds = F.opConds || {};
+    const mean = r => r.exact ? r.list.reduce((a, b) => a + b, 0) / r.list.length : (r.min + r.max) / 2;
+    const rest = scn.op.rest || null;
+    scn.cands.forEach((c, i) => {
+      if (c.kind !== 'move') return;
+      const m = D.moves[c.id]; if (!m) return;
+      if (SUCKER.has(c.id)) {
+        let pFail = opt.pFail;
+        if (pFail == null) {
+          const odds = this.moveOdds(op); let st = 0, all = 0;
+          if (odds) for (const [x, q] of Object.entries(odds)) { const mm = D.moves[x]; if (!mm) continue; all += q; if (mm.cat === 'Status') st += q; }
+          pFail = 0.15 + (all ? 0.5 * st / all : 0.1);
+        }
+        const ra = this.K.rolls(A.spec, O.spec, c.id, false, F, true); if (!ra) return;
+        const dA = Math.min(O.cur, mean(ra)) / O.mx * 100, kA = ra.exact ? ra.list.filter(x => x >= O.cur).length / ra.list.length : (ra.min >= O.cur ? 1 : 0);
+        let dB = 0; for (const b of this.likelyMoves(op)) { const r = this.K.rolls(O.spec, A.spec, b, false, F, false); if (r) dB = Math.max(dB, Math.min(A.cur, mean(r)) / A.mx * 100); }
+        out[i] = -pFail * (dA + 50 * kA + kA * dB);
+        why[i] = {kind: 'sucker', pFail, loss: -out[i]};
+        return;
+      }
+      if ((m.side === 'stealthrock' || m.side === 'spikes') && rest) {
+        const layers = m.side === 'spikes' ? (opConds.spikes || 0) : (opConds.stealthrock ? 1 : 0);
+        if (m.side === 'stealthrock' ? layers >= 1 : layers >= 3) return;
+        const inc = sp => { const a = {}, b = {}; a[m.side] = layers; b[m.side] = layers + 1; return this.hazard({species: sp, item: null}, b) - this.hazard({species: sp, item: null}, a); };
+        let v = 0, n = 0;
+        for (const sp of rest.seen || []) if (D.species[sp]) { v += inc(sp); n++; }
+        // まだ出てきていない相手: いわタイプのダメージは平均してふつうくらい。まきびしは浮いている相手(ひこう・ふうせん)を少し引く
+        v += (rest.unseen || 0) * (m.side === 'stealthrock' ? 12.5 : [12.5, 100 / 6 - 12.5, 25 - 100 / 6][layers] * 0.8);
+        n += rest.unseen || 0;
+        if (!n) return;
+        out[i] = 0.7 * v;
+        why[i] = {kind: 'hazard', v: out[i], n};
+      }
+    });
+    return {values: out, why};
+  };
+  // ---- 最後の1匹どうし(自分も相手も、もう控えがいない)の勝率 ----
+  // 同じ技を使い続けたとき、相手を倒すまでのターン数の分布(乱数・急所1/24・命中・りゅうせいぐんなどの能力ダウン)から勝率を出す。
+  // 相手は、こちらの技ごとに、いちばんこちらが勝ちにくい技を選ぶとみなす。変化技は1ターン休むのと同じ(まもるは両方が1ターン休む)。
+  // 返り値: {p: 候補と同じ順の勝率(技でない候補は NaN), best} か、最後の1匹どうしでなければ null
+  P.endgame = function (scn) {
+    const D = this.D, rest = scn.op.rest;
+    if (scn.forced || (scn.me.bench || []).length || !rest || (rest.seen || []).length || rest.unseen) return null;
+    const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
+    if (!me || !op) return null;
+    const A = this.spec(me), O = this.spec(op), opMoves = this.likelyMoves(op);
+    if (!opMoves.length) return null;
+    const T = 8, meConds = F.meConds || {}, opConds = F.opConds || {};
+    const dmgDist = (r, rc) => {
+      const out = new Map(), add = (v, q) => out.set(v, (out.get(v) || 0) + q);
+      const put = (x, w) => { if (!x) return; if (x.exact) for (const v of x.list) add(v, w / x.list.length); else { add(x.min, w / 2); add(x.max, w / 2); } };
+      put(r, rc ? 23 / 24 : 1); put(rc, 1 / 24);
+      return [...out.entries()];
+    };
+    // seq: 1回目, 2回目, ... の技(最後の技をくり返す)。返り値: [P(t回目で倒す)](t=1..T)
+    const turns = (X, Y, seq, isMe) => {
+      const per = []; let bo = Object.assign({}, X.spec.boosts || {});
+      for (let k = 0; k < 3; k++) {
+        const mid = seq[Math.min(k, seq.length - 1)], m = D.moves[mid];
+        const xs = Object.assign({}, X.spec, {boosts: Object.assign({}, bo)});
+        const r = this.K.rolls(xs, Y.spec, mid, false, F, isMe), rc = this.K.rolls(xs, Y.spec, mid, true, F, isMe);
+        const acc = m.acc >= 101 || m.acc === true || !m.acc ? 1 : m.acc / 100;
+        per.push({d: r ? dmgDist(r, rc) : [], acc: r ? acc : 0});
+        if (m.selfBoost) for (const [st, x] of Object.entries(m.selfBoost)) bo[st] = Math.max(-6, Math.min(6, (bo[st] || 0) + x));
+      }
+      let cur = new Map([[Y.cur, 1]]); const res = [];
+      for (let t = 0; t < T; t++) {
+        const u = per[Math.min(t, per.length - 1)], nx = new Map(); let ko = 0;
+        for (const [h, p] of cur) {
+          if (u.acc < 1) nx.set(h, (nx.get(h) || 0) + p * (1 - u.acc));
+          for (const [v, q] of u.d) { const w = p * u.acc * q; if (v >= h) ko += w; else nx.set(h - v, (nx.get(h - v) || 0) + w); }
+        }
+        res.push(ko); cur = nx;
+      }
+      return res;
+    };
+    const shift = ta => [0].concat(ta.slice(0, T - 1));
+    const win = (ta, tb, pF) => {
+      let first = 0, second = 0, cb = 0;
+      for (let t = 0; t < T; t++) { first += ta[t] * (1 - cb); cb += tb[t]; second += ta[t] * (1 - cb); }
+      const tailA = 1 - ta.reduce((a, b) => a + b, 0), tailB = 1 - tb.reduce((a, b) => a + b, 0);
+      return pF * first + (1 - pF) * second + 0.5 * tailA * tailB;
+    };
+    const FT = new Set(['fakeout', 'firstimpression', 'matblock']);
+    const myDmg = scn.cands.filter(c => c.kind === 'move' && D.moves[c.id] && D.moves[c.id].cat !== 'Status').map(c => c.id);
+    const meanPct = mid => { const r = this.K.rolls(A.spec, O.spec, mid, false, F, true); return r ? (r.min + r.max) / 2 * ((D.moves[mid].acc >= 101 || !D.moves[mid].acc) ? 1 : D.moves[mid].acc / 100) : 0; };
+    const alt = myDmg.filter(x => !FT.has(x)).sort((a, b) => meanPct(b) - meanPct(a))[0] || null;
+    const tbOf = {}; for (const b of opMoves) tbOf[b] = turns(O, A, [b], false);
+    const taOf = {}; for (const a of myDmg) taOf[a] = turns(A, O, FT.has(a) && alt ? [a, alt] : [a], true);
+    const pOrder = (pa, pb) => { const f = this.order(A, O, F, meConds, opConds, pa, pb); return f === 0.5 ? 0.5 : f; };
+    const vs = (a, b) => {
+      const ma = D.moves[a], mb = D.moves[b];
+      let tb = tbOf[b];
+      if (a === 'fakeout') tb = shift(tb); // ねこだまし(必ず先に動く)でひるむ1ターン
+      // 1回目のあとは、ふつうの技の順番(であいがしらのあとは別の技)
+      const pa = FT.has(a) && alt ? (D.moves[alt].pri || 0) : (ma.pri || 0);
+      return win(taOf[a], tb, pOrder(pa, mb.pri || 0));
+    };
+    const p = scn.cands.map(c => {
+      if (c.kind !== 'move') return NaN;
+      const m = D.moves[c.id]; if (!m) return NaN;
+      let worst = Infinity;
+      for (const b of opMoves) {
+        let v;
+        if (m.cat !== 'Status') v = vs(c.id, b);
+        else {
+          // 変化技: 1ターン休んでから、いちばんよい攻撃技(まもるは、相手も1ターン休む)
+          v = 0;
+          for (const a of myDmg) if (!FT.has(a)) { const mb = D.moves[b]; const tb = m.protect ? shift(tbOf[b]) : tbOf[b]; v = Math.max(v, win(shift(taOf[a]), tb, pOrder(D.moves[a].pri || 0, mb.pri || 0))); }
+          if (m.protect) v -= 0.03;
+        }
+        if (v < worst) worst = v;
+      }
+      return Math.max(0, Math.min(1, worst));
+    });
+    const best = Math.max(...p.filter(Number.isFinite));
+    return Number.isFinite(best) ? {p, best} : null;
+  };
+  // 点数に足す分: 勝率のlogitの差(いちばんよい候補を0、ほかはマイナス。-4まで)
+  P.endgameTerms = function (eg, w) {
+    if (!eg || !w) return null;
+    const lg = x => Math.log(Math.max(x, 1e-3) / Math.max(1 - x, 1e-3)), b = lg(eg.best);
+    return eg.p.map(x => Number.isFinite(x) ? w * Math.max(-4, Math.min(0, lg(x) - b)) : 0);
   };
   // 記録から絞り込んだ相手の型のうち、標準の型にいちばん近いもの(対戦時に使う)
   P.repSet = function (species, inf) {

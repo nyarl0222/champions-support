@@ -246,7 +246,49 @@ async function main() {
     if (A.out) { fs.mkdirSync(path.dirname(path.resolve(A.out)), {recursive: true}); fs.writeFileSync(A.out, JSON.stringify(summary, null, 1)); }
     return;
   }
-  throw new Error('使い方: run.js play|arena ...');
+  // 対になった比べ方(paired): 同じパーティ・同じ乱数・同じ相手(C: 今の方針)で、A と B をそれぞれ戦わせ、1戦ごとの勝ち負けの差を見る。
+  // A と B の判断が同じ試合は結果も同じなので差は0になり、小さな変更でも差を見分けやすい(arena は A と B を直接戦わせる)
+  //   node selfplay/run.js paired --games 2000 --a '{...}' --b '{...}' --c '{...}'(c を省くと b と同じ)
+  if (mode === 'paired') {
+    const pa = Object.assign({name: 'A'}, jsonArg(A.a, {q: null})), pb = Object.assign({name: 'B'}, jsonArg(A.b, {q: null}));
+    const pc = Object.assign({name: 'C'}, A.c ? jsonArg(A.c, {q: null}) : jsonArg(A.b, {q: null}));
+    const n = parseInt(A.games || '400', 10), games = [];
+    const temp = parseFloat(A.temp || '0'), pv = parseFloat(A['pv-temp'] || '0');
+    for (let i = 0; i < Math.ceil(n / 8); i++) {
+      const x = pickTeam(), y = pickTeam(), s = (seed + i * 104729) >>> 0;
+      for (const [me, op] of [[x, y], [y, x]]) for (const side of ['p1', 'p2']) for (const who of ['A', 'B']) {
+        const g = {id: games.length, pair: i, seed: s, temp, eps: 0, pvTemp: pv, record: false, tag: `${me === x ? 'x' : 'y'}${side}`, side};
+        if (side === 'p1') Object.assign(g, {team1: strip(me.t), team2: strip(op.t), pol1: who, pol2: 'C', t1: me.name, t2: op.name});
+        else Object.assign(g, {team1: strip(op.t), team2: strip(me.t), pol1: 'C', pol2: who, t1: op.name, t2: me.name});
+        games.push(g);
+      }
+    }
+    const by = Array.from({length: nW}, () => []);
+    games.forEach(g => by[g.pair % nW].push(g));
+    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies: {A: pa, B: pb, C: pc}, polIndex: {A: 0, B: 1, C: 2}, cols, out: null, deadline, maxTurns: 300, quietErrors: true, verbose: true}, by);
+    const all = res.flatMap(r => r.results);
+    // 1つの組(pair)の中で、同じ場面(tag)の A と B の結果の差
+    const byKey = new Map();
+    for (const r of all) {
+      const who = r.pol1 === 'C' ? r.pol2 : r.pol1, w = r.pol1 === 'C' ? 1 - r.win1 : r.win1;
+      const k = r.pair + ':' + r.tag, o = byKey.get(k) || {}; o[who] = w; byKey.set(k, o);
+    }
+    const perPair = new Map();
+    let nA = 0, sA = 0, sB = 0, changed = 0;
+    for (const [k, o] of byKey) {
+      if (o.A == null || o.B == null) continue;
+      const pr = k.split(':')[0], d = o.A - o.B;
+      perPair.set(pr, (perPair.get(pr) || 0) + d); nA++; sA += o.A; sB += o.B; if (d !== 0) changed++;
+    }
+    const ds = [...perPair.values()].map(x => x / 4), m = ds.reduce((a, b) => a + b, 0) / Math.max(1, ds.length);
+    const sd = Math.sqrt(ds.reduce((a, b) => a + (b - m) * (b - m), 0) / Math.max(1, ds.length - 1)), se = sd / Math.sqrt(Math.max(1, ds.length));
+    const summary = {mode, slots: nA, pairs: ds.length, winA: +(sA / Math.max(1, nA)).toFixed(4), winB: +(sB / Math.max(1, nA)).toFixed(4), diff: +m.toFixed(4), se: +se.toFixed(4),
+      changedGames: changed, seconds: Math.round((Date.now() - t0) / 1000), errors: res.reduce((a, r) => a + r.errors, 0), a: pa, b: pb, c: pc};
+    console.log(JSON.stringify(summary));
+    if (A.out) { fs.mkdirSync(path.dirname(path.resolve(A.out)), {recursive: true}); fs.writeFileSync(A.out, JSON.stringify(summary, null, 1)); }
+    return;
+  }
+  throw new Error('使い方: run.js play|arena|paired ...');
 }
 
 module.exports = {playBattle, battleStats, runWorkers, mulberry32, parseArgs};
