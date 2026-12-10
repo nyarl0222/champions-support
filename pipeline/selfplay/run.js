@@ -169,7 +169,7 @@ async function main() {
   const tm = new TeamMaker(app, sim, format, rng);
   const t0 = Date.now();
   const replayDirs = (A.replays || '').split(',').filter(Boolean);
-  let meta = tm.metaTeamsFromReplays(replayDirs, parseInt(A['min-rating'] || '1200', 10), parseInt(A['max-teams'] || '600', 10));
+  let meta = tm.metaTeamsFromReplays(replayDirs, parseInt(A['min-rating'] || '0', 10), parseInt(A['max-teams'] || '600', 10));
   if (meta.length < 40) meta = meta.concat(tm.randomTeams(Math.max(40, parseInt(A['random-teams'] || '120', 10)) - meta.length));
   const user = tm.userTeams(A.teams || path.join(root, 'teams'));
   console.log(`パーティ: 上位勢などの組み合わせ ${meta.length} / 自分のパーティ ${user.length}(${user.map(t => t.file).join(', ')}) ${((Date.now() - t0) / 1000).toFixed(1)}秒`);

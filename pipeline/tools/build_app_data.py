@@ -249,7 +249,8 @@ def main():
     ap.add_argument("--team", default="teams/sample_team.txt")
     ap.add_argument("--out", default="app")
     ap.add_argument("--replays", nargs="*", default=None, help="使用率を数えるリプレイのフォルダ(今のレギュ優先)")
-    ap.add_argument("--usage-min-rating", type=int, default=1150)
+    ap.add_argument("--usage-min-rating", type=int, default=0, help="リプレイから使用率・型を数えるときのレート(0なら全部。相手の想定は全体の数字にする)")
+    ap.add_argument("--stats", default=None, help="Showdownの全プレイヤーの使用率(tools/usage_stats.py で取ったファイル)。あればこちらを優先")
     ap.add_argument("--format-name", default=None, help="画面に出すルール名(例: シングル Reg M-D)")
     ap.add_argument("--skip-models", action="store_true", help="学習の前に、計算の特徴量づくり用のデータだけ作る")
     ap.add_argument("--look", type=float, default=3.0, help="1ターン先の試算の重み(ボット同士の対戦で決めた値)")
@@ -305,6 +306,15 @@ def main():
     usage, n_rep = usage_stats(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
     data["usage"] = usage
     data["sets"] = set_archetypes(dex, [d for d in rdirs if os.path.isdir(d)], args.usage_min_rating)
+    data["usageSource"] = {"kind": "replays", "replays": n_rep}
+    # 全プレイヤーの使用率の統計があれば、そちらを優先する(統計にいないポケモンは、リプレイの集計のまま)
+    if args.stats and os.path.exists(args.stats):
+        from usage_stats import convert
+        su, ss, sm = convert(args.stats, dex)
+        data["usage"].update(su)
+        data["sets"].update(ss)
+        data["usageSource"] = dict(sm, kind="stats", replays=n_rep, species=len(su))
+        print(f"使用率: 全プレイヤーの統計 {sm['month']} {sm['format']}({sm['battles']}戦・{len(su)}種類)+ リプレイ {n_rep}戦")
     data["look"] = {"w": args.look, "tau": args.look_tau}
     # 自己対戦で学んだ勝率モデル(毎晩の tools/rl_cycle.py で、今の方針に勝ち越したときだけ入れ替わる)
     q_path, rl_path = os.path.join(args.rl, "q.json"), os.path.join(args.rl, "rl.json")

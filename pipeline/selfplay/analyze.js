@@ -58,7 +58,7 @@ async function main() {
   // 相手: 上位勢の6匹の組み合わせ(リプレイから)。なければ、よく使われるポケモンから
   const {TeamMaker} = require('./teams');
   const tm = new TeamMaker(app, sim, format, rng);
-  let opps = tm.metaTeamsFromReplays((A.replays || '').split(',').filter(Boolean), parseInt(A['min-rating'] || '1150', 10), 400);
+  let opps = tm.metaTeamsFromReplays((A.replays || '').split(',').filter(Boolean), parseInt(A['min-rating'] || '0', 10), 400);
   const fromReplays = opps.length;
   if (opps.length < 60) opps = opps.concat(tm.randomTeams(150 - opps.length));
   // 今の方針(採用中の勝率モデル)
@@ -258,8 +258,8 @@ function toMarkdown(R, D, mine) {
   const L = [];
   L.push(`# パーティの分析(自己対戦)`, '', `${R.date} 更新 ・ ${R.team} ・ 勝率モデル v${R.policyVersion}`, '');
   if (R.oneMega) L.push('選出はメガストーン持ちを1匹だけにしています(notes の oneMega)。', '');
-  L.push(`上位勢などのパーティ ${R.opponents} 種類(リプレイの選出画面から ${R.opponentsFromReplays} 種類)と、左右を入れ替えて **${R.games}戦**。`,
-    `両方とも今のアプリと同じ判断(いちばん点の高い行動)をするボットです。人との対戦の勝率とは違います。相手の型は上位勢がよく使う技・持ち物から作ったものです。`, '');
+  L.push(`Showdownの対戦に出てきたパーティ ${R.opponents} 種類(リプレイの選出画面から ${R.opponentsFromReplays} 種類)と、左右を入れ替えて **${R.games}戦**。`,
+    `両方とも今のアプリと同じ判断(いちばん点の高い行動)をするボットです。人との対戦の勝率とは違います。相手の型は全プレイヤーの使用率(持ち物・技・振り方)から作ったものです。`, '');
   L.push(`## まとめ`, '', `- 勝率: **${pc(S.win)}**(誤差 ±${pc(1.96 * Math.sqrt(S.win * (1 - S.win) / Math.max(1, S.n)))})`, `- 1試合の平均ターン数: ${S.turns.toFixed(1)}`);
   if ((R.history || []).length > 1) L.push(`- これまでの勝率: ${R.history.map(h => `${h.date.slice(5, 10)} ${pc(h.win)}`).join(' → ')}`);
   L.push('');

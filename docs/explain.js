@@ -181,7 +181,7 @@
     for (const m of ms) {
       const lm = this.CF.likelyMega(base);
       h += p(`<b>${esc(this.sn(m))}</b>(${esc(this.inm(D.species[m].stone || this.K.stoneOf(m)))}で${esc(this.sn(base))}から)`) + list(this.megaDiff(base, m));
-      if (lm && lm.to === m && lm.p > 0) h += mini(`上位勢の対戦では、${esc(this.sn(base))}の約${pc(lm.p)}がメガシンカする型でした(持ち物と使った技の組み合わせから)。`);
+      if (lm && lm.to === m && lm.p > 0) h += mini(`使用率では、${esc(this.sn(base))}の約${pc(lm.p)}がメガシンカする型です。`);
     }
     return h;
   };
@@ -197,7 +197,7 @@
     if (ms.length) L.push(`メガシンカ: ${ms.map(m => `${esc(this.sn(m))}(${esc(this.tl(D.species[m].types))}・${esc(this.an(D.species[m].ab[0]))})`).join(' / ')}`);
     if (s.mega) L.push(`メガシンカ前: ${esc(this.sn(s.base))}`);
     if (u && u.n) {
-      L.push(`上位勢がよく使う技: ${u.moves.slice(0, 5).map(([k, v]) => `${esc(this.mn(k))} ${pc(v / u.n)}`).join('、')}`);
+      L.push(`よく使われる技: ${u.moves.slice(0, 5).map(([k, v]) => `${esc(this.mn(k))} ${pc(v / u.n)}`).join('、')}`);
       if (u.nItem) L.push(`よく持たせている持ち物: ${u.items.slice(0, 3).map(([k, v]) => `${esc(this.inm(k))} ${pc(v / u.nItem)}`).join('、')}`);
     }
     h += list(L) + p('弱点など:') + this.chartHtml(s.types, s.mega ? s.ab[0] : (s.ab.length === 1 ? s.ab[0] : null));
@@ -488,14 +488,14 @@
     h += list(t.map(x => x.hi <= 0 ? `${esc(x.name)}: 効きません` : `${esc(x.name)}: ${x.lo}〜${x.hi}(${x.loP}〜${x.hiP}%)${x.lo >= cur ? ' → <b>確定で倒されます</b>' : x.hi >= cur ? ' → <b>倒される可能性あり</b>' : ' → 耐えます'}`));
     if (ctx.sash) h += p('きあいのタスキ・がんじょうで、満タンからなら1回は耐えます。');
     if ((ctx.prioWarn || []).length) h += p(`<b>先制技にも注意</b>: ${ctx.prioWarn.map(x => `${esc(this.mn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(後から動いても倒される可能性があります)。`);
-    if (guess) h += mini('相手の技はまだ見えていないので、上位勢がよく使う技で計算しています(型は無振り〜特化の範囲)。');
+    if (guess) h += mini('相手の技はまだ見えていないので、よく使われる技で計算しています(型は無振り〜特化の範囲)。');
     if (ctx.me.plan || ctx.op.plan) h += mini(this.planNote(ctx));
     return h;
   };
   P.prioHtml = function (ctx) {
     const pw = ctx.prioWarn || [];
     const mine = ctx.cands.filter(c => c.kind === 'move' && (this.D.moves[c.id] || {}).pri > 0);
-    let h = pw.length ? p(`<b>注意</b>: 相手の先制技で倒される可能性があります。`) + list(pw.map(x => `${esc(this.mn(x.move))}(${x.seen ? '見えた技' : `上位勢の${pc(x.share)}が採用`}): ${x.lo}〜${x.hi}(残りHP ${ctx.me.cur})`)) : p('相手の先制技(見えた技と、上位勢がよく使う技)で倒される心配は、今のところありません。');
+    let h = pw.length ? p(`<b>注意</b>: 相手の先制技で倒される可能性があります。`) + list(pw.map(x => `${esc(this.mn(x.move))}(${x.seen ? '見えた技' : `使用率${pc(x.share)}`}): ${x.lo}〜${x.hi}(残りHP ${ctx.me.cur})`)) : p('相手の先制技(見えた技と、よく使われる技)で倒される心配は、今のところありません。');
     if (mine.length) h += p(`あなたの先制技: ${mine.map(c => `${esc(c.name)}${c.range ? ` ${Math.floor(c.range[0])}〜${Math.ceil(c.range[1])}%` : ''}`).join('、')}`);
     return h;
   };
@@ -514,13 +514,13 @@
     let h = p(`上位勢の行動をまねたモデルを相手の立場で動かすと、いちばんありそうなのは<b>${esc(top.name)}</b>(${pc(top.p)})です。${!hasSw ? '相手には場に出たことのある控えがまだいないので、交代の見込みは数えていません。' : pr.pSwitch >= 0.25 ? `交代してくる見込みも<b>${pc(pr.pSwitch)}</b>あります。` : `交代してくる見込みは低め(${pc(pr.pSwitch)})です。`}`);
     h += list(pr.list.slice(0, 5).map(x => `${esc(x.name)}: ${pc(x.p)}`));
     if (pr.locked) h += p(`相手は${esc(this.inm(pr.locked.item))}で${esc(this.mn(pr.locked.move))}に固定されています。`);
-    return h + mini('相手の技は、見えた技と上位勢がよく使う技(4つまで)、交代先は場に出たことがあるポケモンだけで見込んでいます。');
+    return h + mini('相手の技は、見えた技とよく使われる技(4つまで)、交代先は場に出たことがあるポケモンだけで見込んでいます。');
   };
   P.oppRest = function (ctx) {
     const D = this.D, sid = (D.species[ctx.op.species] || {}).base, u = D.usage ? D.usage[sid] : null, seen = ctx.op.moves || [];
-    if (!u || !u.n) return p('この相手は上位勢の対戦であまり見ないので、残りの技を見込めません。');
+    if (!u || !u.n) return p('この相手は対戦であまり見ないので、残りの技を見込めません。');
     const rest = u.moves.filter(([k]) => !seen.includes(k)).slice(0, 6);
-    return p(`見えた技: ${seen.length ? seen.map(m => esc(this.mn(m))).join('・') : 'まだなし'}`) + p(`ほかに持っていそうな技(上位勢の${esc(this.sn(sid))}で使われた割合):`) +
+    return p(`見えた技: ${seen.length ? seen.map(m => esc(this.mn(m))).join('・') : 'まだなし'}`) + p(`ほかに持っていそうな技(${esc(this.sn(sid))}の使用率):`) +
       list(rest.map(([k, v]) => `${esc(this.mn(k))} ${pc(v / u.n)}${D.moves[k] && D.moves[k].pri > 0 ? '(先制技)' : ''}`)) + (seen.length >= 4 ? mini('もう4つ見えているので、ほかの技はありません。') : '');
   };
   // 交代読み: 相手が交代してくる見込みも入れた、技ごとのダメージの期待値
@@ -555,7 +555,7 @@
     const rows = d.opMoves.map((m, i) => ({m, p: d.pb[i], v: d.vsMe[i]})).sort((a, b) => b.p - a.p);
     return p(`いちばんありそうなのは<b>${esc(this.mn(rows[0].m))}</b>です。相手が選びそうな攻撃技(今のあなたの${esc(ctx.me.name)}へのダメージが大きい技ほど選ばれやすいと見込んでいます):`) +
       list(rows.map(r => `${esc(this.mn(r.m))}: 見込み ${pc(r.p)}(あなたに平均約${r0(r.v)}%)`)) +
-      mini('見えた技に、足りない分は上位勢がよく使う技を足しています。相手が交代してくる可能性は、この見込みには入っていません(モデルの点数のほうには、交代されやすい場面の傾向も入っています)。');
+      mini('見えた技に、足りない分はよく使われる技を足しています。相手が交代してくる可能性は、この見込みには入っていません(モデルの点数のほうには、交代されやすい場面の傾向も入っています)。');
   };
   P.damageList = function (ctx) {
     let h = p('あなたの技 → 相手(相手の最大HPに対する%):');
@@ -597,7 +597,7 @@
       h += p(okk ? `これまでの記録(${obs.length}件)とは矛盾しないので、${name}の可能性は残っています。` : `これまでの記録(${obs.length}件)と合わないので、${name}ではなさそうです。`);
     }
     const u = D.usage ? D.usage[(D.species[ctx.op.species] || {}).base] : null;
-    if (u && u.nItem) { const f = u.items.find(([k]) => k === it); h += p(`上位勢の${esc(this.sn(ctx.op.species))}で、持ち物が見えたうち${name}は${f ? pc(f[1] / u.nItem) : '0%'}でした。`); }
+    if (u && u.nItem) { const f = u.items.find(([k]) => k === it); h += p(`${esc(this.sn(ctx.op.species))}の持ち物の使用率で、${name}は${f ? pc(f[1] / u.nItem) : '0%'}です。`); }
     if (it === 'choicescarf') {
       const sm = ctx.op.infSummary && ctx.op.infSummary.ok ? ctx.op.infSummary.stats.spe : null, f = ctx.fld || {};
       const mk = (pt, nat) => K.speed({species: lite.species, nature: nat, sp: {spe: pt}, item: it, ability: ctx.op.ability, boosts: lite.boosts, status: lite.status}, f, f.opConds || {});
@@ -791,11 +791,11 @@
       const t = rows[0];
       let h = p(`いちばん注意したいのは<b>${esc(this.sn(pctx.op[t.j]))}</b>です。`);
       h += list(rows.slice(0, 4).map(r => `${esc(this.sn(pctx.op[r.j]))}${op[r.j].f.species !== pctx.op[r.j] ? `(${esc(this.sn(op[r.j].f.species))}の見込み)` : ''}: あなたの6匹のうち一撃で倒されうる ${r.ko}匹、先に動かれる ${r.fast}匹、先に動いて一撃で倒せる ${r.ans}匹`));
-      return ret(h + mini('相手は標準の型(攻撃に32振り・上位勢がよく使う技)、メガシンカしそうな相手はメガシンカ後の姿で計算しています。'));
+      return ret(h + mini('相手はよくある振り方とよく使われる技(使用率から)、メガシンカしそうな相手はメガシンカ後の姿で計算しています。'));
     }
     if (MEGA_RE.test(n)) {
       const L = pctx.my.filter(m => m.mega).map(m => `あなたの${esc(this.sn(m.species))} → <b>${esc(this.sn(m.mega))}</b>(${esc(this.tl(this.D.species[m.mega].types))}・${esc(this.an(this.D.species[m.mega].ab[0]))})`);
-      const O = pctx.op.map(sid => ({sid, lm: this.CF.likelyMega(sid)})).filter(x => x.lm && x.lm.p > 0).map(x => `相手の${esc(this.sn(x.sid))} → ${esc(this.sn(x.lm.to))}(上位勢の約${pc(x.lm.p)}がメガシンカする型${x.lm.p >= 0.5 ? '・メガシンカ後の姿で計算' : ''})`);
+      const O = pctx.op.map(sid => ({sid, lm: this.CF.likelyMega(sid)})).filter(x => x.lm && x.lm.p > 0).map(x => `相手の${esc(this.sn(x.sid))} → ${esc(this.sn(x.lm.to))}(使用率で約${pc(x.lm.p)}がメガシンカする型${x.lm.p >= 0.5 ? '・メガシンカ後の姿で計算' : ''})`);
       let h = (L.length ? p('あなたのメガシンカ:') + list(L) : p('あなたのパーティには、メガストーンを持ったポケモンがいません。')) + (O.length ? p('相手のメガシンカの見込み:') + list(O) : p('相手には、メガシンカしそうなポケモンはいません。'));
       h += this.megaPickNote(pctx);
       if (pctx.my.filter(m => m.mega).length > 1) h += mini('メガシンカできるのは1回の対戦で1匹だけです。選出に2匹入れても、メガシンカするのは先にした1匹だけです。');

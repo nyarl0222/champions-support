@@ -6,9 +6,9 @@
 //   me:{active:Mon, bench:[Mon...]}, op:{active:Mon},
 //   cands:[{kind:'move',id} | {kind:'switch',b:控えの番号}], forced:bool}
 //  Mon: {species,hp(0〜1),status,boosts,moves[],item,itemGone,ability, set?:{nature,sp}, canMega?, megaTo?}
-//  set がないポケモンは「標準の型」(攻撃側の能力に32と性格補正、HP16、素早さ18)とみなす。
+//  set がないポケモンは「標準の型」とみなす(全プレイヤーの使用率の統計があればその姿でいちばん多い振り方、なければ攻撃側の能力に32と性格補正、HP16、素早さ18)。
 //  canMega: まだメガシンカしておらず、その側もメガシンカを使っていない。このターンに動くときはメガシンカ後の姿で計算する
-//  (メガストーンを持っていればその姿。持ち物が分からなければ、上位勢の半分以上がメガストーンを持たせている種族だけ)。
+//  (メガストーンを持っていればその姿。持ち物が分からなければ、使用率でメガシンカする型が半分以上の種族だけ)。
 //  メガシンカでタイプ・特性・種族値が変わるので、行動するポケモンはメガシンカ後、交代で出てきた直後に攻撃を受けるときは元の姿で計算する。
 (function (root) {
   'use strict';
@@ -25,12 +25,21 @@
   // 標準の型(学習時は両方、対戦時は型が分からない相手に使う)
   P.stdSet = function (species) {
     const s = this.D.species[species];
+    // 全プレイヤーの使用率の統計があれば、その姿(メガシンカ前/後)でいちばん多い振り方
+    const sets = s ? this.setsOf(species) : null;
+    if (sets) {
+      const cand = sets.filter(k => (s.mega ? k.mega === species : !k.mega) && k.spreads && k.spreads.length && this.D.natures[k.spreads[0][0]]);
+      if (cand.length) {
+        const k = cand.reduce((a, b) => (b.n > a.n ? b : a)), [nat, v] = k.spreads[0];
+        return {nature: nat, sp: {hp: v[0], atk: v[1], def: v[2], spa: v[3], spd: v[4], spe: v[5]}};
+      }
+    }
     const off = s && s.bs.atk >= s.bs.spa ? 'atk' : 'spa';
     const sp = {hp: 16, atk: 0, def: 0, spa: 0, spd: 0, spe: 18}; sp[off] = 32;
     return {nature: off === 'atk' ? 'adamant' : 'modest', sp};
   };
   // ---- メガシンカ ----
-  // その種族(元の姿)のメガシンカ先と、上位勢がメガストーンを持たせていた割合
+  // その種族(元の姿)のメガシンカ先と、メガシンカする型の割合
   P.megaOptions = function (base) {
     const D = this.D, out = [];
     for (const [id, s] of Object.entries(D.species)) if (s.mega && s.base === base) out.push({to: id, stone: s.stone || this.K.stoneOf(id)});
@@ -68,7 +77,7 @@
     const z = out.reduce((a, x) => a + x.w, 0) || 1;
     return out.map(x => ({set: x.set, p: x.w / z})).sort((a, b) => b.p - a.p);
   };
-  // 技ごとの「この相手が持っていそうな割合」(型の見込みで重みをつけた、上位勢のその型での使用率)
+  // 技ごとの「この相手が持っていそうな割合」(型の見込みで重みをつけた、その型での使用率)
   P.moveOdds = function (m, post) {
     post = post || this.setPosterior(m); if (!post) return null;
     const o = {};
@@ -127,7 +136,7 @@
     return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx))};
   };
   P.ok = function (m) { return !!(m && this.D.species[m.species]); };
-  // 相手が使いそうな攻撃技: 見えた技 + 足りない分は上位勢がよく使う技
+  // 相手が使いそうな攻撃技: 見えた技 + 足りない分はよく使われる技
   P.likelyMoves = function (m) {
     const D = this.D, dmg = x => D.moves[x] && D.moves[x].cat !== 'Status';
     // こだわり系の持ち物で技が固定されている相手は、その技だけ
@@ -245,10 +254,10 @@
   };
 
   // ---- 選出: 自分の6匹 × 相手の6匹の総当たり ----
-  // pv: {my:[Mon...6], op:[Mon...6]}。技が分からないポケモンは上位勢がよく使う技で計算する
+  // pv: {my:[Mon...6], op:[Mon...6]}。技が分からないポケモンはよく使われる技で計算する
   P.previewFeatures = function (pv) {
     const F = {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}};
-    // 選出では、メガストーンを持つ(持ち物が分からなければ、上位勢の多くが持たせている)ポケモンはメガシンカ後の姿で比べる
+    // 選出では、メガストーンを持つ(持ち物が分からなければ、メガシンカする型が多い)ポケモンはメガシンカ後の姿で比べる
     const fm = m => this.form(Object.assign({hp: 1, canMega: true}, m));
     const my = pv.my.map(m => this.ok(m) ? this.spec(fm(m)) : null);
     const op = pv.op.map(m => this.ok(m) ? this.spec(fm(m)) : null);
