@@ -58,7 +58,7 @@ class TeamMaker {
   // 全プレイヤーの使用率の統計(D.sets の src が stats)から型を作る: 持ち物は実際の割合、技と振り方はその姿(メガシンカ前/後)のもの
   buildSetFromStats(base, usedItems) {
     const D = this.D, s = D.species[base], u = (D.usage || {})[base];
-    const sets = ((D.sets || {})[base] || []).filter(k => k.src === 'stats');
+    const sets = ((D.sets || {})[base] || []).filter(k => k.src === 'stats' || k.src === 'ingame');
     if (!sets.length || !u) return null;
     const pool = new Set(s.pool || []);
     const ok = m => D.moves[m] && (!pool.size || pool.has(m));

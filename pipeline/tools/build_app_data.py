@@ -250,7 +250,8 @@ def main():
     ap.add_argument("--out", default="app")
     ap.add_argument("--replays", nargs="*", default=None, help="使用率を数えるリプレイのフォルダ(今のレギュ優先)")
     ap.add_argument("--usage-min-rating", type=int, default=0, help="リプレイから使用率・型を数えるときのレート(0なら全部。相手の想定は全体の数字にする)")
-    ap.add_argument("--stats", default=None, help="Showdownの全プレイヤーの使用率(tools/usage_stats.py で取ったファイル)。あればこちらを優先")
+    ap.add_argument("--stats", default=None, help="Showdownの全プレイヤーの使用率(tools/usage_stats.py で取ったファイル)。リプレイの集計より優先")
+    ap.add_argument("--ingame", default=None, help="ゲーム内のバトルデータ(tools/ingame_stats.py で取ったファイル)。いちばん優先")
     ap.add_argument("--format-name", default=None, help="画面に出すルール名(例: シングル Reg M-D)")
     ap.add_argument("--skip-models", action="store_true", help="学習の前に、計算の特徴量づくり用のデータだけ作る")
     ap.add_argument("--look", type=float, default=3.0, help="1ターン先の試算の重み(ボット同士の対戦で決めた値)")
@@ -315,6 +316,35 @@ def main():
         data["sets"].update(ss)
         data["usageSource"] = dict(sm, kind="stats", replays=n_rep, species=len(su))
         print(f"使用率: 全プレイヤーの統計 {sm['month']} {sm['format']}({sm['battles']}戦・{len(su)}種類)+ リプレイ {n_rep}戦")
+    # ゲーム内のバトルデータがあれば、いちばん優先する(型ごとの技の分かれ方は、上の統計・リプレイの型から借りる)
+    if args.ingame and os.path.exists(args.ingame):
+        from ingame_stats import convert as convert_ingame
+        item_mega = {k: v["mega"] for k, v in raw["items"].items() if v.get("mega")}
+        nat = {k: {"plus": v["plus"], "minus": v["minus"]} for k, v in raw["natures"].items()}
+        gu, gs, gm = convert_ingame(args.ingame, dex, nat, data["sets"], item_mega)
+        # ゲームのデータにいないポケモン(よく使われる順で下の方)は、ゲームのデータのいちばん下より少なく見えるように重みを縮める
+        floor = min(u["n"] for u in gu.values()) * 0.9 if gu else 0
+        rest = [b for b in data["usage"] if b not in gu]
+        top_n = max((data["usage"][b]["n"] for b in rest), default=0)
+        if gu and top_n > 0:
+            for b in rest:
+                f = floor / top_n
+                u = data["usage"][b]
+                for key in ("items", "moves", "abil"):
+                    u[key] = [[k, max(1, round(v * f))] for k, v in u[key]]
+                u["n"], u["nItem"] = max(1, round(u["n"] * f)), max(1, round(u["nItem"] * f))
+                for k in data["sets"].get(b, []):
+                    for key in ("moves", "items", "abil", "spreads"):
+                        if key in k:
+                            k[key] = [x[:-1] + [max(1, round(x[-1] * f))] for x in k[key]]
+                    for key in ("n", "nItem", "nAbil"):
+                        if key in k:
+                            k[key] = max(1, round(k[key] * f))
+        data["usage"].update(gu)
+        data["sets"].update(gs)
+        prev_src = data["usageSource"]
+        data["usageSource"] = dict(gm, fallback=prev_src)
+        print(f"使用率: ゲーム内のバトルデータ {gm['season']} {gm['format']}({len(gu)}種類)")
     data["look"] = {"w": args.look, "tau": args.look_tau}
     # 自己対戦で学んだ勝率モデル(毎晩の tools/rl_cycle.py で、今の方針に勝ち越したときだけ入れ替わる)
     q_path, rl_path = os.path.join(args.rl, "q.json"), os.path.join(args.rl, "rl.json")
