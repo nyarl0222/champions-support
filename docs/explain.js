@@ -214,6 +214,8 @@
     if (cand.lookTerm) g.look = {label: '1ターン先の試算', v: cand.lookTerm};
     if (cand.look2Term) g.look2 = {label: '2ターン目の見込み', v: cand.look2Term};
     if (cand.winTerm) g.win = {label: '自己対戦で学んだ勝ちやすさ', v: cand.winTerm};
+    if (cand.tacTerm) g.tac = {label: cand.tac && cand.tac.kind === 'sucker' ? 'ふいうちが失敗する見込み' : '設置技がこれから出てくる相手に与えるダメージ', v: cand.tacTerm};
+    if (cand.egTerm) g.eg = {label: '最後の1匹どうしの勝率', v: cand.egTerm};
     cand._g = g; return g;
   };
   P.diff = function (a, b) {

@@ -241,6 +241,34 @@ def parse_team(path, dex):
     return team
 
 
+def team_report_summary(path):
+    """status/rl/team_report.json(selfplay/analyze.js)から、アプリに出す分をまとめる。"""
+    if not os.path.exists(path):
+        return None
+    R = json.load(open(path, encoding="utf-8"))
+    S = R.get("summary") or {}
+    n = max(1, S.get("n") or 0)
+    mons = {}
+    for sp, m in (S.get("mons") or {}).items():
+        b = max(1, m.get("brought") or 0)
+        mons[sp] = {"brought": round(m.get("brought", 0) / n, 4), "lead": round(m.get("lead", 0) / n, 4),
+                    "win": round(m.get("winBrought", 0) / b, 4) if m.get("brought") else None,
+                    "kos": round(m.get("kos", 0) / b, 3) if m.get("brought") else None}
+    # 苦手な相手: 3つ以上の相手のパーティで、40戦以上(1つのパーティの偏りで出さない)
+    th = []
+    for sp, o in (S.get("opp") or {}).items():
+        if o.get("n", 0) >= 40 and len(o.get("teams") or []) >= 3:
+            th.append({"species": sp, "n": o["n"], "win": round(o["win"] / o["n"], 4)})
+    th.sort(key=lambda x: x["win"])
+    cands = R.get("stage2") or []
+    if not cands:
+        cands = [c for c in (R.get("stage1") or []) if c.get("diff", 0) > 0][:3]
+    cands = [{"label": c["label"], "kind": c.get("kind"), "diff": c.get("diff", 0), "se": c.get("se", 0), "n": c.get("n", 0)} for c in cands]
+    return {"date": R.get("date"), "species": list((S.get("mons") or {}).keys()), "win": round(S.get("win", 0), 4), "games": R.get("games"),
+            "policyVersion": R.get("policyVersion"), "history": (R.get("history") or [])[-10:], "mons": mons, "threats": th[:6],
+            "cands": cands, "fixed": R.get("fixed") or {}, "oneMega": R.get("oneMega", True)}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default="app_build/app_dex_raw.json")
@@ -257,6 +285,10 @@ def main():
     ap.add_argument("--look", type=float, default=3.0, help="1ターン先の試算の重み(ボット同士の対戦で決めた値)")
     ap.add_argument("--look-tau", type=float, default=30.0)
     ap.add_argument("--look2", type=float, default=2.0, help="2ターン目の見込み(交代先が次のターンに有利か)の重み(自己対戦で決めた値)")
+    # 自己対戦(run.js paired)で確かめて、勝率が上がったときだけ変える。今は表示だけ(点数には入れない)
+    ap.add_argument("--look2v", type=int, default=1, help="2ターン目の見込みの版(2: こだわり固定・積み技・交代技も見る)")
+    ap.add_argument("--look-wt", type=float, default=0.0, help="ふいうちの失敗・設置技の価値の重み")
+    ap.add_argument("--look-we", type=float, default=0.0, help="最後の1匹どうしの勝率の重み")
     ap.add_argument("--rl", default="../status/rl", help="自己対戦で採用した勝率モデルの置き場所(q.json と rl.json)。なければ使わない")
     args = ap.parse_args()
 
@@ -346,7 +378,7 @@ def main():
         prev_src = data["usageSource"]
         data["usageSource"] = dict(gm, fallback=prev_src)
         print(f"使用率: ゲーム内のバトルデータ {gm['season']} {gm['format']}({len(gu)}種類)")
-    data["look"] = {"w": args.look, "tau": args.look_tau, "w2": args.look2}
+    data["look"] = {"w": args.look, "tau": args.look_tau, "w2": args.look2, "l2v": args.look2v, "wt": args.look_wt, "we": args.look_we}
     # 自己対戦で学んだ勝率モデル(毎晩の tools/rl_cycle.py で、今の方針に勝ち越したときだけ入れ替わる)
     q_path, rl_path = os.path.join(args.rl, "q.json"), os.path.join(args.rl, "rl.json")
     rlq = None
@@ -360,6 +392,10 @@ def main():
     if os.path.exists(pick_path):
         pickm = json.load(open(pick_path, encoding="utf-8"))
         data["pick"] = {"cols": pickm["cols"], "team": pickm["team"], "oneMega": pickm.get("oneMega", True), "train": pickm.get("train"), "eval": pickm.get("eval")}
+    # 夜の自己対戦の分析(pipeline/teams のパーティ)。アプリのパーティ画面に出す分だけ
+    tr = team_report_summary(os.path.join(args.rl, "team_report.json"))
+    if tr:
+        data["teamReport"] = tr
     jst = datetime.timezone(datetime.timedelta(hours=9))
     letter = raw["format"].rsplit("reg", 1)[-1].upper()
     fmt_name = args.format_name or (f"シングル Reg {letter[0]}-{letter[1:]}" if len(letter) >= 2 else raw["format"])

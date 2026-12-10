@@ -162,6 +162,70 @@ async function main() {
     reshape(off, off === 'atk' ? 'こうげきに振り切る' : 'とくこうに振り切る');
     reshape('spe', 'すばやさに振り切る');
   });
+  // ポケモンの入れ替え: いちばん選ばれなかったポケモン(役割を決めているポケモンは除く)を、よく使われるポケモンに入れ替える。
+  // 入れ替え先は、使用率の上位からパーティにいない種族(持ち物はほかの5匹と重ならないもの。メガストーンは持たせない)
+  {
+    const fixedSp = new Set(Object.keys(notes.fixed || {}));
+    const order = mySpecies.map((sp, i) => ({sp, i, b: S.mons[sp] ? S.mons[sp].brought : 0})).filter(x => !fixedSp.has(x.sp)).sort((a, b) => a.b - b.b);
+    const out = order[0];
+    const nSwap = parseInt(A.swaps || '4', 10);
+    if (out && nSwap > 0) {
+      const have = new Set(mySpecies.map(x => (D.species[x] || {}).base || x));
+      const stones = new Set(Object.keys(D.items).filter(k => D.items[k].mega));
+      const others = new Set(mine.filter((_, j) => j !== out.i).map(x => toId(x.item)).concat([...stones]));
+      const cands = Object.entries(D.usage || {}).filter(([b, u]) => !have.has(b) && D.species[b] && !D.species[b].mega && !D.species[b].battleOnly)
+        .sort((a, b) => (a[1].rank || 999) - (b[1].rank || 999) || b[1].n - a[1].n).map(x => x[0]);
+      let added = 0;
+      for (const b of cands) {
+        if (added >= nSwap) break;
+        let set = tm.buildSet(b, others); if (!set) continue;
+        // こだわり系の持ち物に変化技(りゅうのまい・はねやすめなど)は合わないので、こだわり系以外で組み直す
+        const isChoice = x => ['choiceband', 'choicespecs', 'choicescarf'].includes(toId(x.item));
+        if (isChoice(set) && set.moves.some(m => (D.moves[toId(m)] || {}).cat === 'Status')) {
+          const s2 = tm.buildSet(b, new Set([...others, 'choiceband', 'choicespecs', 'choicescarf']));
+          if (s2) set = s2;
+        }
+        const t = JSON.parse(JSON.stringify(mine)); t[out.i] = set;
+        if ((validator.validateTeam(JSON.parse(JSON.stringify(t))) || []).length) continue;
+        addVariant(`sw:${out.sp}>${b}`, `入れ替え: ${D.species[out.sp].ja} → ${D.species[b].ja}(${D.items[toId(set.item)] ? D.items[toId(set.item)].ja : 'もちものなし'}・${set.moves.map(m => (D.moves[toId(m)] || {}).ja || m).join('・')})`, t, 'swap');
+        added++;
+      }
+    }
+  }
+  // 素早さのライン: よく使われる相手の、いちばん多い振り方の素早さを、能力ポイントを少し動かせば抜けるなら(耐久から回す)
+  {
+    const nat = (n, st) => { const x = D.natures[toId(n)] || {}; return x.plus === st && x.minus !== st ? 1.1 : x.minus === st && x.plus !== st ? 0.9 : 1; };
+    const speOf = (sid, n, v) => Math.floor(nat(n, 'spe') * ((D.species[sid] || {bs: {spe: 0}}).bs.spe + v + 20));
+    // 相手の素早さ(使用率の上位40種族、メガシンカ後も)。重みは使用率
+    const tiers = new Map();
+    for (const [b, u] of Object.entries(D.usage || {}).filter(([, u]) => (u.rank || 999) <= 40)) {
+      for (const k of (D.sets || {})[b] || []) {
+        const form = k.mega || b, sp0 = k.spreads && k.spreads[0]; if (!sp0 || !D.species[form]) continue;
+        const v = speOf(form, sp0[0], sp0[1][5]), w = k.n / Math.max(1, u.n) * (u.n || 1);
+        const cur = tiers.get(v) || {w: 0, who: []}; cur.w += w; if (cur.who.length < 2 && !cur.who.includes(form)) cur.who.push(form); tiers.set(v, cur);
+      }
+    }
+    mine.forEach((set, i) => {
+      const sid = mySpecies[i], base = (D.species[sid] || {}).base || sid, mf = tm.megaFormOf(base, toId(set.item));
+      const form = mf ? Object.keys(D.species).find(id => D.species[id] === mf) : sid;
+      const ev = Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, set.evs);
+      const now = speOf(form, set.nature, ev.spe), max = speOf(form, set.nature, 32);
+      if (max <= now) return;
+      // 今より速く、能力ポイントで届く素早さのうち、いちばん多い相手のライン(同じ速さは抜けないので +1)
+      const reach = [...tiers.entries()].filter(([v]) => v >= now && v + 1 <= max).sort((a, b) => b[1].w - a[1].w)[0];
+      if (!reach) return;
+      const target = reach[0] + 1;
+      let need = 0; while (ev.spe + need <= 32 && speOf(form, set.nature, ev.spe + need) < target) need++;
+      if (need < 2 || ev.spe + need > 32) return;
+      const e = Object.assign({}, ev); e.spe += need;
+      let left = need;
+      for (const st of ['def', 'spd', 'hp']) { const take = Math.min(e[st], left); e[st] -= take; left -= take; }
+      if (left > 0) return;
+      const t = JSON.parse(JSON.stringify(mine)); t[i].evs = e;
+      const who = reach[1].who.map(x => D.species[x].ja).join('・');
+      addVariant(`spd:${sid}:${target}`, `${D.species[sid].ja}: すばやさ ${now}→${speOf(form, set.nature, e.spe)}(${who}の${reach[0]}抜き。耐久から${need})`, t, 'ev');
+    });
+  }
   // ルールに合わないものは外す
   for (const k of Object.keys(variants)) {
     if (k === 'base') continue;
@@ -170,6 +234,7 @@ async function main() {
   }
   const vkeys = Object.keys(variants).filter(k => k !== 'base');
   console.log(`試す変更 ${vkeys.length} 個`);
+  if (A.list) { for (const k of vkeys) console.log(`  ${k}: ${variants[k].label}`); return; }
 
   // ---- 3. 変更を、今のパーティと同じ組み合わせで戦わせる(1段目: 全部を少しずつ) ----
   const n1 = Math.max(100, Math.min(parseInt(A['stage1-pairs'] || '600', 10), nBase));
