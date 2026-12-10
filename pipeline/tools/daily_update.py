@@ -140,6 +140,27 @@ def main():
         cur_n = report["replays"].get(cur, 0)
         usage_dirs = [f"data/replays/{cur}"] + ([f"data/replays/{prev}"] if prev and cur_n < 200 else [])
         base_app = [py, "tools/build_app_data.py", "--pokeapi", args.pokeapi, "--format-name", fmt_name, "--replays", *usage_dirs]
+        # 相手の想定に使う、Showdownの全プレイヤーの使用率(今のルールの統計がまだなければ1つ前のルール)
+        try:
+            sys.path.insert(0, "tools")
+            from usage_stats import fetch as fetch_stats
+            st_path = fetch_stats([cur, prev], os.path.join("data", "replays", "_usage"))
+        except Exception as e:
+            st_path = None
+            print("使用率の統計を使えませんでした:", e)
+        if st_path:
+            base_app += ["--stats", st_path]
+            report["usageStats"] = os.path.basename(st_path)
+        # ゲーム内のバトルデータ(ランクバトル・シングル・今のシーズン)。いちばん優先する
+        try:
+            from ingame_stats import fetch as fetch_ingame
+            ig_path = fetch_ingame(os.path.join("data", "replays", "_usage"))
+        except Exception as e:
+            ig_path = None
+            print("ゲームのバトルデータを使えませんでした:", e)
+        if ig_path:
+            base_app += ["--ingame", ig_path]
+            report["ingameStats"] = os.path.basename(ig_path)
         run(base_app + ["--skip-models"])
         mr = args.min_rating
         weights = [1.0, 0.5][:min(2, len(formats))] + [args.older_weight] * max(0, len(formats) - 2)

@@ -32,6 +32,15 @@ button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.setc{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:6px 0;background:var(--bg)}
+.setc.best{border-color:color-mix(in srgb,var(--acc) 55%,var(--line))}
+.setc .sh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+.setc .sh span{font-weight:800;font-size:18px}
+.setc .meter{height:8px}
+.infr{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:2px 10px;padding:6px 0;border-top:1px solid var(--line)}
+.infr:first-of-type{border-top:0}
+.infr small{grid-column:2/3;color:var(--sub)}
+.infr.dim b{color:var(--sub);font-weight:600}
 </style>
 </head>
 <body>
@@ -322,8 +331,16 @@ const megasOf=base=>Object.keys(D.species).filter(k=>D.species[k].mega&&D.specie
 // メガシンカ: 1回の対戦で1匹だけ。技を選んだターンのはじめにメガシンカし、そのターンからタイプ・特性・種族値が変わる
 const megaUsed=side=>!!S.battle&&S.battle[side].mons.some(m=>m.mega);
 function myPlan(m){if(!m||m.mega||m.hp<=0)return null;const t=S.team[m.slot];if(!t||!t.mega||megaUsed('me')||S.battle.noMega)return null;return t.mega;}
-function oppPlan(m){if(!m||m.mega||megaUsed('op'))return null;return CF.megaPlan({species:m.species,item:m.item,itemGone:m.itemGone,canMega:true});}
-const oppMegaP=m=>{const lm=CF.likelyMega(m.species);return lm?lm.p:0;};
+// Showdownの統計の説明(ゲームのデータにいないポケモンは、こちらから)
+const usageSrcTxt0=u=>{u=u||{};if(u.kind!=='stats')return '対戦の記録';const L=String(u.format||'').replace(/^gen9championsbssreg/,'');return `${u.month||''} Reg ${L.slice(0,1).toUpperCase()}-${L.slice(1).toUpperCase()}`;};
+// 使用率の出どころ(ゲーム内のバトルデータ、全プレイヤーの統計なら、その月とルール)
+const usageSrcTxt=()=>{const u=D.usageSource||{};
+  if(u.kind==='ingame'){const d=String(u.date||'').split('_');return `ゲーム内のランクバトル・シングル(シーズン${u.season||''}${d.length===3?`・${+d[1]}/${+d[0]}時点`:''})`;}
+  if(u.kind!=='stats')return '対戦の記録';const L=String(u.format||'').replace(/^gen9championsbssreg/,'');return `${u.month||''} Reg ${L.slice(0,1).toUpperCase()}-${L.slice(1).toUpperCase()}${u.battles?`・${Number(u.battles).toLocaleString()}戦`:''}`;};
+// 相手の型の見込み(全プレイヤーの使用率の統計か、対戦の記録から。見えた技・持ち物で絞る)
+const oppSetGuess=m=>m?CF.setPosterior({species:m.species,item:m.item,itemGone:m.itemGone,moves:m.moves||[],ability:m.ability,canMega:!m.mega&&!megaUsed('op')}):null;
+function oppPlan(m){if(!m||m.mega||megaUsed('op'))return null;return CF.megaPlan({species:m.species,item:m.item,itemGone:m.itemGone,moves:m.moves||[],ability:m.ability,canMega:true});}
+const oppMegaP=m=>{const post=oppSetGuess(m);if(post)return post.filter(x=>x.set.mega).reduce((a,x)=>a+x.p,0);const lm=CF.likelyMega(m.species);return lm?lm.p:0;};
 // メガシンカすると、タイプ・特性の変化(へんげんじざい・スキルスワップなど)は消える
 const asForm=(m,to)=>to?Object.assign({},m,{species:to,typesNow:null,abilityNow:null}):m;
 const fainted=side=>S.battle?S.battle[side].mons.filter(m=>m.hp<=0).length:0;
@@ -530,7 +547,10 @@ function oppPredict(){
   try{
     const st=engineState();
     let moves=op.moves.slice();const u=usageOf(op.species);
-    if(u&&moves.length<4)for(const [k] of u.moves){if(moves.length>=4)break;if(!moves.includes(k)&&D.moves[k])moves.push(k);}
+    // 見えていない技: 型の見込みがあれば、その型で持っていそうな順(なければ使用率の順)
+    const odds=CF.moveOdds({species:op.species,item:op.item,itemGone:op.itemGone,moves:op.moves,ability:op.ability,canMega:!op.mega&&!megaUsed('op')});
+    const fill=odds?Object.keys(odds).sort((a,b)=>odds[b]-odds[a]):u?u.moves.map(x=>x[0]):[];
+    for(const k of fill){if(moves.length>=4)break;if(!moves.includes(k)&&D.moves[k])moves.push(k);}
     if(op.recharge)return{list:[{kind:'none',name:'反動で動けない',p:1}],pSwitch:0,locked:null};
     const lockM=op.lock?op.lock.move:CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null;
     const bl=new Set(oppBlocked(op));moves=moves.filter(x=>!bl.has(x));
@@ -575,7 +595,7 @@ function bpFor(side,m,mid,order,x){
 }
 // 相手が先に動くか(素早さで決まっているときだけ)
 const opOrder=()=>{const s=LAST&&LAST.speed;if(!s)return null;const tr=s.trickroom;const mef=tr?(s.me<s.lo?1:s.me>s.hi?0:null):(s.me>s.hi?1:s.me<s.lo?0:null);return mef===1?'last':mef===0?'first':null;};
-// 相手の先制技で倒される危険(見えた技と、上位勢の15%以上が使う先制技)
+// 相手の先制技で倒される危険(見えた技と、使用率15%以上の先制技)
 function prioWarnOf(){
   const me=myActive(),op=oppActive();if(!op||!me||me.hp<=0||op.hp<=0)return[];
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),cur=Math.round(me.hp*mx),L=oppFormLite(op),inf=inferOf(op),fld=fieldNow(),u=usageOf(op.species);
@@ -728,9 +748,14 @@ function threatsData(){
 }
 // 会話用: 相手の型のまとめ
 function inferSummary(m){
+  const post=oppSetGuess(m),g=post?`<p>型の見込み: ${post.filter((x,i)=>i===0||x.p>=0.05).slice(0,3).map(x=>`${esc(setLabel(x.set))} ${pctTxt(x.p)}`).join('、')}(上位勢の持ち物と技の組み合わせから)</p>`:'';
+  return g+inferSummary0(m);
+}
+function inferSummary0(m){
   const inf=inferOf(m),u=usageOf(m.species);
   if(!inf){const it=u&&u.nItem?u.items.slice(0,3).map(([k,v])=>`${itn(k)} ${pctTxt(v/u.nItem)}`).join('、'):'';
-    return `<p>${esc(nm(m.species))}の記録がまだないので、標準的な型(攻撃に32・HP16・素早さ18、攻撃が上がる性格)として計算しています。「これにした」のあとにターンの結果を入れると、型を絞り込みます。</p>${it?`<p>上位勢がよく持たせている持ち物: ${esc(it)}</p>`:''}`;}
+    const sd=CF.stdSet(m.species),N=D.natures[sd.nature],sdTxt=`${N?N.ja:sd.nature}・${['hp','atk','def','spa','spd','spe'].filter(k=>sd.sp[k]).map(k=>({hp:'H',atk:'A',def:'B',spa:'C',spd:'D',spe:'S'})[k]+sd.sp[k]).join(' ')}`;
+    return `<p>${esc(nm(m.species))}の記録がまだないので、よくある振り方(${esc(sdTxt)})として計算しています。「これにした」のあとにターンの結果を入れると、型を絞り込みます。</p>${it?`<p>よく持たせている持ち物: ${esc(it)}</p>`:''}`;}
   const sm=K.summarize(inf);
   if(!sm.ok)return '<p>記録に当てはまる型が見つかりません。記録のまちがいや、計算に入っていない効果の可能性があります。</p>';
   const lines=['hp','atk','def','spa','spd','spe'].filter(k=>sm.stats[k]).map(k=>{const o=sm.stats[k];const eff=k==='hp'?'':'(性格 '+[...o.eff].map(e=>e==='+'?'↑':e==='-'?'↓':'補正なし').join('/')+')';return `<li>${SLN[k]}: 能力ポイント ${o.min}〜${o.max}${eff}</li>`;}).join('');
@@ -739,7 +764,7 @@ function inferSummary(m){
 // 相手の型の推定の表示
 function inferBox(m){
   const inf=inferOf(m),u=usageOf(m.species);
-  const share=it=>{if(!u||!u.nItem)return '';const f=u.items.find(([k])=>k===it);return f?` <small>(上位勢 ${pctTxt(f[1]/u.nItem)})</small>`:'';};
+  const share=it=>{if(!u||!u.nItem)return '';const f=u.items.find(([k])=>k===it);return f?` <small>(使用率 ${pctTxt(f[1]/u.nItem)})</small>`:'';};
   const inf0=inferOf(m);
   const obs=(m.obs||[]).map((o,i)=>{let t;
     if(o.kind==='def')t=`自分の${esc(mvn(o.move))}: 相手 ${o.before}% → ${o.after}%`;
@@ -753,27 +778,56 @@ function inferBox(m){
     const sm=K.summarize(inf);
     if(!sm.ok)body='<p class="warn">当てはまる型が見つかりません。記録のまちがい、天気や壁・能力変化の入れ忘れ、計算に入っていない効果の可能性があります。記録を1つずつ消して確かめてください。</p>';
     else{
+      // 能力ごとに「どう振っていそうか」をひとことで。まだ絞れていない能力は薄く出す
       const lines=['hp','atk','def','spa','spd','spe'].filter(k=>sm.stats[k]).map(k=>{const o=sm.stats[k];
         const tags=[];
-        if(k==='hp'){if(o.pts.has('0:32'))tags.push('H振り');if(o.pts.has('0:0'))tags.push('無振り');}
+        if(k==='hp'){if(o.pts.has('0:32'))tags.push('振り切り');if(o.pts.has('0:0'))tags.push('無振り');}
         else{if(o.pts.has('+:32'))tags.push('特化');if(o.pts.has('0:32'))tags.push('準特化');if(o.pts.has('0:0')||o.pts.has('+:0')||o.pts.has('-:0'))tags.push('無振り');}
-        const eff=k==='hp'?'':[...o.eff].map(e=>e==='+'?'↑':e==='-'?'↓':'補正なし').join(' / ');
-        return `<dt>${SLN[k]}</dt><dd><b>${o.min}〜${o.max}</b>${eff?`<span class="note" style="margin:0">性格 ${eff}</span>`:''}${tags.map(t=>`<span class="badge g">${t}</span>`).join('')}</dd>`;}).join('');
+        const open=o.min===0&&o.max===32&&(k==='hp'||o.eff.size>=2);
+        const head=open?'まだ分からない':tags.length&&tags.length<=2&&o.max-o.min<=8?tags.join('か'):`能力ポイント ${o.min}〜${o.max}`;
+        const eff=k==='hp'?'':[...o.eff].map(e=>e==='+'?'上がる':e==='-'?'下がる':'補正なし');
+        const sub=[open||head.startsWith('能力ポイント')?'':`能力ポイント ${o.min}〜${o.max}`,eff.length?`性格: ${eff.join('か')}`:''].filter(Boolean).join('・');
+        return `<div class="infr${open?' dim':''}"><span>${SLN[k]}</span><b>${head}</b>${sub?`<small>${sub}</small>`:''}</div>`;}).join('');
       const items=sm.items.slice().sort((a,b)=>{const g=x=>{if(!u||!u.nItem)return 0;const f=u.items.find(([k])=>k===x);return f?f[1]:0;};return g(b)-g(a);}).map(x=>x==='_none'?'補正のない持ち物':esc(itn(x))+share(x));
-      const ab=sm.abil.length>1?`<dt>特性</dt><dd>${sm.abil.map(a=>esc(D.abilityJa[a]||a)).join(' / ')}</dd>`:'';
-      body=`<dl class="dl">${lines}<dt>持ち物</dt><dd>${items.join(' / ')}</dd>${ab}</dl><p class="note">能力ポイントは0〜32。「特化」は32振り+性格で上昇、「準特化」は32振りで性格補正なし。</p>`;
+      const ab=sm.abil.length>1?`<div class="infr"><span>特性</span><b>${sm.abil.map(a=>esc(D.abilityJa[a]||a)).join(' か ')}</b></div>`:'';
+      const rep=CF.repSet(m.species,inf),N=rep&&D.natures[rep.nature];
+      const repTxt=rep?`${esc(N?N.ja:rep.nature)}・${['hp','atk','def','spa','spd','spe'].filter(k=>rep.sp[k]).map(k=>({hp:'H',atk:'A',def:'B',spa:'C',spd:'D',spe:'S'})[k]+rep.sp[k]).join(' ')}${rep.item?`・${esc(itn(rep.item))}`:''}`:'';
+      body=`${repTxt?`<p style="margin:4px 0 8px">計算に使っている型: <b>${repTxt}</b></p>`:''}${lines}<div class="infr"><span>持ち物</span><b>${items.join(' / ')}</b></div>${ab}<p class="note">記録に合う型の範囲です。「特化」は32振り+性格で上昇、「準特化」は32振りで補正なし。計算には、この中で標準にいちばん近い型を使っています。</p>`;
     }
   }
-  return `<h4>相手の型の推定${m.obs&&m.obs.length?`(記録 ${m.obs.length}件)`:''}</h4>${body}
+  return `<h4>能力の絞り込み${m.obs&&m.obs.length?`(記録 ${m.obs.length}件)`:''}</h4>${body}
    <div class="chips" style="margin:6px 0"><button class="chip" data-act="rec" data-k="def">自分の攻撃を記録</button><button class="chip" data-act="rec" data-k="off">相手の攻撃を記録</button><button class="chip" data-act="rec" data-k="spe">行動順を記録</button></div>${obs}`;
 }
-// 上位勢のよくある型
+// 相手の型の見込み: 型(メガ・物理・特殊…)ごとに、どれくらいありそうか、持ち物・技・振り方(全プレイヤーの使用率の統計か、対戦の記録から)
+const SET_KIND={phys:'物理型',spec:'特殊型',mixed:'両刀型(物理と特殊)',support:'補助技中心'};
+const setLabel=k=>k.mega?`${nm(k.mega)}`:(SET_KIND[k.key]||k.key);
+function setBox(m){
+  const post=oppSetGuess(m);if(!post)return usageBox(m);
+  const seen=new Set(m.moves),tot=post.reduce((a,x)=>a+x.set.n,0);
+  const top=post.filter((x,i)=>i===0||x.p>=0.05).slice(0,3);
+  const cards=top.map((x,i)=>{const k=x.set;
+    const items=k.nItem?k.items.slice(0,3).map(([it,c])=>`${esc(itn(it))} ${pctTxt(c/k.nItem)}`).join(' / '):'まだ見えていない';
+    const spr=(k.spreads||[]).slice(0,2).map(([nat,v,c])=>{const N=D.natures[nat];return `${esc(N?N.ja:nat)} ${['H','A','B','C','D','S'].map((l,j)=>v[j]?l+v[j]:'').filter(Boolean).join(' ')} ${pctTxt(c/k.n)}`;}).join(' / ');
+    const mv=k.moves.map(([id,c])=>{const f=c/k.n;if(!D.moves[id])return '';if(seen.has(id))return `<span class="chip on">✓ ${esc(mvn(id))}</span>`;
+      return f>=0.08?`<button class="chip" data-act="umove" data-id="${esc(id)}">${esc(mvn(id))} <small>${pctTxt(f)}</small></button>`:'';}).join('');
+    return `<div class="setc${i===0?' best':''}"><div class="sh"><b>${esc(setLabel(k))}</b><span>${pctTxt(x.p)}</span></div>
+      <div class="meter"><i style="width:${(x.p*100).toFixed(0)}%;background:${i===0?'var(--acc)':'var(--sub)'}"></i></div>
+      <p class="note" style="margin:6px 0 4px">持ち物${k.src==='stats'||k.src==='ingame'?'':'(見えた分)'}: ${items}</p>${spr?`<p class="note" style="margin:0 0 4px">振り方: ${spr}</p>`:''}<div class="chips">${mv}</div></div>`;}).join('');
+  const why=[];if(m.moves.length)why.push('使ってきた技');if(m.item)why.push('持ち物');
+  if(!m.mega&&!megaUsed('op')&&m.moves.length&&!m.item&&post.some(x=>x.set.mega))why.push('メガシンカせずに攻撃したこと');
+  const s0=post[0].set.src;
+  const src=s0==='ingame'?`${esc(usageSrcTxt())}のバトルデータ(メガシンカの割合は、メガストーンを持たせている割合)`
+    :s0==='stats'?`Showdownの全プレイヤーの使用率(${esc(usageSrcTxt0(D.usageSource&&D.usageSource.fallback||D.usageSource))}・${tot}匹分)`
+    :`対戦の記録${tot}匹分の「同じポケモンが持っていた持ち物と使った技」の組み合わせ`;
+  return `<h4>この型っぽい</h4>${cards}<p class="note">${src}から${why.length?`、${why.join('・')}で絞り込んでいます`:'の割合です'}。✓は使ってきた技、数字はその型で使われていた割合。タップすると「使ってきた技」に入ります。</p>`;
+}
+// よくある型(型のデータがないときの表示)
 function usageBox(m){
-  const u=usageOf(m.species);if(!u)return '<p class="note">上位勢の対戦ではまだあまり見ないポケモンです。</p>';
+  const u=usageOf(m.species);if(!u)return '<p class="note">対戦ではまだあまり見ないポケモンです。</p>';
   const it=u.nItem?u.items.slice(0,4).map(([k,v])=>`${esc(itn(k))} ${pctTxt(v/u.nItem)}`).join(' / '):'まだ見えていません';
   const mv=u.moves.slice(0,6).map(([k,v])=>`<button class="chip" data-act="umove" data-id="${esc(k)}">${esc(mvn(k))} <small>${pctTxt(v/u.n)}</small></button>`).join('');
   const ab=u.abil.length?u.abil.map(([k])=>esc(D.abilityJa[k]||k)).join(' / '):'';
-  return `<details><summary>上位勢のよくある型(${u.n}匹分)</summary><dl class="dl"><dt>持ち物</dt><dd>${it}</dd>${ab?`<dt>特性</dt><dd>${ab}</dd>`:''}</dl><div class="chips">${mv}</div><p class="note">対戦中に見えた範囲の集計です。技をタップすると「使ってきた技」に入ります。</p></details>`;
+  return `<details><summary>よくある型${u.src==='ingame'?'(ゲーム内のバトルデータ)':`(${u.n}匹分)`}</summary><dl class="dl"><dt>持ち物</dt><dd>${it}</dd>${ab?`<dt>特性</dt><dd>${ab}</dd>`:''}</dl><div class="chips">${mv}</div><p class="note">対戦中に見えた範囲の集計です。技をタップすると「使ってきた技」に入ります。</p></details>`;
 }
 // 相手の技で自分が受けるダメージ
 function threatList(){
@@ -807,9 +861,9 @@ function sideBox(side){
     const lock=isOp&&CHOICE.has(a.item)&&!a.itemGone&&a.last_move?`<p class="note"><b>${esc(itn(a.item))}で${esc(mvn(a.last_move))}に固定中</b></p>`:'';
     const pl=isOp?oppPlan(a):myPlan(a);
     let megaLine='';
-    if(pl)megaLine=`<div class="mega"><span>${isOp?`このターンに<b>${esc(nm(pl))}</b>にメガシンカする見込み(上位勢の${pctTxt(oppMegaP(a))}がメガストーン)`:`このターンに<b>${esc(nm(pl))}</b>にメガシンカする前提`}</span><span class="row" style="gap:4px">${types(pl)}<span class="badge">特性 ${esc(abName(sp(pl).ab[0]))}</span></span><span class="note" style="margin:0">ダメージ・素早さはメガシンカ後で計算しています</span></div>`;
+    if(pl)megaLine=`<div class="mega"><span>${isOp?`このターンに<b>${esc(nm(pl))}</b>にメガシンカする見込み(メガシンカする型の見込み ${pctTxt(oppMegaP(a))})`:`このターンに<b>${esc(nm(pl))}</b>にメガシンカする前提`}</span><span class="row" style="gap:4px">${types(pl)}<span class="badge">特性 ${esc(abName(sp(pl).ab[0]))}</span></span><span class="note" style="margin:0">ダメージ・素早さはメガシンカ後で計算しています</span></div>`;
     else if(a.mega)megaLine=`<div class="mega"><span>メガシンカ済み・特性 <b>${esc(abName(sp(a.species).ab[0]))}</b></span></div>`;
-    else if(isOp&&!megaUsed('op')&&megasOf(a.base).length)megaLine=`<div class="mega dim"><span>メガシンカできる種族(上位勢の${pctTxt(oppMegaP(a))}がメガストーン)。メガシンカしない前提で計算しています</span></div>`;
+    else if(isOp&&!megaUsed('op')&&megasOf(a.base).length)megaLine=`<div class="mega dim"><span>メガシンカできる種族(メガシンカする型の見込み ${pctTxt(oppMegaP(a))})。メガシンカしない前提で計算しています</span></div>`;
     const megaToggle=!isOp&&S.team[a.slot].mega&&!a.mega&&!megaUsed('me')&&a.hp>0?`<button class="chip ${B.noMega?'':'on'}" data-act="nomega">${B.noMega?'このターンはメガシンカしない':'このターンにメガシンカする'}</button>`:'';
     const tags=stateTags(a),known=[];
     if(isOp&&a.notChoice&&!a.item)known.push('こだわりアイテムではない(違う技を続けて使った)');
@@ -825,7 +879,7 @@ function sideBox(side){
     <label class="f">持ち物(分かれば)<button class="pickbtn" data-act="oitem">${a.item?esc(itn(a.item))+(a.itemGone?'(使用済み)':''):'不明'}</button></label>`:`<label class="f">持ち物<span class="pickbtn" style="border-style:dashed">${esc(itn(myItem))}</span></label>`}</div>
     ${isOp&&a.item&&isConsumable(a.item)?`<label class="ck"><input type="checkbox" data-sel="gone" ${a.itemGone?'checked':''}>持ち物はもう使った・なくなった</label>`:''}
     <details ${anyBoost?'open':''}><summary>能力変化${anyBoost?'':'(なし)'}</summary><div class="grid2">${Object.keys(BO).map(k=>stepper(side,k,a.boosts[k]||0)).join('')}</div></details>
-    ${isOp?`${lock}<h4>使ってきた技</h4><div class="chips">${a.moves.map(m=>`<button class="chip" data-act="unmove" data-id="${esc(m)}">${esc(mvn(m))} <small>×</small></button>`).join('')}<button class="chip" data-act="addmove">＋ 技を追加</button></div>${usageBox(a)}${inferBox(a)}`:threatList()}
+    ${isOp?`${lock}<h4>使ってきた技</h4><div class="chips">${a.moves.map(m=>`<button class="chip" data-act="unmove" data-id="${esc(m)}">${esc(mvn(m))} <small>×</small></button>`).join('')}<button class="chip" data-act="addmove">＋ 技を追加</button></div>${setBox(a)}${inferBox(a)}`:threatList()}
     <details><summary>状態変化</summary><div class="chips">${Object.entries(VO).map(([k,v])=>`<button class="chip ${a.vol.includes(k)?'on':''}" data-act="vol" data-s="${side}" data-k="${k}">${v}</button>`).join('')}</div></details>`;
   }else body='<p class="note">場に出ているポケモンをタップ</p>';
   const faint=isOp&&a&&a.hp<=0;
@@ -901,10 +955,10 @@ function drawSheet(){const q=kata($('shQ').value.trim());
   const hits=(q?pickItems.filter(it=>it.key.includes(q)):pickItems).slice(0,100);
   $('shL').innerHTML=hits.map(it=>`<button data-pick="${esc(it.id)}"><span>${esc(it.label)}</span><span>${it.right||''}</span></button>`).join('')||'<p class="note">見つかりません</p>';}
 function closeSheet(){closeLayer('sheet');pickCb=null;}
-// 相手のポケモンを選ぶ: 上位勢の対戦でよく見る順。選んだら、空いている次の枠をそのまま続けて選べる
+// 相手のポケモンを選ぶ: 使用率の高い順。選んだら、空いている次の枠をそのまま続けて選べる
 const oppItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).map(k=>{const u=usageOf(k);return{id:k,label:nm(k),right:(u&&u.n?`<small class="note" style="margin:0">よく見る</small> `:'')+types(k),key:kata(nm(k))+' '+k,w:u?u.n:0,num:sp(k).num};}).sort((a,b)=>b.w-a.w||a.num-b.num);
 function openOppSlot(i){
-  openSheet(`相手の${i+1}匹目(上位勢でよく見る順)`,oppItems(),k=>{
+  openSheet(`相手の${i+1}匹目(よく見る順)`,oppItems(),k=>{
     if(S.sampleOpp){S.opp6=Array(6).fill(null);S.sampleOpp=false;}
     S.opp6[i]=k;S.pick=null;rerender();
     const nx=S.opp6.findIndex((x,j)=>!x&&j>i),nx2=nx>=0?nx:S.opp6.findIndex(x=>!x);
@@ -927,7 +981,7 @@ function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fE
   S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;closeForm();rerender();buzz();}
 const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});
-  return pool.map(k=>({id:k,label:mvn(k),right:(sh[k]?`<small class="note" style="margin:0">上位勢 ${pctTxt(sh[k])}</small> `:'')+tchip(D.moves[k].type),key:kata(mvn(k))+' '+k,w:sh[k]||0})).sort((a,b)=>b.w-a.w||a.label.localeCompare(b.label,'ja'));};
+  return pool.map(k=>({id:k,label:mvn(k),right:(sh[k]?`<small class="note" style="margin:0">使用率 ${pctTxt(sh[k])}</small> `:'')+tchip(D.moves[k].type),key:kata(mvn(k))+' '+k,w:sh[k]||0})).sort((a,b)=>b.w-a.w||a.label.localeCompare(b.label,'ja'));};
 const itemItems=()=>[{id:'_none',label:'なし・分からない',key:'なし'}].concat(Object.keys(D.items).map(k=>({id:k,label:itn(k),key:kata(itn(k))+' '+k})).sort((a,b)=>a.label.localeCompare(b.label,'ja')));
 
 // ---------- 記録のフォーム ----------
@@ -940,7 +994,7 @@ function opItemSelect(id,mid){
 function oppMoveOptions(op){
   const u=usageOf(op.species),dmg=x=>D.moves[x]&&D.moves[x].cat!=='Status';
   const seen=op.moves.filter(dmg),more=(u?u.moves.map(([k])=>k):[]).filter(x=>dmg(x)&&!seen.includes(x));
-  return `${seen.length?`<optgroup label="使ってきた技">${seen.map(x=>`<option value="${x}">${esc(mvn(x))}</option>`).join('')}</optgroup>`:''}${more.length?`<optgroup label="上位勢がよく使う技">${more.map(x=>`<option value="${x}">${esc(mvn(x))}</option>`).join('')}</optgroup>`:''}<option value="__other">ほかの技を選ぶ…</option>`;
+  return `${seen.length?`<optgroup label="使ってきた技">${seen.map(x=>`<option value="${x}">${esc(mvn(x))}</option>`).join('')}</optgroup>`:''}${more.length?`<optgroup label="よく使われる技">${more.map(x=>`<option value="${x}">${esc(mvn(x))}</option>`).join('')}</optgroup>`:''}<option value="__other">ほかの技を選ぶ…</option>`;
 }
 // 相手がそのターンにメガシンカしたか(まだメガシンカしておらず、メガシンカできる種族のときだけ)
 function oppMegaSel(id,op,label){
@@ -1430,7 +1484,7 @@ function entryEffects(side,m,mega){
   const foe=side==='me'?oppActive():myActive(),who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた';
   // いかく・ダウンロードなど(特性が分かっているときは rules.js、相手の特性が分からないときは上位勢の9割以上がいかくなら、いかくとみなす)
   if(knownAbility(side,m))msgs.push(...RU.onEntry(side,m,foe,B,mega,who,foeWho));
-  else if(!mega&&ab==='intimidate'&&foe&&foe.hp>0){msgs.push('いかく(上位勢の9割以上)');msgs.push(...RU.boost(side==='me'?'op':'me',foe,{atk:-1},true,foeWho,B,side,m));}
+  else if(!mega&&ab==='intimidate'&&foe&&foe.hp>0){msgs.push('いかく(使用率9割以上)');msgs.push(...RU.boost(side==='me'?'op':'me',foe,{atk:-1},true,foeWho,B,side,m));}
   if(side==='op')B.intimAsk=!mega&&!ab&&sp(m.species).ab.includes('intimidate')&&!m.ability?m.species:null;
   if(msgs.length){addLog(`${side==='me'?'自分':'相手'}の${nm(m.species)}: ${msgs.join('、')}`);setTimeout(()=>toast(msgs.join('、')+'を入れました',2600),200);}
 }

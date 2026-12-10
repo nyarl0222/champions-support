@@ -233,7 +233,11 @@ class BattleState:
     def _reveal_from(self, tags, m):
         fr = tags.get("from", "")
         if fr.startswith("item:"):
-            m.item = to_id(fr[5:])
+            # ゴツゴツメットなど: [of] があれば、持ち物の持ち主はそちら(ダメージを受けた側ではない)
+            holder = m
+            if "of" in tags:
+                _, holder = self.mon(tags["of"])
+            holder.item = to_id(fr[5:])
         elif fr.startswith("ability:"):
             holder = m
             if "of" in tags:

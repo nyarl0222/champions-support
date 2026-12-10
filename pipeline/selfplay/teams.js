@@ -55,10 +55,40 @@ class TeamMaker {
     return to ? this.D.species[to] : null;
   }
 
-  // 上位勢がよく使う型(技4つ・持ち物・特性・性格と能力ポイント)
+  // 全プレイヤーの使用率の統計(D.sets の src が stats)から型を作る: 持ち物は実際の割合、技と振り方はその姿(メガシンカ前/後)のもの
+  buildSetFromStats(base, usedItems) {
+    const D = this.D, s = D.species[base], u = (D.usage || {})[base];
+    const sets = ((D.sets || {})[base] || []).filter(k => k.src === 'stats' || k.src === 'ingame');
+    if (!sets.length || !u) return null;
+    const pool = new Set(s.pool || []);
+    const ok = m => D.moves[m] && (!pool.size || pool.has(m));
+    let item = null;
+    for (const [it] of u.items) if (!usedItems.has(it) && D.items[it]) { item = it; break; }
+    if (!item) item = FALLBACK_ITEMS.find(it => !usedItems.has(it) && D.items[it]) || '';
+    const mf = this.megaFormOf(base, item);
+    const nonMega = sets.filter(k => !k.mega);
+    const k = mf ? sets.find(x => x.mega === Object.keys(D.species).find(id => D.species[id] === mf)) : (nonMega.length ? nonMega.reduce((a, b) => (b.n > a.n ? b : a)) : null);
+    const setK = k || sets[0];
+    const moves = [];
+    for (const [m] of setK.moves) { if (moves.length >= 4) break; if (ok(m) && !moves.includes(m)) moves.push(m); }
+    for (const [m] of u.moves) { if (moves.length >= 4) break; if (ok(m) && !moves.includes(m)) moves.push(m); }
+    if (!moves.length) return null;
+    const abList = (nonMega[0] || {}).abil || u.abil;
+    const ability = (abList.find(([a]) => s.ab.includes(a)) || [s.ab[0]])[0];
+    const sp = setK.spreads && setK.spreads[0];
+    let nature = 'Serious', evs = {hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0};
+    if (sp && D.natures[sp[0]]) { nature = D.natures[sp[0]].en; const v = sp[1]; evs = {hp: v[0], atk: v[1], def: v[2], spa: v[3], spd: v[4], spe: v[5]}; }
+    const set = {name: s.en, species: s.en, item: item ? D.items[item].en : '', ability: s.abEn[s.ab.indexOf(ability)] || ability,
+      moves: moves.map(m => D.moves[m].en), nature, evs, ivs: {hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31}, level: 50, gender: ''};
+    return this.fixSet(set, base, u);
+  }
+
+  // よく使われる型(技4つ・持ち物・特性・性格と能力ポイント)
   buildSet(base, usedItems) {
     const D = this.D, s = D.species[base], u = (D.usage || {})[base];
     if (!s || s.mega || s.battleOnly) return null;
+    const fromStats = this.buildSetFromStats(base, usedItems);
+    if (fromStats) return fromStats;
     const pool = new Set(s.pool || []);
     const ok = m => D.moves[m] && (!pool.size || pool.has(m));
     const obs = (this.obs || {})[base] || [];
