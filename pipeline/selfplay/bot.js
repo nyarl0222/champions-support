@@ -28,6 +28,7 @@ class Bot {
     this.team = team.map(s => this.setInfo(s));
     this.temp = opt.temp || 0; this.eps = opt.eps || 0; this.rng = opt.rng; this.record = opt.record || null; this.cols = opt.cols || null;
     this.pvTemp = opt.pvTemp != null ? opt.pvTemp : this.temp;
+    this.forcePick = opt.forcePick || null;
   }
 
   setInfo(s) {
@@ -46,8 +47,13 @@ class Bot {
 
   // ---- 選出(6匹から3匹と先発) ----
   preview(opSpecies) {
+    // 選出を決めて戦わせるとき(選出の総当たり): forcePick = [先発, 2匹目, 3匹目](パーティの番号)
+    if (this.forcePick) return 'team ' + this.forcePick.map(i => i + 1).join('');
     const {E} = this.pol, CF = this.CF;
     const my = this.team.map(t => t.species);
+    // 選出の勝率モデルがあれば、いちばん勝てる選出(アプリと同じ)
+    const pw = opSpecies.length ? E.pickWin(my, [...new Set(opSpecies)], this.team.map((t, i) => (t.megaTo ? i : -1)).filter(i => i >= 0)) : null;
+    if (pw && pw.length) return 'team ' + pw[0].slots.map(i => i + 1).join('');
     const op6 = opSpecies.length ? opSpecies.concat(Array(Math.max(0, 6 - opSpecies.length)).fill(opSpecies[0])).slice(0, 6) : my;
     let extra = null;
     try { extra = CF.previewFeatures({my: this.team.map(t => ({species: t.species, moves: t.moves, item: t.item, ability: t.ability, set: t.set})), op: op6.map(x => ({species: x}))}); } catch (e) { extra = null; }
@@ -152,6 +158,8 @@ class Bot {
       res = E.rankActions(st, cands, extra);
       try { look = CF.lookahead(scn, this.pol.tau, false); } catch (e) { look = null; }
       res.forEach((r, i) => { r.look = look ? look[i] : NaN; if (look && this.pol.lw) r.score += this.pol.lw * look[i] / 100; });
+      // 2ターン目の見込み(交代先が次のターンに有利か)
+      if (this.pol.l2w) { let c2 = null; try { c2 = CF.lookahead2(scn, this.pol.tau); } catch (e) { c2 = null; } if (c2) res.forEach((r, i) => { r.score += this.pol.l2w * c2[i] / 100; }); }
       wt = E.winTerms(res, look);
       if (wt) res.forEach((r, i) => { r.score += wt[i].term; r.q = wt[i].p; });
       pick = softmaxPick(res.map(r => r.score), this.temp, this.eps, this.rng);

@@ -3,7 +3,8 @@
 # 2. 記録から「この行動を選ぶと勝ちやすいか」(勝率モデル)を学び直す
 # 3. 新しい勝率モデルを入れたボットと今のボットを対戦させ、はっきり勝ち越したときだけ採用する
 # 採用したら status/rl に残し、アプリを公開し直す(次からアプリのおすすめに入る)
-# 4. pipeline/teams/ の自分のパーティを上位勢のパーティと戦わせ、改善点を status/rl/team_report.md にまとめる
+# 4. pipeline/teams/ の自分のパーティを対戦に出てきたパーティと戦わせ、改善点を status/rl/team_report.md にまとめる
+# 5. 自分のパーティ専用の選出の勝率モデル(いろいろな相手の6匹に全部の選出を戦わせて学ぶ)を学び直し、今のやり方より勝てれば採用(status/rl/pick.json)
 # 公開リポジトリなので、GitHub の実行は無料。Claude などのトークンは使わない
 name: 自己対戦で強くする(毎晩)
 
@@ -15,7 +16,7 @@ on:
       minutes:
         description: "使う時間(分)"
         required: false
-        default: "240"
+        default: "195"
 
 permissions:
   contents: write           # 採用した勝率モデル(status/rl)を残すため
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   selfplay:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v6
 
@@ -52,7 +53,9 @@ jobs:
       - name: 自己対戦の記録
         uses: actions/cache@v4
         with:
-          path: pipeline/data/rl/buffer
+          path: |
+            pipeline/data/rl/buffer
+            pipeline/data/rl/pick
           key: rlbuf-${{ github.run_id }}
           restore-keys: rlbuf-
 
@@ -71,7 +74,7 @@ jobs:
 
       - name: 自己対戦 → 学び直し → 対戦で確かめる
         working-directory: pipeline
-        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '240' }}
+        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '195' }}
 
       # 自分のパーティ(pipeline/teams/*.txt。見本の sample_team.txt 以外)を、上位勢のパーティと戦わせて改善点を探す
       - name: 自分のパーティの分析
@@ -80,7 +83,13 @@ jobs:
         run: |
           FMT=$(python3 -c "import json;print(json.load(open('app/data.json'))['format'])")
           REP=""; [ -d "data/replays/$FMT" ] && REP="--replays data/replays/$FMT"
-          node selfplay/analyze.js --minutes 45 $REP --out ../status/rl/team_report || echo "分析はできませんでした"
+          node selfplay/analyze.js --minutes 40 $REP --out ../status/rl/team_report || echo "分析はできませんでした"
+
+      # 自分のパーティ専用の選出の勝率モデル
+      - name: 選出の勝率モデル
+        if: always()
+        working-directory: pipeline
+        run: python tools/pick_cycle.py --minutes 40 --eval-minutes 12 || echo "選出の勝率モデルは作れませんでした"
 
       - name: 結果
         if: always()
@@ -95,8 +104,8 @@ jobs:
           git commit -m "自己対戦 $(TZ=Asia/Tokyo date +%F)" || exit 0
           git pull --rebase || true
           git push
-          # 新しい勝率モデルを採用したときは、すぐにアプリを公開し直す
-          if python3 -c "import json,sys;sys.exit(0 if json.load(open('pipeline/app_build/rl_report.json')).get('accepted') else 1)"; then
+          # 新しいモデルを採用したときは、すぐにアプリを公開し直す
+          if python3 -c "import json,sys;a=lambda f:json.load(open(f)).get('accepted') if __import__('os').path.exists(f) else False;sys.exit(0 if a('pipeline/app_build/rl_report.json') or a('pipeline/app_build/pick_report.json') else 1)"; then
             gh workflow run update.yml
           fi
         env:

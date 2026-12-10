@@ -397,6 +397,9 @@ function pickResult(){
   const order=my.map((_,i)=>i).sort((a,b)=>r.bring[b]-r.bring[a]);
   const {top,megaNote}=withMega(order,r.bring,my.map((_,i)=>i).filter(i=>S.team[i].mega));
   const lead=top.reduce((a,b)=>r.lead[b]>r.lead[a]?b:a,top[0]);
+  // 選出の勝率モデル(このパーティ専用、毎晩の自己対戦で学ぶ)があれば、いちばん勝てる選出をおすすめにする
+  let pw=null;try{pw=E.pickWin(my,[...new Set(op)],S.team.map((t,i)=>t.mega?i:-1).filter(i=>i>=0));}catch(e){console.warn('pickWin',e);}
+  if(pw&&pw.length){const b=pw[0];return{r,order:b.slots.concat(order.filter(i=>!b.slots.includes(i))),top:b.slots.slice(),lead:b.slots[0],megaNote:null,pickWin:pw};}
   return{r,order,top,lead,megaNote};
 }
 // メガシンカ枠: 選出の3匹に、メガストーンを持つポケモンをできるだけ入れる。
@@ -446,7 +449,8 @@ function renderPick(){
     const mn=res.megaNote;
     const megaMsg=!mn?'':mn.kind==='swap'?`<p class="note"><b>メガシンカ枠</b>: メガシンカできる${esc(nm(S.team[mn.in].species))}を入れるため、${esc(nm(S.team[mn.out].species))}と入れ替えています。</p>`
       :`<p class="warn">${esc(nm(S.team[mn.mon].species))}(メガシンカ)は、この相手にはかなり不利なので、メガシンカなしの選出にしています。</p>`;
-    list=megaMsg+res.order.map(i=>{const t=S.team[i],on=S.pick.sel.includes(i),ld=S.pick.lead===i;
+    const pwBox=res.pickWin?`<div class="box" style="margin:0 0 10px"><h3>自己対戦で勝てる選出</h3>${res.pickWin.slice(0,3).map((o,j)=>`<div class="obs"><span><b>${j+1}.</b> ${esc(nm(S.team[o.slots[0]].species))}先発・${o.slots.slice(1).map(k=>esc(nm(S.team[k].species))).join('・')} <b>${pctTxt(o.p)}</b></span><button class="btn sm" data-act="pickopt" data-i="${j}">これにする</button></div>`).join('')}<p class="note">このパーティで、いろいろな相手の6匹に全部の選出(3匹と先発)を戦わせた自己対戦から学んだ勝率の見込みです(ボット同士の数字で、相手のポケモンが分かっている分だけで計算)。下のバーは、上位勢の選出をまねたモデルの選ばれやすさです。</p></div>`:'';
+    list=pwBox+megaMsg+res.order.map(i=>{const t=S.team[i],on=S.pick.sel.includes(i),ld=S.pick.lead===i;
       return `<div class="pk ${on?'sel':''}"><div class="nm">${esc(nm(t.species))} ${types(t.species)} ${t.mega?'<span class="badge g">メガ</span>':''} ${ld?'<span class="badge">先発</span>':''}</div>
       <div class="pact"><button class="btn sm" data-act="psel" data-i="${i}">${on?'外す':'選ぶ'}</button>${on&&!ld?`<button class="btn sm" data-act="plead" data-i="${i}">先発に</button>`:''}</div>
       <div class="meter"><i style="width:${(res.r.bring[i]*100).toFixed(0)}%;background:${on?'var(--acc)':'var(--sub)'}"></i></div>
@@ -459,7 +463,7 @@ function renderPick(){
   $('v-pick').innerHTML=`<h2>相手の6匹</h2>${S.sampleOpp?'<p class="note">見本: 上位の対戦でよく見た6匹を入れてあります。</p>':''}
    <div class="slots">${opSlots}</div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="bulk">名前をまとめて入れる</button><button class="btn sm" data-act="oppclear">相手をクリア</button></div>
    <h2>おすすめの選出</h2><div class="recs">${list}</div>${leadAdvice()}
-   <p class="note">上位プレイヤーの選出をまねたモデルです(検証では3匹中平均2匹が上位勢と一致)。メガストーンを持つポケモンは、かなり不利な相手でなければ選出に入れます。タップで入れ替えられます。</p>
+   <p class="note">${res&&res.pickWin?'おすすめは、このパーティ専用の選出の勝率モデル(自己対戦)で選んでいます。':'上位プレイヤーの選出をまねたモデルです(検証では3匹中平均2匹が上位勢と一致)。'}メガストーンを持つポケモンは、かなり不利な相手でなければ選出に入れます。タップで入れ替えられます。</p>
    <div class="row" style="margin:12px 0"><button class="btn pri" data-act="start" ${ready?'':'disabled'}>この3匹で対戦を始める</button></div>`;
 }
 
@@ -647,6 +651,10 @@ function renderRecs(){
   try{det=CF.lookahead(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30,true);look=det.values;}catch(e){console.warn('lookahead',e);}
   const lw=(D.look||{}).w||0;
   res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;r.look=look?look[i]:null;r.lookTerm=look&&lw?lw*look[i]/100:0;r.score+=r.lookTerm;});
+  // 2ターン目の見込み(交代先が次のターンに有利か。ひんしのあとは、出てすぐの1ターンを戦ったときの見込み)
+  const w2=(D.look||{}).w2||0;let look2=null;
+  if(w2){try{look2=CF.lookahead2(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30);}catch(e){console.warn('lookahead2',e);}}
+  if(look2)res.forEach((r,i)=>{r.look2=look2[i];r.look2Term=w2*look2[i]/100;r.score+=r.look2Term;});
   // 自己対戦で学んだ勝率モデル(毎晩、今の方針に勝ち越したときだけ入れ替わる)
   let wt=null;try{wt=E.winTerms(res,look);}catch(e){console.warn('winTerms',e);}
   if(wt)res.forEach((r,i)=>{r.winP=wt[i].p;r.winTerm=wt[i].term;r.score+=r.winTerm;});
@@ -696,6 +704,7 @@ function renderRecs(){
       }else o.meta.push(`受ける 約<b>${Math.round(r.row.sw_threat_in*100)}%</b>`,`与える 約<b>${Math.round(r.row.sw_offense*100)}%</b>`);
     }
     if(r.look!=null&&Number.isFinite(r.look))o.meta.push(`1ターン後 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
+    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.meta.push(`次のターン <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
     if(r.winP!=null&&Number.isFinite(r.winP))o.meta.push(`自己対戦の勝率 <b>${Math.round(r.winP*100)}%</b>`);
     return o;
   });
@@ -1778,6 +1787,7 @@ document.addEventListener('click',ev=>{
       const j=cs.findIndex(c=>k==='move'?(c.kind==='move'&&c.id===id):(c.kind==='switch'&&String(c.mi)===String(id)));
       if(j>=0)B.dec=(B.dec||[]).concat({t:B.turn,top:cs[0].name,pick:cs[j].name,rank:j+1,p:Math.round(cs[j].p*1000)/1000,forced:!!LAST.forced}).slice(-80);}
     const ctx=useAction(el.dataset.k,el.dataset.id);rerender();if(ctx&&oppActive()&&!S.battle.over)openTurnForm(ctx);}
+  else if(act==='pickopt'){const pr=pickResult(),o=pr&&pr.pickWin&&pr.pickWin[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();}}
   else if(act==='nextgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';rerender();}
   else if(act==='flipres'){const B2=S.battle;B2.over=B2.over==='win'?'lose':'win';if(!B2.recDeleted)saveRecord(B2.over,false);rerender();}
   else if(act==='setres'){const B2=S.battle;B2.over=el.dataset.v;saveRecord(B2.over,false);rerender();}

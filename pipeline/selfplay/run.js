@@ -39,8 +39,8 @@ function playBattle(ctx, g) {
   const battle = new sim.Battle({formatid: format, seed: [g.seed & 0xffff, (g.seed >>> 16) & 0xffff, 7, 11]});
   const recs = {p1: g.record ? [] : null, p2: g.record ? [] : null};
   const bots = {
-    p1: new Bot(app, ctx.policies[g.pol1], g.team1, {temp: g.temp, eps: g.eps, pvTemp: g.pvTemp, rng, record: recs.p1, cols: ctx.cols}),
-    p2: new Bot(app, ctx.policies[g.pol2], g.team2, {temp: g.temp, eps: g.eps, pvTemp: g.pvTemp, rng, record: recs.p2, cols: ctx.cols}),
+    p1: new Bot(app, ctx.policies[g.pol1], g.team1, {temp: g.temp, eps: g.eps, pvTemp: g.pvTemp, rng, record: recs.p1, cols: ctx.cols, forcePick: g.pick1}),
+    p2: new Bot(app, ctx.policies[g.pol2], g.team2, {temp: g.temp, eps: g.eps, pvTemp: g.pvTemp2 != null ? g.pvTemp2 : g.pvTemp, rng, record: recs.p2, cols: ctx.cols, forcePick: g.pick2}),
   };
   battle.setPlayer('p1', {name: 'p1', team: sim.Teams.pack(g.team1)});
   battle.setPlayer('p2', {name: 'p2', team: sim.Teams.pack(g.team2)});

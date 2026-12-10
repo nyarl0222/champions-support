@@ -256,6 +256,7 @@ def main():
     ap.add_argument("--skip-models", action="store_true", help="学習の前に、計算の特徴量づくり用のデータだけ作る")
     ap.add_argument("--look", type=float, default=3.0, help="1ターン先の試算の重み(ボット同士の対戦で決めた値)")
     ap.add_argument("--look-tau", type=float, default=30.0)
+    ap.add_argument("--look2", type=float, default=2.0, help="2ターン目の見込み(交代先が次のターンに有利か)の重み(自己対戦で決めた値)")
     ap.add_argument("--rl", default="../status/rl", help="自己対戦で採用した勝率モデルの置き場所(q.json と rl.json)。なければ使わない")
     args = ap.parse_args()
 
@@ -345,7 +346,7 @@ def main():
         prev_src = data["usageSource"]
         data["usageSource"] = dict(gm, fallback=prev_src)
         print(f"使用率: ゲーム内のバトルデータ {gm['season']} {gm['format']}({len(gu)}種類)")
-    data["look"] = {"w": args.look, "tau": args.look_tau}
+    data["look"] = {"w": args.look, "tau": args.look_tau, "w2": args.look2}
     # 自己対戦で学んだ勝率モデル(毎晩の tools/rl_cycle.py で、今の方針に勝ち越したときだけ入れ替わる)
     q_path, rl_path = os.path.join(args.rl, "q.json"), os.path.join(args.rl, "rl.json")
     rlq = None
@@ -353,6 +354,12 @@ def main():
         rlq = json.load(open(q_path, encoding="utf-8"))
         rl = json.load(open(rl_path, encoding="utf-8"))
         data["rl"] = {"w": rl.get("w", 0), "cols": rlq["cols"], "version": rl.get("version"), "updated": rl.get("updated"), "vsBase": rl.get("vsBase")}
+    # 選出の勝率モデル(自分のパーティ専用。毎晩の自己対戦で学ぶ)
+    pick_path = os.path.join(args.rl, "pick.json")
+    pickm = None
+    if os.path.exists(pick_path):
+        pickm = json.load(open(pick_path, encoding="utf-8"))
+        data["pick"] = {"cols": pickm["cols"], "team": pickm["team"], "oneMega": pickm.get("oneMega", True), "train": pickm.get("train"), "eval": pickm.get("eval")}
     jst = datetime.timezone(datetime.timedelta(hours=9))
     letter = raw["format"].rsplit("reg", 1)[-1].upper()
     fmt_name = args.format_name or (f"シングル Reg {letter[0]}-{letter[1:]}" if len(letter) >= 2 else raw["format"])
@@ -368,6 +375,8 @@ def main():
         models = {k: compact_model(os.path.join(args.models, k + ".txt")) for k in ("battle", "bring", "lead")}
         if rlq:
             models["q"] = rlq["model"]
+        if pickm:
+            models["pick"] = pickm["model"]
         with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
             json.dump(models, f, separators=(",", ":"))
     missing = [s["en"] for s in species.values() if s["ja"] == s["en"]]
