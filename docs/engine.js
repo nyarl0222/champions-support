@@ -295,6 +295,28 @@
     const rows = res.map((r, i) => Object.assign({}, r.row, {look: look && Number.isFinite(look[i]) ? look[i] : NaN}));
     return this.predict('q', rows, rl.cols).map(z => ({p: 1 / (1 + Math.exp(-z)), term: (rl.w || 0) * z}));
   };
+  // 選出の勝率モデル(自分のパーティ専用。毎晩の自己対戦で、いろいろな相手の6匹に全部の選出を戦わせて学ぶ)。
+  // team: 自分のパーティ(種族IDの配列, アプリの並び)、op: 相手のポケモン(種族ID)、megaIdx: メガストーンを持つパーティの番号。
+  // 返り値: [{slots: [先発, 2匹目, 3匹目](パーティの番号), p: 勝率の見込み}](よい順)。パーティがモデルと違えば null
+  P.pickWin = function (team, op, megaIdx) {
+    const pm = this.d.pick, M = this.m.pick;
+    if (!pm || !M || !pm.team || team.length !== 6) return null;
+    const map = team.map(s => pm.team.findIndex(t => t.species === s));
+    if (map.some(i => i < 0) || new Set(map).size !== 6) return null;
+    const ops = new Set(op), rows = [], opts = [];
+    for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) for (let c = b + 1; c < 6; c++) {
+      if (pm.oneMega && megaIdx && [a, b, c].filter(i => megaIdx.includes(i)).length > 1) continue;
+      for (const lead of [a, b, c]) {
+        const r = {}; for (const col of pm.cols) r[col] = 0;
+        for (const i of [a, b, c]) r['in_' + map[i]] = 1;
+        r['lead_' + map[lead]] = 1;
+        for (const sp of ops) if ('op_' + sp in r) r['op_' + sp] = 1;
+        rows.push(r); opts.push([lead].concat([a, b, c].filter(x => x !== lead)));
+      }
+    }
+    const z = this.predict('pick', rows, pm.cols);
+    return opts.map((slots, i) => ({slots, p: 1 / (1 + Math.exp(-z[i]))})).sort((x, y) => y.p - x.p);
+  };
   // extra: 1匹ごとの追加の特徴量(総当たりの相性計算 calcfeat.js の previewFeatures)
   P.rankPreview = function (my, op, extra) {
     const rows = this.previewFeatures(my, op);

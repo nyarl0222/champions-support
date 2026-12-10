@@ -38,10 +38,17 @@ function makePolicy(app, spec) {
   }
   if (rl && spec.qw != null) rl = Object.assign({}, rl, {w: spec.qw});
   if (!rl || !models.q) { delete models.q; rl = null; }
-  const D = Object.assign({}, app.D, {rl});
+  // 選出の勝率モデル: spec.pick にファイル('app' ならアプリに入っているもの)。なければ使わない
+  let pick = null;
+  if (spec.pick === 'app') { pick = app.D.pick || null; }
+  else if (spec.pick) { const pj = JSON.parse(fs.readFileSync(spec.pick, 'utf8')); models.pick = pj.model; pick = {cols: pj.cols, team: pj.team, oneMega: pj.oneMega}; }
+  if (!pick || !models.pick) { delete models.pick; pick = null; }
+  const D = Object.assign({}, app.D, {rl, pick});
   const look = Object.assign({}, app.D.look || {}, spec.lw != null ? {w: spec.lw} : {});
   D.look = look;
-  return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, tau: look.tau || 30, qw: rl ? rl.w : 0, oneMega: !!spec.oneMega};
+  // l2w: 2ターン目の見込み(calcfeat.js の lookahead2)の重み。指定がなければアプリのデータ(look.w2)
+  const l2w = spec.l2w != null ? spec.l2w : (look.w2 || 0);
+  return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, l2w, tau: look.tau || 30, qw: rl ? rl.w : 0, oneMega: !!spec.oneMega};
 }
 
 module.exports = {loadApp, loadSim, makePolicy};

@@ -371,6 +371,91 @@
     if (detail) { det.values = out; return det; }
     return out;
   };
+  // ---- 2ターン目の見込み ----
+  // 1ターン先の試算(lookahead)のあと、場に残ったポケモンどうしでもう1ターン戦ったときの見込み(HPの%差 + 倒す/倒されるの重み)。
+  // 交代はそのターンは相手の攻撃を受けるだけなので、1ターン先の試算だけだと低く出る。交代先が次のターンに有利かどうかをここで見る。
+  // ひんしのあとに出すポケモン(forced)は、相手の攻撃を受けずに出てくるので、出てすぐの1ターンを戦ったときの見込みにする。
+  // 候補と同じ順の配列を返す(交代先が倒されそうなら、その分だけ小さくなる)
+  P.lookahead2 = function (scn, tau) {
+    const out = scn.cands.map(() => 0);
+    const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
+    if (!this.ok(op)) return out;
+    const meConds = F.meConds || {}, opConds = F.opConds || {};
+    const O = this.spec(op), opMoves = this.likelyMoves(op);
+    if (!opMoves.length) return out;
+    const KO = 50, t = tau || 15;
+    const mean = r => r.exact ? r.list.reduce((a, b) => a + b, 0) / r.list.length : (r.min + r.max) / 2;
+    const koP = (r, cur) => cur <= 0 ? 1 : r.exact ? r.list.filter(x => x >= cur).length / r.list.length : (r.min >= cur ? 1 : r.max < cur ? 0 : 0.5);
+    // X(自分の側)と相手が1ターン戦ったとき、X がいちばんよい技を選んだときの見込み。xCur・oCur は今のHP(実数)
+    const duel = (X, xMoves, xCur, oCur) => {
+      if (xCur <= 0) return -KO;
+      const vs = opMoves.map(b => { const r = this.K.rolls(O.spec, X.spec, b, false, F, false); return r ? mean(r) / X.mx * 100 : 0; });
+      const mx = Math.max(0, ...vs);
+      let pb = vs.map(v => Math.exp((v - mx) / t)); const z = pb.reduce((a, b) => a + b, 0) || 1; pb = pb.map(x => x / z);
+      const xHp = xCur / X.mx * 100, oHp = oCur / O.mx * 100;
+      let best = -Infinity;
+      for (const mid of (xMoves.length ? xMoves : [null])) {
+        const m = mid ? this.D.moves[mid] : null; if (mid && !m) continue;
+        let v = 0;
+        opMoves.forEach((b, bi) => {
+          const bm = this.D.moves[b];
+          const first = this.order(X, O, F, meConds, opConds, m ? m.pri || 0 : 0, bm.pri || 0), pF = first === 0.5 ? 0.5 : first;
+          const rb = this.K.rolls(O.spec, X.spec, b, false, F, false);
+          const dB = rb ? Math.min(xHp, mean(rb) / X.mx * 100) : 0, kB = rb ? koP(rb, xCur) : 0;
+          let dA = 0, kA = 0;
+          if (m && m.cat !== 'Status') { const ra = this.K.rolls(X.spec, O.spec, mid, false, F, true); if (ra) { dA = Math.min(oHp, mean(ra) / O.mx * 100); kA = koP(ra, oCur); } }
+          const myDealt = pF * dA + (1 - pF) * (1 - kB) * dA, opDealt = (1 - pF) * dB + pF * (1 - kA) * dB;
+          const myKo = pF * kA + (1 - pF) * (1 - kB) * kA, opKo = (1 - pF) * kB + pF * (1 - kA) * kB;
+          v += pb[bi] * (myDealt - opDealt + KO * (myKo - opKo));
+        });
+        if (v > best) best = v;
+      }
+      return best;
+    };
+    const A = this.ok(me) ? this.spec(me) : null;
+    // このターンの、相手の技の選び方(今の自分の場のポケモンに一番効く技を選びやすい)
+    let pbNow = null, vsNow = null;
+    if (A) {
+      vsNow = opMoves.map(b => { const r = this.K.rolls(O.spec, A.spec, b, false, F, false); return r ? mean(r) / A.mx * 100 : 0; });
+      const mx = Math.max(0, ...vsNow); pbNow = vsNow.map(v => Math.exp((v - mx) / t)); const z = pbNow.reduce((a, b) => a + b, 0) || 1; pbNow = pbNow.map(x => x / z);
+    }
+    scn.cands.forEach((c, i) => {
+      if (c.kind === 'switch') {
+        const b = scn.me.bench[c.b]; if (!this.ok(b)) return;
+        const Bs = this.spec(b); Bs.spec.boosts = {};
+        const hz = this.hazard(b, meConds) / 100 * Bs.mx;
+        // 次のターンに動くときは、メガシンカできるならメガシンカ後の姿(HPは同じ割合)
+        const bf = this.form(b), BO = bf === b ? Bs : this.spec(bf); BO.spec.boosts = {};
+        let cur = Math.max(0, Bs.cur - hz), pSurv = cur > 0 ? 1 : 0;
+        if (!scn.forced && pbNow) {
+          // 交代したターンは、相手の(今の場のポケモン向けの)技を受ける
+          let taken = 0, ko = 0;
+          opMoves.forEach((bmid, bi) => { const r = this.K.rolls(O.spec, Bs.spec, bmid, false, F, false); if (r) { taken += pbNow[bi] * Math.min(cur, mean(r)); ko += pbNow[bi] * koP(r, cur); } });
+          cur = Math.max(1, cur - taken); pSurv *= 1 - ko;
+        }
+        const curF = cur / Bs.mx * BO.mx;
+        out[i] = pSurv * duel(BO, (bf.moves || []).filter(x => this.D.moves[x]), curF, O.cur);
+        return;
+      }
+      if (!A) return;
+      // 技: このターンのあと、両方が残っていれば、同じ組み合わせでもう1ターン
+      const m = this.D.moves[c.id]; if (!m) return;
+      let myLeft = 0, opLeft = 0, both = 0;
+      opMoves.forEach((bmid, bi) => {
+        const bm = this.D.moves[bmid], first = this.order(A, O, F, meConds, opConds, m.pri || 0, bm.pri || 0), pF = first === 0.5 ? 0.5 : first;
+        const rb = this.K.rolls(O.spec, A.spec, bmid, false, F, false), dB = rb ? Math.min(A.cur, mean(rb)) : 0, kB = rb ? koP(rb, A.cur) : 0;
+        let dA = 0, kA = 0;
+        if (m.cat !== 'Status') { const ra = this.K.rolls(A.spec, O.spec, c.id, false, F, true); if (ra) { dA = Math.min(O.cur, mean(ra)); kA = koP(ra, O.cur); } }
+        const myKo = pF * kA + (1 - pF) * (1 - kB) * kA, opKo = (1 - pF) * kB + pF * (1 - kA) * kB;
+        const p = pbNow[bi];
+        both += p * (1 - myKo) * (1 - opKo);
+        myLeft += p * Math.max(1, A.cur - ((1 - pF) * dB + pF * (1 - kA) * dB));
+        opLeft += p * Math.max(1, O.cur - (pF * dA + (1 - pF) * (1 - kB) * dA));
+      });
+      out[i] = both * duel(A, (me.moves || []).filter(x => this.D.moves[x]), myLeft, opLeft);
+    });
+    return out;
+  };
   // 記録から絞り込んだ相手の型のうち、標準の型にいちばん近いもの(対戦時に使う)
   P.repSet = function (species, inf) {
     if (!inf || !inf.combos || !inf.combos.length) return null;
