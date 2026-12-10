@@ -1,9 +1,12 @@
-# 毎日、上位勢の最新リプレイを集めて学び直し、アプリを公開し直す
-name: 毎日のデータ更新と公開
+# 3時間ごとに、上位勢の新しいリプレイを足して学び直し、アプリを公開し直す
+# 学び直すたびに、前回までにいちばんよかった設定と、それを少し変えた設定を比べて、よいほうを残す(続けるほど設定がよくなる)
+# 公開リポジトリなので、GitHub の実行は無料。Claude などのトークンは使わない
+name: データ更新と公開(3時間ごと)
 
 on:
   schedule:
-    - cron: "15 20 * * *"   # 毎日 5:15(日本時間)
+    - cron: "15 20 * * *"   # 毎日 5:15(日本時間)。この回だけ、更新の記録をリポジトリに残す
+    - cron: "15 23,2,5,8,11,14,17 * * *"   # そのほかの3時間ごと(8:15・11:15・14:15・17:15・20:15・23:15・2:15)
   workflow_dispatch:        # Actions 画面の「Run workflow」で、いつでも手動で動かせる
   push:
     branches: [main]        # ファイルを変えたときも公開し直す
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
 
@@ -32,13 +35,20 @@ jobs:
         with:
           node-version: "22"
 
-      # 前の日までに取ったリプレイは取り直さない(Showdownに負担をかけないため)
-      - name: リプレイのキャッシュ
+      # 前に取ったリプレイは取り直さない(Showdownに負担をかけないため)。学習の設定探しの記録も残す
+      - name: リプレイと設定探しのキャッシュ
         uses: actions/cache@v4
         with:
-          path: pipeline/data/replays
+          path: |
+            pipeline/data/replays
+            pipeline/data/tuning.json
           key: replays-${{ github.run_id }}
           restore-keys: replays-
+
+      # キャッシュが消えていても、毎日リポジトリに残している設定探しの記録から続ける
+      - name: 設定探しの記録を戻す
+        run: |
+          if [ ! -f pipeline/data/tuning.json ] && [ -f status/tuning.json ]; then mkdir -p pipeline/data && cp status/tuning.json pipeline/data/tuning.json; fi
 
       # うまくいかなかった日も、画面の変更は公開する(データは今公開しているものを使う)
       - name: 最新のリプレイで学び直す
@@ -48,7 +58,7 @@ jobs:
         run: |
           pip install -r requirements.txt
           mkdir -p app && cp ../docs/engine.js ../docs/calc.js ../docs/infer.js ../docs/calcfeat.js app/
-          python tools/daily_update.py --ps ../pokemon-showdown --pokeapi ../pokeapi_csv
+          python tools/daily_update.py --ps ../pokemon-showdown --pokeapi ../pokeapi_csv --tune-minutes 12
 
       - name: 公開するファイルをそろえる
         run: |
@@ -74,14 +84,16 @@ jobs:
         if: always()
         run: cat pipeline/app_build/daily_report.json || true
 
-      # GitHubは、動きのない公開リポジトリの定期実行を60日で止めるので、毎回小さな記録を残す
+      # GitHubは、動きのない公開リポジトリの定期実行を60日で止めるので、1日1回、小さな記録を残す
       - name: 更新の記録を残す
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 20 * * *'
         run: |
           mkdir -p status
           cp pipeline/app_build/daily_report.json status/last_update.json || echo '{"ok": false}' > status/last_update.json
+          [ -f pipeline/data/tuning.json ] && cp pipeline/data/tuning.json status/tuning.json || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add status/last_update.json
+          git add status/last_update.json status/tuning.json 2>/dev/null || git add status/last_update.json
           git commit -m "データ更新 $(TZ=Asia/Tokyo date +%F)" || exit 0
           git pull --rebase || true
           git push

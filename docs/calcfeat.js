@@ -285,8 +285,19 @@
         const opDealt = (1 - pFirst) * dB + pFirst * (1 - kA) * dB;
         const myKo = pFirst * kA + (1 - pFirst) * (1 - kB) * kA;
         const opKo = (1 - pFirst) * kB + pFirst * (1 - kA) * kB;
-        v += pbi * (myDealt - opDealt + KO * (myKo - opKo));
-        det.per[i].push({move: bmid, p: pbi, first: pFirst, dealt: myDealt, taken: opDealt, ko: myKo, koed: opKo});
+        // 吸収(ドレインパンチなど)・反動・いのちのたま・バインドのダメージ(自分のHP%と相手のHP%で、それぞれ)
+        const side = (fx, dealt, atkMx, defMx, hp, taken, item, cat) => {
+          let x = 0; const hpDealt = dealt / 100 * defMx;
+          if (fx.drain) x += Math.min(hpDealt * fx.drain / atkMx * 100, Math.max(0, 100 - hp + taken));
+          if (fx.recoil) x -= hpDealt * fx.recoil / atkMx * 100;
+          if (item === 'lifeorb' && cat !== 'Status' && dealt > 0) x -= 10;
+          return x;
+        };
+        const fxA = m.fx || {}, fxB = bm.fx || {};
+        const selfA = side(fxA, myDealt, A.mx, O.mx, myHp, opDealt, A.spec.item, m.cat), selfB = side(fxB, opDealt, O.mx, A.mx, opHp, myDealt, O.spec.item, bm.cat);
+        const trapA = m.vol === 'partiallytrapped' && !(op.vol || []).includes('partiallytrapped') && dA > 0 ? (A.spec.item === 'bindingband' ? 100 / 6 : 12.5) * (1 - myKo) : 0;
+        v += pbi * (myDealt - opDealt + KO * (myKo - opKo) + selfA - selfB + trapA);
+        det.per[i].push({move: bmid, p: pbi, first: pFirst, dealt: myDealt, taken: opDealt, ko: myKo, koed: opKo, self: selfA, opSelf: selfB, trap: trapA});
       });
       out[i] = v;
     });

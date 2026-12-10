@@ -6,8 +6,11 @@
 やること:
  1. Showdown を取得・更新して、今のシングル(BSS)のレギュレーションを見つける
  2. チャンピオンズのデータを書き出す
- 3. 今のレギュと1つ前のレギュの上位勢リプレイを取得する
+ 3. 今のレギュと1つ前のレギュ、それより前の同じシリーズのレギュ(M-B・M-A など)の上位勢リプレイを取得する
+    (前のレギュはもう増えないので、一度集めきったら取り直さない)
  4. 学習データを作り、正確なダメージ計算の特徴量を足して学習する
+    行動の学習は全部のレギュ(古いほど軽く)、選出の学習は今と1つ前のレギュだけを使う
+    --tune-minutes を付けると、前回までにいちばんよかった設定とそれを少し変えた設定を比べ、よかった設定を覚えておく
  5. アプリ用のデータ(app/data.json, app/models.json)を作る
 app/ に calc.js・infer.js・calcfeat.js・engine.js(アプリと同じもの)が必要。
  6. Python版とアプリ版の計算が一致するか確かめる
@@ -57,7 +60,11 @@ def detect_formats(ps):
         a, b = regs[-1]
         if b > "A":
             prev = f"gen9championsbssreg{a}{chr(ord(b) - 1)}".lower()
-    return cur, prev, f"シングル Reg {regs[-1][0]}-{regs[-1][1]}"
+    # それより前の同じシリーズ(例: M-D なら M-B・M-A)。Showdownの一覧から消えていても、リプレイは残っている
+    a, b = regs[-1]
+    older = [f"gen9championsbssreg{a}{chr(c)}".lower() for c in range(ord(b) - 2, ord("A") - 1, -1)]
+    older = [f for f in older if f not in (cur, prev)]
+    return cur, prev, f"シングル Reg {regs[-1][0]}-{regs[-1][1]}", older
 
 
 def ensure_pokeapi(folder):
@@ -78,12 +85,16 @@ def main():
     ap.add_argument("--cur-max", type=int, default=3000)
     ap.add_argument("--prev-max", type=int, default=5000)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--older-max", type=int, default=5000, help="それより前のレギュから取る最大件数")
+    ap.add_argument("--older-weight", type=float, default=0.3, help="それより前のレギュの重み")
+    ap.add_argument("--tune-minutes", type=float, default=0, help="学習の設定探しに使う時間(分)")
+    ap.add_argument("--tune-state", default="data/tuning.json")
     args = ap.parse_args()
     py = sys.executable
     report = {"ok": False, "started": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).isoformat()}
     try:
         ensure_showdown(args.ps)
-        cur, prev, fmt_name = detect_formats(args.ps)
+        cur, prev, fmt_name, older = detect_formats(args.ps)
         report.update(format=cur, prevFormat=prev, formatName=fmt_name)
         os.makedirs("data", exist_ok=True)
         os.makedirs("app_build", exist_ok=True)
@@ -109,6 +120,17 @@ def main():
                     open(done, "w").write(datetime.datetime.now().isoformat())
             if glob.glob(f"data/replays/{prev}/*.json"):
                 formats.append(prev)
+        # それより前のレギュ(行動の学習だけに使う)。前のレギュが入っているときだけ
+        older_used = []
+        for fmt in older if len(formats) == 2 else []:
+            done = os.path.join("data", "replays", fmt, ".done")
+            if not os.path.exists(done):
+                if fetch([py, "fetch_replays.py", "--format", fmt, "--min-rating", str(args.min_rating), "--max", str(args.older_max), "--workers", str(args.workers)], fmt) \
+                        and len(glob.glob(f"data/replays/{fmt}/*.json")) >= 300:
+                    open(done, "w").write(datetime.datetime.now().isoformat())
+            if len(glob.glob(f"data/replays/{fmt}/*.json")) >= 300:
+                older_used.append(fmt)
+        formats += older_used
         if warns:
             report["warnings"] = warns
         report["replays"] = {f: len(glob.glob(f"data/replays/{f}/*.json")) for f in formats}
@@ -120,17 +142,23 @@ def main():
         base_app = [py, "tools/build_app_data.py", "--pokeapi", args.pokeapi, "--format-name", fmt_name, "--replays", *usage_dirs]
         run(base_app + ["--skip-models"])
         mr = args.min_rating
-        run([py, "build_dataset.py", "--formats", *formats, "--min-rating", str(mr)])
+        weights = [1.0, 0.5][:min(2, len(formats))] + [args.older_weight] * max(0, len(formats) - 2)
+        ds = lambda r: [py, "build_dataset.py", "--formats", *formats, "--weights", *map(str, weights), "--pv-formats", "2", "--min-rating", str(r)]
+        run(ds(mr))
         meta = json.load(open("data/dataset_meta.json", encoding="utf-8"))
         if meta["n_battle_decisions"] < 5000:
             # データが少ないとき(レギュが変わった直後など)は、少し下のレートまで使う
             mr = args.min_rating - 100
-            run([py, "build_dataset.py", "--formats", *formats, "--min-rating", str(mr)])
+            run(ds(mr))
         run(["node", "tools/calc_features.js"])
-        run([py, "train.py"])
+        tr = [py, "train.py"]
+        if args.tune_minutes > 0:
+            tr += ["--tune-state", args.tune_state, "--tune-minutes", str(args.tune_minutes)]
+        run(tr)
         m = json.load(open("models/meta.json", encoding="utf-8"))
         report.update(minRating=mr, decisions=m["n_decisions"], valTop1=m["val_top1"], valMaxDmg=m["val_top1_maxdmg"],
-                      pvOverlap=m["pv_overlap"], pvLead=m["pv_lead"])
+                      valTop1Cur=m.get("val_top1_cur"), pvOverlap=m["pv_overlap"], pvLead=m["pv_lead"], weights=dict(zip(formats, weights)),
+                      params=m.get("params"), tried=m.get("tried"), bestIteration=m.get("best_iteration"))
         run(base_app)
         run([py, "tools/parity_test.py"])
         run(["node", "tools/parity_test.js"])

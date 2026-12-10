@@ -12,7 +12,7 @@
   const BN = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ', accuracy: '命中', evasion: '回避'};
   const ST = {brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
   const VN = {confusion: 'こんらん', leechseed: 'やどりぎのタネ', taunt: 'ちょうはつ', encore: 'アンコール', yawn: 'あくび', substitute: 'みがわり', flinch: 'ひるみ',
-    partiallytrapped: 'しめつけ', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる'};
+    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる'};
   const WEATHER = {sunnyday: 'sunnyday', raindance: 'raindance', sandstorm: 'sandstorm', snowscape: 'snowscape', snow: 'snowscape', hail: 'snowscape'};
   const id = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const fl = Math.floor;
@@ -28,6 +28,7 @@
   // その分のHPが分からない技(この技が出たターンは、ダメージの記録を残さない)
   const HP_UNKNOWN = new Set(['painsplit', 'strengthsap', 'wish', 'present', 'leechseed_x']);
   const HEAL_BERRY = {sitrusberry: mx => fl(mx / 4), oranberry: () => 10};
+  const TRAP_FOE = new Set(['meanlook', 'block', 'spiderweb', 'spiritshackle', 'anchorshot', 'thousandwaves']);
 
   // ---- 使える条件 ----
   const FIRST_TURN = new Set(['fakeout', 'firstimpression', 'matblock']);
@@ -72,6 +73,34 @@
   P.log = function (t) { if (this.h.log && t) this.h.log(t); };
   P.isProtect = function (mid) { return PROTECT_LIKE.has(mid); };
   P.isSemiInvuln = function (mid) { return SEMI_INVULN.has(mid); };
+  // ---- バインド(しめつけ・ほのおのうず・うずしお・すなじごく・まとわりつく など) ----
+  // 4〜5ターン(ねばりのかぎづめなら7ターン)、ターンの終わりに1/8(しめつけバンドなら1/6)。そのあいだ交代できない
+  P.startTrap = function (side, user, tgt) {
+    tgt.trapN = 0; tgt.trapBand = this.item(side, user) === 'bindingband'; tgt.trapGrip = this.item(side, user) === 'gripclaw'; tgt.trapStill = true;
+  };
+  // 残りのターン(ダメージを受けるターン数) {lo, hi}
+  P.trapLeft = function (m) {
+    if (!m || !(m.vol || []).includes('partiallytrapped')) return null;
+    const n = m.trapN || 0;
+    if (m.trapGrip) return {lo: Math.max(0, 7 - n), hi: Math.max(0, 7 - n)};
+    return {lo: Math.max(0, 4 - n), hi: Math.max(0, 5 - n)};
+  };
+  // 交代できるか(バインド・くろいまなざし・相手の かげふみ・ありじごく・じりょく)
+  P.canSwitch = function (side, m, foeSide, foe) {
+    if (!m || m.hp <= 0) return {ok: true};
+    const t = this.types(m);
+    if (t.includes('Ghost') || this.item(side, m) === 'shedshell') return {ok: true};
+    const v = m.vol || [];
+    if (v.includes('partiallytrapped')) { const l = this.trapLeft(m); return {ok: false, why: `バインド状態(${l ? (l.lo === l.hi ? `あと${l.hi}ターン` : `あと${l.lo}〜${l.hi}ターン`) : ''})`}; }
+    if (v.includes('trapped')) return {ok: false, why: '逃げられない状態'};
+    if (foe && foe.hp > 0) {
+      const fa = this.ab(foeSide, foe);
+      if (fa === 'shadowtag' && this.ab(side, m) !== 'shadowtag') return {ok: false, why: '相手の特性 かげふみ'};
+      if (fa === 'arenatrap' && this.grounded(side, m)) return {ok: false, why: '相手の特性 ありじごく'};
+      if (fa === 'magnetpull' && t.includes('Steel')) return {ok: false, why: '相手の特性 じりょく'};
+    }
+    return {ok: true};
+  };
   P.grounded = function (side, m) {
     if (this.types(m).includes('Flying')) return false;
     if (this.ab(side, m) === 'levitate') return false;
@@ -298,12 +327,14 @@
       if (s.st && foe && foe.hp > 0) { if (this.setStatus(foeSide, foe, s.st, mid, B, foeWho)) { /* 文は setStatus が残す */ } }
       if (s.v && s.v !== 'flinch' && foe && foe.hp > 0 && !(foe.vol || []).includes(s.v)) {
         foe.vol.push(s.v); T.push(`${foeWho}は${VN[s.v] || s.v}状態になった`);
-        if (s.v === 'partiallytrapped') { foe.trapN = 0; foe.trapBand = this.item(side, user) === 'bindingband'; }
+        if (s.v === 'partiallytrapped') this.startTrap(side, user, foe);
       }
     });
     // 変化技の状態異常・状態変化
     if (status && mv.status && foe) this.setStatus(foeSide, foe, mv.status, mid, B, foeWho);
     if (mid === 'rest') { user.status = 'slp'; user.slpN = 0; user.slpMin = 3; user.slpMax = 3; T.push(`${who}はねむってHPが回復した(2ターン ねむる)`); }
+    if (TRAP_FOE.has(mid) && foe && foe.hp > 0 && !(foe.vol || []).includes('trapped') && hit) { foe.vol.push('trapped'); T.push(`${foeWho}は逃げられなくなった`); }
+    if (mid === 'jawlock' && hit && foe && foe.hp > 0) { for (const x of [user, foe]) if (!(x.vol || []).includes('trapped')) x.vol.push('trapped'); T.push('おたがいに逃げられなくなった'); }
     if (mid === 'curse' && this.types(user).includes('Ghost') && foe && foe.hp > 0 && !(foe.vol || []).includes('curse')) { foe.vol.push('curse'); T.push(`${foeWho}は のろわれた`); }
     if (mv.vol && mv.vol !== 'stockpile' && mid !== 'curse') {
       const self = mv.target === 'self';
@@ -311,7 +342,8 @@
       if (tgt && tgt.hp > 0 && !(tgt.vol || []).includes(mv.vol) && !(mv.vol === 'leechseed' && this.types(tgt).includes('Grass'))) {
         tgt.vol.push(mv.vol);
         if (mv.vol === 'yawn') tgt.yawnN = 0;
-        if (mv.vol === 'partiallytrapped') { tgt.trapN = 0; tgt.trapBand = this.item(side, user) === 'bindingband'; }
+        if (mv.vol === 'partiallytrapped') this.startTrap(side, user, tgt);
+        if (mv.vol === 'octolock') { if (!tgt.vol.includes('trapped')) tgt.vol.push('trapped'); }
         if (VN[mv.vol]) T.push(`${self ? who : foeWho}は${VN[mv.vol]}状態になった`);
       }
     }
@@ -332,7 +364,7 @@
     if (mid === 'ceaselessedge' && foe) { const c = B[foeSide].conds; if ((c.spikes || 0) < 3) { c.spikes = (c.spikes || 0) + 1; T.push(`${foeWho}の側にまきびし`); } }
     if (mid === 'stoneaxe' && foe) { const c = B[foeSide].conds; if (!c.stealthrock) { c.stealthrock = 1; T.push(`${foeWho}の側にステルスロック`); } }
     const HAZ = ['stealthrock', 'spikes', 'toxicspikes', 'stickyweb'];
-    if (mid === 'rapidspin' || mid === 'mortalspin') { HAZ.forEach(k => delete B[side].conds[k]); user.vol = (user.vol || []).filter(v => v !== 'leechseed'); T.push(`${who}の側の設置技がなくなった`); }
+    if (mid === 'rapidspin' || mid === 'mortalspin') { HAZ.forEach(k => delete B[side].conds[k]); user.vol = (user.vol || []).filter(v => v !== 'leechseed' && v !== 'partiallytrapped'); T.push(`${who}の側の設置技がなくなった`); }
     if (mid === 'defog') { HAZ.forEach(k => { delete B[side].conds[k]; delete B[foeSide].conds[k]; }); ['reflect', 'lightscreen', 'auroraveil'].forEach(k => delete B[foeSide].conds[k]); T.push('設置技と相手の壁がなくなった'); }
     if (mid === 'tidyup') { HAZ.forEach(k => { delete B[side].conds[k]; delete B[foeSide].conds[k]; }); for (const x of [user, foe]) if (x) x.vol = (x.vol || []).filter(v => v !== 'substitute'); T.push('設置技とみがわりがなくなった'); }
     if (mid === 'courtchange') { const a = B[side].conds, b = B[foeSide].conds; B[side].conds = b; B[foeSide].conds = a; T.push('場の効果を入れ替えた'); }
@@ -455,7 +487,7 @@
     for (const e of evs) {
       if (h <= 0) break;
       const b = h;
-      if (e.unknown) continue;
+      if (e.unknown || (e.maybe && e.use === false)) continue;
       if (e.set != null) h = e.set; else h += e.d;
       h = Math.max(0, Math.min(mx, h));
       if (h !== b) steps.push({k: e.k, b, a: h});
@@ -504,7 +536,11 @@
         if (fab === 'roughskin' || fab === 'ironbarbs') ev.push({k: fab, d: -Math.max(1, fl(mx / 8))});
         if (fit === 'rockyhelmet') ev.push({k: 'rockyhelmet', d: -Math.max(1, fl(mx / 6))});
       }
-      if (fx.drain && dealt > 0) ev.push({k: 'drain', d: Math.max(1, Math.round(dealt * fx.drain * (it === 'bigroot' ? 1.3 : 1)))});
+      if (fx.drain && dealt > 0) {
+        const amt = Math.max(1, Math.round(dealt * fx.drain * (it === 'bigroot' ? 1.3 : 1)));
+        // ヘドロえき: 吸い取ると逆にダメージ
+        if (o.foe && this.ab(o.foeSide, o.foe) === 'liquidooze') { if (!mg) ev.push({k: 'liquidooze', d: -amt}); } else ev.push({k: 'drain', d: amt});
+      }
       if (fx.recoil && dealt > 0 && ab !== 'rockhead' && !mg) ev.push({k: 'recoil', d: -Math.max(1, Math.round(dealt * fx.recoil))});
       if (it === 'shellbell' && dealt > 0) ev.push({k: 'shellbell', d: Math.max(1, fl(dealt / 8))});
       if (it === 'lifeorb' && !mg && !(ab === 'sheerforce' && (fx.sec || []).length)) ev.push({k: 'lifeorb', d: -Math.max(1, fl(mx / 10))});
@@ -551,7 +587,12 @@
     }
     if (m.status === 'brn' && !mg) ev.push({k: 'brn', d: -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))});
     if (vol.includes('curse') && !mg) ev.push({k: 'curse', d: -Math.max(1, fl(mx / 4))});
-    if (vol.includes('partiallytrapped') && !mg) ev.push({k: 'partiallytrapped', d: -Math.max(1, fl(mx / (m.trapBand ? 6 : 8)))});
+    if (vol.includes('partiallytrapped') && !mg) {
+      const n = (m.trapN || 0) + 1, d = -Math.max(1, fl(mx / (m.trapBand ? 6 : 8)));
+      // 4ターン目まで(ねばりのかぎづめは7ターン目まで)は必ず、5ターン目は続いていればダメージ
+      if (m.trapGrip ? n <= 7 : n <= 4) ev.push({k: 'partiallytrapped', d});
+      else if (!m.trapGrip && n === 5) ev.push({k: 'partiallytrapped', d, maybe: true});
+    }
     if (vol.includes('saltcure') && !mg) ev.push({k: 'saltcure', d: -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 4 : 8)))});
     return ev;
   };
@@ -561,8 +602,13 @@
     if (!m || m.hp <= 0) return out;
     const ab = this.ab(side, m);
     if (m.status === 'tox') m.toxN = (m.toxN || 0) + 1;
-    // しめつけ: 4ターン(5ターンのこともある)
-    if ((m.vol || []).includes('partiallytrapped') && (m.trapN = (m.trapN || 0) + 1) >= 4) { m.vol = m.vol.filter(v => v !== 'partiallytrapped'); out.push(`${who}の しめつけが解けた`); }
+    // バインド: 4〜5ターン(ねばりのかぎづめは7ターン)。5ターン目にダメージがなければ、そこで解けている(trapStill)
+    if ((m.vol || []).includes('partiallytrapped')) {
+      const n = m.trapN = (m.trapN || 0) + 1;
+      if (m.trapGrip ? n >= 8 : (n >= 6 || (n === 5 && m.trapStill === false))) { m.vol = m.vol.filter(v => v !== 'partiallytrapped'); out.push(`${who}の バインドが解けた`); }
+    }
+    // たこがため: ターンの終わりに ぼうぎょ・とくぼう -1
+    if ((m.vol || []).includes('octolock')) out.push(...this.boost(side, m, {def: -1, spd: -1}, true, who, B));
     if (m.roosted) { m.typesNow = m.roostPrev || null; delete m.roostPrev; delete m.roosted; }
     if (ab === 'speedboost' && (m.turns_in || 0) >= 1) out.push(...this.boost(side, m, {spe: 1}, false, who, B));
     // あくび: 使われたターンの終わりと、次のターンの終わり(ここでねむる)
@@ -575,7 +621,7 @@
     if (!m.status && (it === 'flameorb' || it === 'toxicorb') && this.setStatus(side, m, it === 'flameorb' ? 'brn' : 'tox', null, B, who)) out.push(`${who}は${it === 'flameorb' ? 'かえんだまで やけど' : 'どくどくだまで もうどく'}になった`);
     return out;
   };
-  Rules.VN = VN; Rules.HP_UNKNOWN = HP_UNKNOWN;
+  Rules.VN = VN; Rules.HP_UNKNOWN = HP_UNKNOWN; Rules.TRAP_FOE = TRAP_FOE;
   Rules.BN = BN; Rules.ST = ST; Rules.PROTECT_LIKE = PROTECT_LIKE; Rules.FIRST_TURN = FIRST_TURN;
   if (typeof module !== 'undefined' && module.exports) module.exports = Rules; else root.Rules = Rules;
 })(typeof self !== 'undefined' ? self : this);

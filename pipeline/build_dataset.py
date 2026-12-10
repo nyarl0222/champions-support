@@ -176,7 +176,7 @@ class Collector:
             self.pv_r.append(self.cur_rating)
         self.pgid += 1
 
-    def process(self, rid, log, min_rating, fmt_weight):
+    def process(self, rid, log, min_rating, fmt_weight, with_pv=True):
         self.cur_rid = rid
         lines = log.split("\n")
         final, first_species, lead = hindsight(lines)
@@ -194,7 +194,7 @@ class Collector:
             if cmd == "start" and not previewed:
                 previewed = True
                 for s in ("p1", "p2"):
-                    if use[s]:
+                    if use[s] and with_pv:
                         self.cur_rating = ratings[s]
                         self.add_preview(st, s, final, first_species, lead, weight[s])
             if st.turn >= 1 and cmd in ("switch", "move", "cant", "faint"):
@@ -239,6 +239,8 @@ def main():
     ap.add_argument("--out", default="data/dataset.npz")
     ap.add_argument("--vocab-size", type=int, default=120)
     ap.add_argument("--limits", nargs="+", type=int, default=None, help="形式ごとに使うリプレイの最大数(0は全部)。レートの高い順に使う")
+    ap.add_argument("--pv-formats", type=int, default=2,
+                    help="選出の学習に使う形式の数(最初から)。選出はその時の流行で変わるので、古いレギュは行動の学習だけに使う")
     args = ap.parse_args()
 
     dex = Dex()
@@ -251,11 +253,14 @@ def main():
             fs = sorted(fs, key=lambda f: -(json.load(open(f, encoding="utf-8")).get("rating") or 0))[:lim]
             fs = sorted(fs)
         print(f"{fmt}: {len(fs)} 件 (重み {w})")
-        files += [(f, w) for f in fs]
+        files += [(f, w, args.formats.index(fmt) < args.pv_formats) for f in fs]
 
     # 選出の特徴量に使う「よく見るポケモン」の一覧を先に作る
     cnt = collections.Counter()
-    for f, _ in files:
+    # (選出に使う形式だけで数える。古いレギュだけにいるポケモンは「その他」)
+    for f, _, pv in files:
+        if not pv:
+            continue
         log = json.load(open(f, encoding="utf-8"))["log"]
         for ln in log.split("\n"):
             if ln.startswith("|poke|"):
@@ -263,9 +268,9 @@ def main():
     op_vocab = [s for s, _ in cnt.most_common(args.vocab_size)]
 
     col = Collector(dex, op_vocab)
-    for i, (f, w) in enumerate(files):
+    for i, (f, w, pv) in enumerate(files):
         d = json.load(open(f, encoding="utf-8"))
-        col.process(d["id"], d["log"], args.min_rating, w)
+        col.process(d["id"], d["log"], args.min_rating, w, pv)
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(files)} 処理")
 
