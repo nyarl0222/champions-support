@@ -13,1190 +13,1340 @@
   ]
  },
  "oneMega": true,
- "date": "2026-12-10 14:43",
+ "date": "2026-12-10 19:20",
  "team": "my_team.txt",
  "format": "gen9championsbssregmd",
- "policyVersion": 1,
- "opponents": 118,
- "opponentsFromReplays": 118,
- "games": 2529,
+ "policyVersion": 2,
+ "opponents": 150,
+ "opponentsFromReplays": 150,
+ "games": 3000,
  "summary": {
-  "n": 2529,
-  "win": 0.6947410043495452,
+  "n": 3000,
+  "win": 0.7468333333333333,
   "mons": {
    "golisopod": {
-    "brought": 1161,
-    "lead": 812,
-    "winBrought": 765,
-    "kos": 1101,
-    "fainted": 765,
-    "mega": 1056,
+    "brought": 1682,
+    "lead": 864,
+    "winBrought": 1267.5,
+    "kos": 1649,
+    "fainted": 758,
+    "mega": 1586,
     "moves": {
-     "firstimpression": 1282,
-     "suckerpunch": 1145,
-     "closecombat": 476,
-     "ironhead": 426
+     "firstimpression": 1365,
+     "closecombat": 1176,
+     "suckerpunch": 1550,
+     "ironhead": 810
     }
    },
    "primarina": {
-    "brought": 1637,
-    "lead": 1145,
-    "winBrought": 1159,
-    "kos": 1463,
-    "fainted": 1119,
+    "brought": 2318,
+    "lead": 1392,
+    "winBrought": 1661,
+    "kos": 2432,
+    "fainted": 1214,
     "mega": 0,
     "moves": {
-     "sparklingaria": 1733,
-     "moonblast": 1787,
-     "aquajet": 511,
-     "flipturn": 29
+     "flipturn": 1177,
+     "moonblast": 3198,
+     "sparklingaria": 2018,
+     "aquajet": 473
     }
    },
    "latios": {
-    "brought": 1029,
-    "lead": 62,
-    "winBrought": 662,
-    "kos": 958,
-    "fainted": 553,
+    "brought": 195,
+    "lead": 76,
+    "winBrought": 126,
+    "kos": 138,
+    "fainted": 132,
     "mega": 0,
     "moves": {
-     "mysticalfire": 119,
-     "lusterpurge": 547,
-     "aurasphere": 514,
-     "dracometeor": 387
+     "lusterpurge": 230,
+     "mysticalfire": 35,
+     "dracometeor": 32,
+     "aurasphere": 15
     }
    },
    "heatran": {
-    "brought": 1135,
-    "lead": 88,
-    "winBrought": 712,
-    "kos": 866,
-    "fainted": 618,
+    "brought": 1801,
+    "lead": 110,
+    "winBrought": 1303.5,
+    "kos": 1501,
+    "fainted": 720,
     "mega": 0,
     "moves": {
-     "flamethrower": 1136,
-     "flashcannon": 1356,
-     "earthpower": 288,
-     "stealthrock": 334
+     "flamethrower": 2069,
+     "earthpower": 415,
+     "flashcannon": 1129,
+     "stealthrock": 152
     }
    },
    "garchomp": {
-    "brought": 1310,
-    "lead": 292,
-    "winBrought": 934,
-    "kos": 1338,
-    "fainted": 902,
-    "mega": 1276,
+    "brought": 1112,
+    "lead": 166,
+    "winBrought": 767,
+    "kos": 1129,
+    "fainted": 644,
+    "mega": 1041,
     "moves": {
-     "powergem": 426,
-     "dracometeor": 1041,
-     "flamethrower": 909,
-     "earthpower": 687
+     "powergem": 587,
+     "dracometeor": 884,
+     "flamethrower": 797,
+     "earthpower": 349
     }
    },
    "meowscarada": {
-    "brought": 664,
-    "lead": 130,
-    "winBrought": 388,
-    "kos": 588,
-    "fainted": 334,
+    "brought": 1070,
+    "lead": 392,
+    "winBrought": 774.5,
+    "kos": 1029,
+    "fainted": 570,
     "mega": 0,
     "moves": {
-     "thunderpunch": 442,
-     "foulplay": 279,
-     "tripleaxel": 157,
-     "lowkick": 198
+     "thunderpunch": 1188,
+     "lowkick": 254,
+     "tripleaxel": 158,
+     "foulplay": 222
     }
    }
   },
   "opp": {
-   "golisopod": {
-    "n": 920,
-    "win": 657,
-    "teams": [
-     73,
-     113,
-     31,
-     117,
-     10,
-     50,
-     102,
-     44,
-     103,
-     63,
-     61,
-     29,
-     3,
-     20,
-     100,
-     97,
-     0,
-     49,
-     16,
-     66,
-     39,
-     30,
-     59,
-     91,
-     95,
-     54,
-     46,
-     35,
-     116,
-     72,
-     65,
-     28,
-     5,
-     98,
-     40,
-     70,
-     60,
-     23,
-     47,
-     96,
-     53,
-     67
-    ]
-   },
-   "latios": {
-    "n": 400,
-    "win": 323,
-    "teams": [
-     73,
-     21,
-     113,
-     68,
-     31,
-     44,
-     29,
-     83,
-     100,
-     81,
-     14,
-     39,
-     1,
-     30,
-     59,
-     76,
-     40,
-     107,
-     70
-    ]
-   },
-   "regieleki": {
-    "n": 193,
-    "win": 172,
-    "teams": [
-     73,
-     44,
-     3,
-     17,
-     27,
-     41,
-     94,
-     30,
-     76,
-     35
-    ]
-   },
-   "charizard": {
-    "n": 164,
-    "win": 153,
-    "teams": [
-     114,
-     71,
-     83,
-     17,
-     69,
-     6,
-     99,
-     92,
-     107
-    ]
-   },
-   "ceruledge": {
-    "n": 48,
-    "win": 47,
-    "teams": [
-     114,
-     33
-    ]
-   },
-   "regidrago": {
-    "n": 24,
-    "win": 23,
-    "teams": [
-     114
-    ]
-   },
-   "araquanid": {
-    "n": 69,
-    "win": 59,
-    "teams": [
-     21,
-     68,
-     69
-    ]
-   },
-   "tatsugiri": {
-    "n": 40,
-    "win": 37,
-    "teams": [
-     21,
-     94
-    ]
-   },
-   "greninja": {
-    "n": 368,
-    "win": 268,
-    "teams": [
-     113,
-     68,
-     87,
-     9,
-     61,
-     93,
-     25,
-     78,
-     86,
-     89,
-     1,
-     15,
-     11,
-     12,
-     92,
-     96,
-     80
-    ]
-   },
-   "primarina": {
-    "n": 460,
-    "win": 206,
-    "teams": [
-     62,
-     111,
-     50,
-     26,
-     75,
-     88,
-     20,
-     97,
-     22,
-     18,
-     82,
-     105,
-     46,
-     116,
-     5,
-     107,
-     85,
-     55,
-     109,
-     51,
-     115
-    ]
-   },
-   "gholdengo": {
-    "n": 118,
-    "win": 80,
-    "teams": [
-     62,
-     42,
-     78,
-     16,
-     89,
-     115
-    ]
-   },
-   "blaziken": {
-    "n": 164,
-    "win": 130,
-    "teams": [
-     62,
-     87,
-     25,
-     97,
-     56,
-     14,
-     18,
-     19,
-     85
-    ]
-   },
-   "grimmsnarl": {
-    "n": 42,
-    "win": 40,
-    "teams": [
-     112,
-     67
-    ]
-   },
-   "dragalge": {
-    "n": 24,
-    "win": 24,
-    "teams": [
-     112
-    ]
-   },
-   "orthworm": {
-    "n": 24,
-    "win": 24,
-    "teams": [
-     112
-    ]
-   },
-   "sylveon": {
-    "n": 24,
-    "win": 24,
-    "teams": [
-     110
-    ]
-   },
-   "garchomp": {
-    "n": 397,
-    "win": 244,
-    "teams": [
-     110,
-     104,
-     24,
-     75,
-     83,
-     52,
-     8,
-     41,
-     33,
-     22,
-     82,
-     101,
-     76,
-     108,
-     57,
-     58,
-     5,
-     4,
-     51,
-     36,
-     2
-    ]
-   },
-   "zangoose": {
-    "n": 88,
-    "win": 87,
-    "teams": [
-     110,
-     49,
-     28,
-     53
-    ]
-   },
-   "mimikyu": {
-    "n": 335,
-    "win": 211,
-    "teams": [
-     111,
-     42,
-     26,
-     43,
-     9,
-     0,
-     52,
-     86,
-     106,
-     91,
-     11,
-     101,
-     92,
-     23,
-     19,
-     85
-    ]
-   },
-   "metagross": {
-    "n": 137,
-    "win": 53,
-    "teams": [
-     111,
-     88,
-     14,
-     27,
-     55,
-     109,
-     77
-    ]
-   },
-   "starmie": {
-    "n": 52,
-    "win": 52,
-    "teams": [
-     104,
-     56
-    ]
-   },
-   "staraptor": {
-    "n": 98,
-    "win": 94,
-    "teams": [
-     104,
-     102,
-     66,
-     7
-    ]
-   },
-   "meganium": {
-    "n": 18,
-    "win": 18,
-    "teams": [
-     31
-    ]
-   },
-   "latias": {
-    "n": 113,
-    "win": 103,
-    "teams": [
-     117,
-     48,
-     9,
-     93,
-     108,
-     74
-    ]
-   },
-   "glimmora": {
-    "n": 54,
-    "win": 38,
-    "teams": [
-     117,
-     63,
-     86
-    ]
-   },
-   "pawmot": {
-    "n": 84,
-    "win": 80,
-    "teams": [
-     71,
-     48,
-     37,
-     45
-    ]
-   },
-   "basculegion": {
-    "n": 363,
-    "win": 280,
-    "teams": [
-     71,
-     48,
-     10,
-     103,
-     8,
-     6,
-     59,
-     54,
-     7,
-     12,
-     99,
-     72,
-     45,
-     74,
-     60,
-     47,
-     79,
-     64,
-     80
-    ]
-   },
-   "grafaiai": {
-    "n": 54,
-    "win": 51,
-    "teams": [
-     10,
-     79
-    ]
-   },
-   "heatran": {
-    "n": 611,
-    "win": 367,
-    "teams": [
-     50,
-     42,
-     103,
-     90,
-     87,
-     29,
-     3,
-     20,
-     25,
-     0,
-     16,
-     52,
-     69,
-     39,
-     27,
-     1,
-     91,
-     11,
-     101,
-     65,
-     98,
-     40,
-     23,
-     116,
-     96,
-     55,
-     51,
-     36,
-     2
-    ]
-   },
-   "grapploct": {
+   "espathra": {
     "n": 30,
-    "win": 30,
+    "win": 26,
     "teams": [
-     102
+     139
     ]
    },
-   "salamence": {
-    "n": 68,
-    "win": 46,
+   "golisopod": {
+    "n": 923,
+    "win": 636.5,
     "teams": [
-     26,
-     106,
-     45,
-     115
-    ]
-   },
-   "lopunny": {
-    "n": 38,
-    "win": 16,
-    "teams": [
-     24,
-     57
-    ]
-   },
-   "corviknight": {
-    "n": 80,
-    "win": 52,
-    "teams": [
-     24,
-     56,
-     38,
-     22
-    ]
-   },
-   "cinderace": {
-    "n": 113,
-    "win": 51,
-    "teams": [
-     75,
-     88,
+     139,
+     101,
+     52,
      54,
-     28,
-     47,
-     77
-    ]
-   },
-   "gyarados": {
-    "n": 120,
-    "win": 57,
-    "teams": [
-     63,
-     43,
+     68,
+     83,
+     69,
+     23,
+     111,
+     126,
+     108,
+     13,
+     75,
+     53,
+     93,
+     118,
+     8,
+     14,
+     135,
+     105,
      81,
-     41,
+     37,
+     67,
+     115,
      65,
-     19
-    ]
-   },
-   "mawile": {
-    "n": 32,
-    "win": 0,
-    "teams": [
-     90
+     31,
+     73,
+     40,
+     35,
+     98,
+     129,
+     55,
+     44,
+     5,
+     64,
+     24,
+     130,
+     90,
+     19,
+     30,
+     134,
+     112,
+     72,
+     36,
+     71,
+     38,
+     145,
+     27
     ]
    },
    "venusaur": {
-    "n": 27,
-    "win": 21,
+    "n": 159,
+    "win": 124,
     "teams": [
-     43
+     139,
+     138,
+     22,
+     124,
+     2,
+     145,
+     91
     ]
    },
-   "torkoal": {
-    "n": 18,
-    "win": 18,
+   "toxapex": {
+    "n": 66,
+    "win": 59,
     "teams": [
-     61
+     101,
+     100,
+     130,
+     88
     ]
    },
-   "glalie": {
+   "grimmsnarl": {
     "n": 32,
-    "win": 32,
+    "win": 27,
     "teams": [
-     37
+     101,
+     69
     ]
    },
-   "porygonz": {
-    "n": 56,
-    "win": 56,
+   "greninja": {
+    "n": 232,
+    "win": 189,
     "teams": [
-     37,
-     17
-    ]
-   },
-   "archaludon": {
-    "n": 216,
-    "win": 154,
-    "teams": [
-     93,
-     78,
-     8,
-     84,
-     106,
-     6,
-     12,
-     72,
-     4,
-     64,
-     80
-    ]
-   },
-   "toxicroak": {
-    "n": 31,
-    "win": 8,
-    "teams": [
-     100
-    ]
-   },
-   "hydreigon": {
-    "n": 57,
-    "win": 46,
-    "teams": [
-     49,
-     58,
+     114,
+     61,
+     137,
+     59,
+     62,
+     70,
+     57,
+     39,
+     17,
      77
     ]
    },
-   "chesnaught": {
+   "araquanid": {
     "n": 62,
-    "win": 35,
+    "win": 58,
     "teams": [
-     81,
-     32
-    ]
-   },
-   "houndstone": {
-    "n": 32,
-    "win": 21,
-    "teams": [
-     32
-    ]
-   },
-   "tyranitar": {
-    "n": 65,
-    "win": 53,
-    "teams": [
-     32,
-     35,
-     74
-    ]
-   },
-   "clefable": {
-    "n": 20,
-    "win": 17,
-    "teams": [
-     38
-    ]
-   },
-   "excadrill": {
-    "n": 20,
-    "win": 17,
-    "teams": [
-     38
-    ]
-   },
-   "skarmory": {
-    "n": 30,
-    "win": 30,
-    "teams": [
-     66
-    ]
-   },
-   "terrakion": {
-    "n": 16,
-    "win": 16,
-    "teams": [
-     84
-    ]
-   },
-   "banette": {
-    "n": 16,
-    "win": 16,
-    "teams": [
-     84
-    ]
-   },
-   "snorlax": {
-    "n": 35,
-    "win": 10,
-    "teams": [
+     114,
      89,
-     109
-    ]
-   },
-   "slowking": {
-    "n": 38,
-    "win": 38,
-    "teams": [
-     94,
-     46
-    ]
-   },
-   "jolteon": {
-    "n": 32,
-    "win": 20,
-    "teams": [
-     13
-    ]
-   },
-   "vaporeon": {
-    "n": 32,
-    "win": 20,
-    "teams": [
-     13
-    ]
-   },
-   "umbreon": {
-    "n": 98,
-    "win": 66,
-    "teams": [
-     13,
-     105,
-     57,
-     4
-    ]
-   },
-   "sneasler": {
-    "n": 24,
-    "win": 24,
-    "teams": [
-     33
-    ]
-   },
-   "rillaboom": {
-    "n": 60,
-    "win": 49,
-    "teams": [
-     18,
-     108,
-     34,
-     2
-    ]
-   },
-   "vivillon": {
-    "n": 30,
-    "win": 30,
-    "teams": [
-     15
-    ]
-   },
-   "tauros": {
-    "n": 30,
-    "win": 30,
-    "teams": [
-     15
-    ]
-   },
-   "espathra": {
-    "n": 24,
-    "win": 23,
-    "teams": [
-     95
-    ]
-   },
-   "talonflame": {
-    "n": 24,
-    "win": 23,
-    "teams": [
-     95
-    ]
-   },
-   "swampert": {
-    "n": 28,
-    "win": 18,
-    "teams": [
-     105
-    ]
-   },
-   "zoroark": {
-    "n": 10,
-    "win": 10,
-    "teams": [
      7
     ]
    },
-   "armarouge": {
-    "n": 12,
-    "win": 12,
+   "zangoose": {
+    "n": 299,
+    "win": 292,
+    "teams": [
+     114,
+     86,
+     13,
+     118,
+     57,
+     42,
+     17,
+     55,
+     89,
+     146,
+     128,
+     72,
+     71,
+     147
+    ]
+   },
+   "pelipper": {
+    "n": 58,
+    "win": 36,
+    "teams": [
+     52,
+     126,
+     60
+    ]
+   },
+   "basculegion": {
+    "n": 479,
+    "win": 305.5,
+    "teams": [
+     52,
+     141,
+     54,
+     103,
+     61,
+     66,
+     11,
+     110,
+     113,
+     28,
+     8,
+     14,
+     104,
+     116,
+     85,
+     58,
+     39,
+     102,
+     132,
+     30,
+     56,
+     72,
+     80,
+     27,
+     91,
+     32
+    ]
+   },
+   "archaludon": {
+    "n": 286,
+    "win": 206,
+    "teams": [
+     141,
+     47,
+     126,
+     66,
+     110,
+     116,
+     39,
+     102,
+     10,
+     140,
+     30,
+     133,
+     60,
+     48
+    ]
+   },
+   "garchomp": {
+    "n": 521,
+    "win": 427,
+    "teams": [
+     141,
+     16,
+     50,
+     47,
+     29,
+     74,
+     121,
+     26,
+     0,
+     42,
+     116,
+     63,
+     102,
+     144,
+     94,
+     78,
+     106,
+     84,
+     88,
+     109,
+     60,
+     51,
+     48,
+     3,
+     97,
+     32
+    ]
+   },
+   "machamp": {
+    "n": 22,
+    "win": 20,
+    "teams": [
+     16
+    ]
+   },
+   "charizard": {
+    "n": 328,
+    "win": 268,
+    "teams": [
+     16,
+     103,
+     122,
+     86,
+     79,
+     110,
+     113,
+     22,
+     119,
+     49,
+     95,
+     120,
+     132,
+     82,
+     56,
+     20,
+     7
+    ]
+   },
+   "scolipede": {
+    "n": 30,
+    "win": 30,
+    "teams": [
+     50
+    ]
+   },
+   "latias": {
+    "n": 72,
+    "win": 50,
+    "teams": [
+     50,
+     80,
+     48
+    ]
+   },
+   "goodra": {
+    "n": 64,
+    "win": 40,
+    "teams": [
+     54,
+     118,
+     124
+    ]
+   },
+   "gyarados": {
+    "n": 205,
+    "win": 125,
+    "teams": [
+     138,
+     111,
+     43,
+     81,
+     37,
+     2,
+     94,
+     146,
+     3
+    ]
+   },
+   "mimikyu": {
+    "n": 208,
+    "win": 153,
+    "teams": [
+     138,
+     13,
+     74,
+     105,
+     70,
+     0,
+     24,
+     90,
+     20
+    ]
+   },
+   "primarina": {
+    "n": 824,
+    "win": 529.5,
+    "teams": [
+     47,
+     136,
+     1,
+     83,
+     131,
+     87,
+     23,
+     108,
+     122,
+     15,
+     75,
+     53,
+     74,
+     135,
+     105,
+     121,
+     143,
+     100,
+     115,
+     63,
+     119,
+     124,
+     31,
+     125,
+     98,
+     107,
+     55,
+     144,
+     44,
+     10,
+     148,
+     5,
+     96,
+     19,
+     78,
+     12,
+     9,
+     106,
+     27,
+     92,
+     123
+    ]
+   },
+   "lopunny": {
+    "n": 18,
+    "win": 16,
+    "teams": [
+     29
+    ]
+   },
+   "corviknight": {
+    "n": 215,
+    "win": 179,
+    "teams": [
+     29,
+     86,
+     25,
+     95,
+     120,
+     96,
+     106,
+     149,
+     147,
+     97,
+     91
+    ]
+   },
+   "heatran": {
+    "n": 637,
+    "win": 458,
+    "teams": [
+     136,
+     68,
+     83,
+     69,
+     111,
+     75,
+     76,
+     8,
+     135,
+     59,
+     121,
+     26,
+     57,
+     0,
+     67,
+     63,
+     65,
+     21,
+     31,
+     73,
+     18,
+     35,
+     144,
+     5,
+     64,
+     24,
+     130,
+     90,
+     12,
+     112,
+     33,
+     7
+    ]
+   },
+   "mawile": {
+    "n": 26,
+    "win": 26,
+    "teams": [
+     136
+    ]
+   },
+   "cinderace": {
+    "n": 184,
+    "win": 131,
+    "teams": [
+     1,
+     87,
+     14,
+     125,
+     41,
+     133,
+     77,
+     71,
+     46
+    ]
+   },
+   "metagross": {
+    "n": 178,
+    "win": 106,
+    "teams": [
+     1,
+     87,
+     15,
+     21,
+     107,
+     96,
+     12,
+     20
+    ]
+   },
+   "sableye": {
+    "n": 20,
+    "win": 13,
     "teams": [
      99
     ]
    },
-   "kingambit": {
-    "n": 42,
-    "win": 28,
+   "dragonite": {
+    "n": 285,
+    "win": 234,
     "teams": [
-     58,
+     99,
+     66,
+     76,
+     28,
+     104,
+     117,
+     100,
+     85,
+     125,
      98,
-     36
+     107,
+     10,
+     128,
+     9,
+     84,
+     46
     ]
    },
-   "toxapex": {
-    "n": 40,
-    "win": 35,
+   "snorlax": {
+    "n": 84,
+    "win": 75,
     "teams": [
-     70,
-     67
+     99,
+     142,
+     148,
+     56
     ]
    },
-   "pelipper": {
-    "n": 22,
-    "win": 22,
+   "porygonz": {
+    "n": 96,
+    "win": 89,
     "teams": [
-     60
+     68,
+     79,
+     34,
+     49,
+     129
     ]
    },
-   "registeel": {
-    "n": 28,
-    "win": 28,
+   "swampert": {
+    "n": 14,
+    "win": 14,
     "teams": [
-     79
+     131
     ]
    },
-   "goodra": {
-    "n": 22,
-    "win": 22,
+   "skeledirge": {
+    "n": 14,
+    "win": 14,
     "teams": [
-     53
+     131
+    ]
+   },
+   "pawmot": {
+    "n": 96,
+    "win": 67,
+    "teams": [
+     103,
+     11,
+     34,
+     82,
+     32
+    ]
+   },
+   "glimmora": {
+    "n": 101,
+    "win": 78,
+    "teams": [
+     23,
+     43,
+     137,
+     81,
+     134
     ]
    },
    "kangaskhan": {
-    "n": 12,
-    "win": 12,
+    "n": 40,
+    "win": 31,
     "teams": [
-     64
+     61,
+     49
+    ]
+   },
+   "regieleki": {
+    "n": 196,
+    "win": 146,
+    "teams": [
+     108,
+     25,
+     79,
+     93,
+     67,
+     115,
+     21,
+     73,
+     94,
+     64,
+     41
+    ]
+   },
+   "lucario": {
+    "n": 24,
+    "win": 24,
+    "teams": [
+     43
+    ]
+   },
+   "salamence": {
+    "n": 136,
+    "win": 88,
+    "teams": [
+     11,
+     143,
+     142,
+     4,
+     18,
+     33,
+     133,
+     92
+    ]
+   },
+   "latios": {
+    "n": 121,
+    "win": 76,
+    "teams": [
+     122,
+     15,
+     59,
+     95,
+     35,
+     134,
+     36
+    ]
+   },
+   "tatsugiri": {
+    "n": 76,
+    "win": 72,
+    "teams": [
+     25,
+     89,
+     41,
+     147
+    ]
+   },
+   "kingambit": {
+    "n": 215,
+    "win": 191,
+    "teams": [
+     137,
+     22,
+     70,
+     117,
+     65,
+     132,
+     82,
+     149,
+     77,
+     51,
+     46
+    ]
+   },
+   "slowking": {
+    "n": 84,
+    "win": 83,
+    "teams": [
+     53,
+     26,
+     2,
+     44,
+     97
+    ]
+   },
+   "tyranitar": {
+    "n": 53,
+    "win": 27,
+    "teams": [
+     93,
+     85,
+     80,
+     45
+    ]
+   },
+   "maushold": {
+    "n": 52,
+    "win": 41,
+    "teams": [
+     113,
+     62
+    ]
+   },
+   "blastoise": {
+    "n": 35,
+    "win": 33,
+    "teams": [
+     76
+    ]
+   },
+   "noivern": {
+    "n": 24,
+    "win": 16,
+    "teams": [
+     127
     ]
    },
    "empoleon": {
-    "n": 10,
-    "win": 7,
+    "n": 24,
+    "win": 16,
+    "teams": [
+     127
+    ]
+   },
+   "barbaracle": {
+    "n": 24,
+    "win": 16,
+    "teams": [
+     127
+    ]
+   },
+   "aegislash": {
+    "n": 52,
+    "win": 43,
+    "teams": [
+     28,
+     142,
+     128
+    ]
+   },
+   "tauros": {
+    "n": 28,
+    "win": 28,
+    "teams": [
+     62
+    ]
+   },
+   "jolteon": {
+    "n": 26,
+    "win": 26,
+    "teams": [
+     6
+    ]
+   },
+   "vaporeon": {
+    "n": 26,
+    "win": 26,
+    "teams": [
+     6
+    ]
+   },
+   "flareon": {
+    "n": 26,
+    "win": 26,
+    "teams": [
+     6
+    ]
+   },
+   "glalie": {
+    "n": 26,
+    "win": 25,
     "teams": [
      34
     ]
    },
-   "barbaracle": {
-    "n": 10,
-    "win": 7,
+   "chesnaught": {
+    "n": 24,
+    "win": 18,
     "teams": [
-     34
+     37,
+     45
+    ]
+   },
+   "registeel": {
+    "n": 36,
+    "win": 36,
+    "teams": [
+     104,
+     58
+    ]
+   },
+   "dondozo": {
+    "n": 28,
+    "win": 20,
+    "teams": [
+     143,
+     88
+    ]
+   },
+   "clefable": {
+    "n": 40,
+    "win": 36,
+    "teams": [
+     117,
+     149
+    ]
+   },
+   "conkeldurr": {
+    "n": 28,
+    "win": 28,
+    "teams": [
+     42
+    ]
+   },
+   "indeedee": {
+    "n": 20,
+    "win": 14,
+    "teams": [
+     119
+    ]
+   },
+   "scovillain": {
+    "n": 26,
+    "win": 26,
+    "teams": [
+     58,
+     140
+    ]
+   },
+   "ceruledge": {
+    "n": 30,
+    "win": 25,
+    "teams": [
+     4,
+     9
+    ]
+   },
+   "sneasler": {
+    "n": 30,
+    "win": 19,
+    "teams": [
+     4,
+     112
+    ]
+   },
+   "gholdengo": {
+    "n": 51,
+    "win": 41,
+    "teams": [
+     17,
+     78
+    ]
+   },
+   "bellibolt": {
+    "n": 42,
+    "win": 42,
+    "teams": [
+     40,
+     38
+    ]
+   },
+   "grapploct": {
+    "n": 24,
+    "win": 24,
+    "teams": [
+     40
+    ]
+   },
+   "toxtricity": {
+    "n": 22,
+    "win": 22,
+    "teams": [
+     18
+    ]
+   },
+   "hippowdon": {
+    "n": 46,
+    "win": 42,
+    "teams": [
+     129,
+     19
+    ]
+   },
+   "regidrago": {
+    "n": 18,
+    "win": 18,
+    "teams": [
+     120
+    ]
+   },
+   "gengar": {
+    "n": 40,
+    "win": 40,
+    "teams": [
+     148,
+     109
+    ]
+   },
+   "blaziken": {
+    "n": 12,
+    "win": 12,
+    "teams": [
+     146
+    ]
+   },
+   "zoroark": {
+    "n": 14,
+    "win": 14,
+    "teams": [
+     140
+    ]
+   },
+   "milotic": {
+    "n": 20,
+    "win": 8,
+    "teams": [
+     33
+    ]
+   },
+   "starmie": {
+    "n": 18,
+    "win": 18,
+    "teams": [
+     84
+    ]
+   },
+   "umbreon": {
+    "n": 16,
+    "win": 12,
+    "teams": [
+     109
+    ]
+   },
+   "wyrdeer": {
+    "n": 12,
+    "win": 12,
+    "teams": [
+     36
+    ]
+   },
+   "gardevoir": {
+    "n": 22,
+    "win": 3,
+    "teams": [
+     3
+    ]
+   },
+   "hatterene": {
+    "n": 18,
+    "win": 18,
+    "teams": [
+     51
+    ]
+   },
+   "skarmory": {
+    "n": 18,
+    "win": 18,
+    "teams": [
+     38
+    ]
+   },
+   "torkoal": {
+    "n": 16,
+    "win": 14,
+    "teams": [
+     145
+    ]
+   },
+   "houndstone": {
+    "n": 6,
+    "win": 5,
+    "teams": [
+     45
+    ]
+   },
+   "tinkaton": {
+    "n": 9,
+    "win": 1,
+    "teams": [
+     92
     ]
    }
   },
   "oppTeam": {},
-  "turns": 10.194147884539344
+  "turns": 9.818333333333333
  },
  "stage1": [
   {
-   "label": "ヒードラン: だいちのちから → ちょうはつ",
+   "label": "ヒードラン: ステルスロック → マグマストーム",
    "kind": "move",
-   "key": "mv:heatran:earthpower>taunt",
-   "n": 530,
-   "diff": 0.0302,
-   "se": 0.0119,
-   "win": 0.7311
-  },
-  {
-   "label": "ヒードラン: だいちのちから → ふんえん",
-   "kind": "move",
-   "key": "mv:heatran:earthpower>lavaplume",
-   "n": 520,
-   "diff": 0.0269,
-   "se": 0.0121,
-   "win": 0.7317
-  },
-  {
-   "label": "ヒードラン: ふうせん → こだわりスカーフ",
-   "kind": "item",
-   "key": "it:heatran:airballoon>choicescarf",
-   "n": 520,
-   "diff": 0.025,
-   "se": 0.0155,
-   "win": 0.7298
-  },
-  {
-   "label": "ヒードラン: だいちのちから → マグマストーム",
-   "kind": "move",
-   "key": "mv:heatran:earthpower>magmastorm",
-   "n": 520,
-   "diff": 0.0221,
-   "se": 0.0122,
-   "win": 0.7269
-  },
-  {
-   "label": "ラティオス: マジカルフレイム → 10まんボルト",
-   "kind": "move",
-   "key": "mv:latios:mysticalfire>thunderbolt",
-   "n": 520,
-   "diff": 0.0135,
-   "se": 0.0092,
-   "win": 0.7183
-  },
-  {
-   "label": "ラティオス: こだわりメガネ → いのちのたま",
-   "kind": "item",
-   "key": "it:latios:choicespecs>lifeorb",
-   "n": 530,
-   "diff": 0.0123,
-   "se": 0.0162,
-   "win": 0.7132
-  },
-  {
-   "label": "選出: メガストーン持ちを2匹選ぶことも許す",
-   "kind": "rule",
-   "key": "rule:mega",
-   "n": 520,
+   "key": "mv:heatran:stealthrock>magmastorm",
+   "n": 786,
    "diff": 0.0115,
-   "se": 0.0147,
-   "win": 0.7163
-  },
-  {
-   "label": "ヒードラン: すばやさに振り切る(H31 C32 S3 → H2 C32 S32)",
-   "kind": "ev",
-   "key": "ev:heatran:spe",
-   "n": 530,
-   "diff": 0.0113,
-   "se": 0.0146,
-   "win": 0.7123
-  },
-  {
-   "label": "ガブリアス: パワージェム → だいもんじ",
-   "kind": "move",
-   "key": "mv:garchomp:powergem>fireblast",
-   "n": 530,
-   "diff": 0.0075,
-   "se": 0.0089,
-   "win": 0.7085
-  },
-  {
-   "label": "ガブリアス: パワージェム → みがわり",
-   "kind": "move",
-   "key": "mv:garchomp:powergem>substitute",
-   "n": 518,
-   "diff": 0.0058,
-   "se": 0.0075,
-   "win": 0.7095
-  },
-  {
-   "label": "ヒードラン: ふうせん → たべのこし",
-   "kind": "item",
-   "key": "it:heatran:airballoon>leftovers",
-   "n": 530,
-   "diff": 0.0057,
-   "se": 0.015,
-   "win": 0.7066
-  },
-  {
-   "label": "アシレーヌ: アクアジェット → なみのり",
-   "kind": "move",
-   "key": "mv:primarina:aquajet>surf",
-   "n": 532,
-   "diff": 0.0009,
-   "se": 0.0102,
-   "win": 0.703
-  },
-  {
-   "label": "ラティオス: マジカルフレイム → れいとうビーム",
-   "kind": "move",
-   "key": "mv:latios:mysticalfire>icebeam",
-   "n": 520,
-   "diff": 0,
-   "se": 0.0086,
-   "win": 0.7048
-  },
-  {
-   "label": "ラティオス: マジカルフレイム → サイコキネシス",
-   "kind": "move",
-   "key": "mv:latios:mysticalfire>psychic",
-   "n": 531,
-   "diff": 0,
-   "se": 0.0084,
-   "win": 0.7015
-  },
-  {
-   "label": "ガブリアス: パワージェム → りゅうのはどう",
-   "kind": "move",
-   "key": "mv:garchomp:powergem>dragonpulse",
-   "n": 518,
-   "diff": -0.0019,
    "se": 0.0064,
-   "win": 0.7017
+   "win": 0.7608
   },
   {
-   "label": "アシレーヌ: アクアジェット → アンコール",
+   "label": "マスカーニャ: トリプルアクセル → ふいうち",
    "kind": "move",
-   "key": "mv:primarina:aquajet>encore",
-   "n": 532,
-   "diff": -0.0066,
-   "se": 0.0093,
-   "win": 0.6955
-  },
-  {
-   "label": "アシレーヌ: アクアジェット → めいそう",
-   "kind": "move",
-   "key": "mv:primarina:aquajet>calmmind",
-   "n": 520,
-   "diff": -0.0067,
-   "se": 0.0095,
-   "win": 0.6981
-  },
-  {
-   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
-   "kind": "ev",
-   "key": "ev:golisopod:spe",
-   "n": 520,
-   "diff": -0.0163,
-   "se": 0.0161,
-   "win": 0.6885
+   "key": "mv:meowscarada:tripleaxel>suckerpunch",
+   "n": 764,
+   "diff": 0.0105,
+   "se": 0.0103,
+   "win": 0.7618
   },
   {
    "label": "マスカーニャ: トリプルアクセル → トリックフラワー",
    "kind": "move",
    "key": "mv:meowscarada:tripleaxel>flowertrick",
-   "n": 530,
-   "diff": -0.017,
-   "se": 0.0137,
-   "win": 0.684
+   "n": 768,
+   "diff": 0.0104,
+   "se": 0.0097,
+   "win": 0.7604
   },
   {
-   "label": "アシレーヌ: すばやさに振り切る(H32 B20 C14 → H20 C14 S32)",
-   "kind": "ev",
-   "key": "ev:primarina:spe",
-   "n": 532,
-   "diff": -0.0188,
-   "se": 0.0176,
-   "win": 0.6833
-  },
-  {
-   "label": "グソクムシャ: アイアンヘッド → つるぎのまい",
+   "label": "ヒードラン: ステルスロック → ふんえん",
    "kind": "move",
-   "key": "mv:golisopod:ironhead>swordsdance",
-   "n": 520,
-   "diff": -0.0212,
-   "se": 0.015,
-   "win": 0.6837
-  },
-  {
-   "label": "マスカーニャ: トリプルアクセル → とんぼがえり",
-   "kind": "move",
-   "key": "mv:meowscarada:tripleaxel>uturn",
-   "n": 530,
-   "diff": -0.0226,
-   "se": 0.0136,
-   "win": 0.6783
-  },
-  {
-   "label": "アシレーヌ: こうげきに振り切る(H32 B20 C14 → H20 A32 C14)",
-   "kind": "ev",
-   "key": "ev:primarina:atk",
-   "n": 520,
-   "diff": -0.0231,
-   "se": 0.0176,
-   "win": 0.6817
+   "key": "mv:heatran:stealthrock>lavaplume",
+   "n": 766,
+   "diff": 0.0065,
+   "se": 0.0043,
+   "win": 0.7585
   },
   {
    "label": "マスカーニャ: トリプルアクセル → はたきおとす",
    "kind": "move",
    "key": "mv:meowscarada:tripleaxel>knockoff",
-   "n": 518,
-   "diff": -0.0232,
-   "se": 0.0139,
-   "win": 0.6805
+   "n": 764,
+   "diff": 0.0065,
+   "se": 0.0101,
+   "win": 0.7579
   },
   {
-   "label": "アシレーヌ: とつげきチョッキ → オボンのみ",
-   "kind": "item",
-   "key": "it:primarina:assaultvest>sitrusberry",
-   "n": 520,
-   "diff": -0.0279,
-   "se": 0.0122,
-   "win": 0.6769
-  },
-  {
-   "label": "グソクムシャ: アイアンヘッド → アクアジェット",
+   "label": "ヒードラン: ステルスロック → ちょうはつ",
    "kind": "move",
-   "key": "mv:golisopod:ironhead>aquajet",
-   "n": 532,
-   "diff": -0.032,
-   "se": 0.0139,
-   "win": 0.6701
+   "key": "mv:heatran:stealthrock>taunt",
+   "n": 768,
+   "diff": 0.0052,
+   "se": 0.0037,
+   "win": 0.7552
+  },
+  {
+   "label": "グソクムシャ: アイアンヘッド → つるぎのまい",
+   "kind": "move",
+   "key": "mv:golisopod:ironhead>swordsdance",
+   "n": 766,
+   "diff": 0.0039,
+   "se": 0.0116,
+   "win": 0.7559
+  },
+  {
+   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
+   "kind": "ev",
+   "key": "ev:golisopod:spe",
+   "n": 788,
+   "diff": 0.0019,
+   "se": 0.0111,
+   "win": 0.7506
+  },
+  {
+   "label": "ヒードラン: ふうせん → たべのこし",
+   "kind": "item",
+   "key": "it:heatran:airballoon>leftovers",
+   "n": 764,
+   "diff": 0.0013,
+   "se": 0.013,
+   "win": 0.7526
+  },
+  {
+   "label": "ガブリアス: だいちのちから → だいもんじ",
+   "kind": "move",
+   "key": "mv:garchomp:earthpower>fireblast",
+   "n": 764,
+   "diff": 0.0013,
+   "se": 0.0071,
+   "win": 0.7526
   },
   {
    "label": "グソクムシャ: アイアンヘッド → きゅうけつ",
    "kind": "move",
    "key": "mv:golisopod:ironhead>leechlife",
-   "n": 532,
-   "diff": -0.0414,
-   "se": 0.0149,
-   "win": 0.6607
+   "n": 770,
+   "diff": 0,
+   "se": 0.011,
+   "win": 0.7506
+  },
+  {
+   "label": "選出: メガストーン持ちを2匹選ぶことも許す",
+   "kind": "rule",
+   "key": "rule:mega",
+   "n": 788,
+   "diff": -0.0013,
+   "se": 0.011,
+   "win": 0.7475
+  },
+  {
+   "label": "アシレーヌ: アクアジェット → ハイドロポンプ",
+   "kind": "move",
+   "key": "mv:primarina:aquajet>hydropump",
+   "n": 766,
+   "diff": -0.0013,
+   "se": 0.0099,
+   "win": 0.7507
+  },
+  {
+   "label": "アシレーヌ: とつげきチョッキ → オボンのみ",
+   "kind": "item",
+   "key": "it:primarina:assaultvest>sitrusberry",
+   "n": 787,
+   "diff": -0.0013,
+   "se": 0.0114,
+   "win": 0.7484
+  },
+  {
+   "label": "ラティオス: こだわりメガネ → いのちのたま",
+   "kind": "item",
+   "key": "it:latios:choicespecs>lifeorb",
+   "n": 765,
+   "diff": -0.0039,
+   "se": 0.0093,
+   "win": 0.7477
+  },
+  {
+   "label": "グソクムシャ: アイアンヘッド → アクアジェット",
+   "kind": "move",
+   "key": "mv:golisopod:ironhead>aquajet",
+   "n": 766,
+   "diff": -0.0052,
+   "se": 0.0115,
+   "win": 0.7467
+  },
+  {
+   "label": "ラティオス: はどうだん → サイコキネシス",
+   "kind": "move",
+   "key": "mv:latios:aurasphere>psychic",
+   "n": 768,
+   "diff": -0.0065,
+   "se": 0.0034,
+   "win": 0.7435
+  },
+  {
+   "label": "ヒードラン: すばやさに振り切る(H31 C32 S3 → H2 C32 S32)",
+   "kind": "ev",
+   "key": "ev:heatran:spe",
+   "n": 768,
+   "diff": -0.0065,
+   "se": 0.0126,
+   "win": 0.7435
+  },
+  {
+   "label": "ガブリアス: だいちのちから → りゅうのはどう",
+   "kind": "move",
+   "key": "mv:garchomp:earthpower>dragonpulse",
+   "n": 766,
+   "diff": -0.0078,
+   "se": 0.0064,
+   "win": 0.7441
+  },
+  {
+   "label": "ガブリアス: だいちのちから → みがわり",
+   "kind": "move",
+   "key": "mv:garchomp:earthpower>substitute",
+   "n": 786,
+   "diff": -0.0102,
+   "se": 0.006,
+   "win": 0.7392
+  },
+  {
+   "label": "ラティオス: はどうだん → れいとうビーム",
+   "kind": "move",
+   "key": "mv:latios:aurasphere>icebeam",
+   "n": 766,
+   "diff": -0.0104,
+   "se": 0.0041,
+   "win": 0.7415
+  },
+  {
+   "label": "ヒードラン: ふうせん → オボンのみ",
+   "kind": "item",
+   "key": "it:heatran:airballoon>sitrusberry",
+   "n": 786,
+   "diff": -0.0127,
+   "se": 0.0121,
+   "win": 0.7366
+  },
+  {
+   "label": "ラティオス: はどうだん → 10まんボルト",
+   "kind": "move",
+   "key": "mv:latios:aurasphere>thunderbolt",
+   "n": 786,
+   "diff": -0.0153,
+   "se": 0.0051,
+   "win": 0.7341
+  },
+  {
+   "label": "アシレーヌ: アクアジェット → なみのり",
+   "kind": "move",
+   "key": "mv:primarina:aquajet>surf",
+   "n": 770,
+   "diff": -0.0156,
+   "se": 0.0052,
+   "win": 0.7351
+  },
+  {
+   "label": "アシレーヌ: アクアジェット → めいそう",
+   "kind": "move",
+   "key": "mv:primarina:aquajet>calmmind",
+   "n": 766,
+   "diff": -0.0157,
+   "se": 0.0052,
+   "win": 0.7363
   },
   {
    "label": "アシレーヌ: とつげきチョッキ → たべのこし",
    "kind": "item",
    "key": "it:primarina:assaultvest>leftovers",
-   "n": 532,
-   "diff": -0.0414,
-   "se": 0.0121,
-   "win": 0.6607
+   "n": 770,
+   "diff": -0.0208,
+   "se": 0.0113,
+   "win": 0.7299
+  },
+  {
+   "label": "アシレーヌ: こうげきに振り切る(H32 B20 C14 → H20 A32 C14)",
+   "kind": "ev",
+   "key": "ev:primarina:atk",
+   "n": 766,
+   "diff": -0.0405,
+   "se": 0.0149,
+   "win": 0.7115
+  },
+  {
+   "label": "アシレーヌ: すばやさに振り切る(H32 B20 C14 → H20 C14 S32)",
+   "kind": "ev",
+   "key": "ev:primarina:spe",
+   "n": 766,
+   "diff": -0.0457,
+   "se": 0.016,
+   "win": 0.7063
   }
  ],
  "stage2": [
   {
-   "label": "ヒードラン: だいちのちから → ちょうはつ",
+   "label": "ヒードラン: ステルスロック → マグマストーム",
    "kind": "move",
-   "key": "mv:heatran:earthpower>taunt",
-   "n": 2000,
-   "diff": 0.02,
-   "se": 0.0063,
-   "win": 0.7205
+   "key": "mv:heatran:stealthrock>magmastorm",
+   "n": 3000,
+   "diff": 0.0063,
+   "se": 0.003,
+   "win": 0.7472
   },
   {
-   "label": "ヒードラン: だいちのちから → ふんえん",
+   "label": "マスカーニャ: トリプルアクセル → ふいうち",
    "kind": "move",
-   "key": "mv:heatran:earthpower>lavaplume",
-   "n": 2000,
-   "diff": 0.02,
-   "se": 0.0063,
-   "win": 0.7205
+   "key": "mv:meowscarada:tripleaxel>suckerpunch",
+   "n": 3000,
+   "diff": 0.0117,
+   "se": 0.0051,
+   "win": 0.7525
   },
   {
-   "label": "ヒードラン: ふうせん → こだわりスカーフ",
-   "kind": "item",
-   "key": "it:heatran:airballoon>choicescarf",
-   "n": 2000,
-   "diff": 0.0235,
-   "se": 0.008,
-   "win": 0.724
+   "label": "マスカーニャ: トリプルアクセル → トリックフラワー",
+   "kind": "move",
+   "key": "mv:meowscarada:tripleaxel>flowertrick",
+   "n": 3000,
+   "diff": 0.0042,
+   "se": 0.0048,
+   "win": 0.745
   },
   {
-   "label": "ヒードラン: だいちのちから → マグマストーム",
+   "label": "ヒードラン: ステルスロック → ふんえん",
    "kind": "move",
-   "key": "mv:heatran:earthpower>magmastorm",
-   "n": 2000,
-   "diff": 0.027,
-   "se": 0.0068,
-   "win": 0.7275
+   "key": "mv:heatran:stealthrock>lavaplume",
+   "n": 3000,
+   "diff": 0.003,
+   "se": 0.0017,
+   "win": 0.7438
   }
  ],
- "seconds": 1765,
+ "seconds": 2640,
  "teamText": "Golisopod (M) @ Golisopite\nAbility: Emergency Exit\nLevel: 50\nEVs: 31 HP / 32 Atk / 3 SpD\nAdamant Nature\n- First Impression\n- Sucker Punch\n- Close Combat\n- Iron Head\n\nPrimarina (M) @ Assault Vest\nAbility: Torrent\nLevel: 50\nEVs: 32 HP / 20 Def / 14 SpA\nModest Nature\n- Sparkling Aria\n- Moonblast\n- Aqua Jet\n- Flip Turn\n\nLatios (M) @ Choice Specs\nAbility: Levitate\nLevel: 50\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Draco Meteor\n- Luster Purge\n- Mystical Fire\n- Aura Sphere\n\nHeatran (F) @ Air Balloon\nAbility: Flash Fire\nLevel: 50\nEVs: 31 HP / 32 SpA / 3 Spe\nModest Nature\n- Flamethrower\n- Flash Cannon\n- Earth Power\n- Stealth Rock\n\nGarchomp (F) @ Garchompite Z\nAbility: Rough Skin\nLevel: 50\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Flamethrower\n- Earth Power\n- Draco Meteor\n- Power Gem\n\nMeowscarada (M) @ Choice Band\nAbility: Protean\nLevel: 50\nEVs: 2 HP / 32 Atk / 32 Spe\nAdamant Nature\n- Thunder Punch\n- Low Kick\n- Triple Axel\n- Foul Play\n",
  "history": [
   {
@@ -1204,6 +1354,12 @@
    "win": 0.6947,
    "games": 2529,
    "policyVersion": 1
+  },
+  {
+   "date": "2026-12-10 19:20",
+   "win": 0.7468,
+   "games": 3000,
+   "policyVersion": 2
   }
  ]
 }
