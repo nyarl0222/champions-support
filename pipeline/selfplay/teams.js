@@ -138,7 +138,10 @@ class TeamMaker {
   userTeams(dir) {
     const out = [];
     if (!dir || !fs.existsSync(dir)) return out;
-    for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.txt')).sort()) {
+    // 自分のパーティがあるときは、見本のパーティ(sample_team.txt)は使わない
+    let files = fs.readdirSync(dir).filter(x => x.endsWith('.txt')).sort();
+    if (files.some(f => f !== 'sample_team.txt')) files = files.filter(f => f !== 'sample_team.txt');
+    for (const f of files) {
       const t = this.sim.Teams.import(fs.readFileSync(path.join(dir, f), 'utf8'));
       if (!t || t.length !== 6) continue;
       const probs = this.validator.validateTeam(t);

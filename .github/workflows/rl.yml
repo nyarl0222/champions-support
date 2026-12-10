@@ -3,6 +3,7 @@
 # 2. 記録から「この行動を選ぶと勝ちやすいか」(勝率モデル)を学び直す
 # 3. 新しい勝率モデルを入れたボットと今のボットを対戦させ、はっきり勝ち越したときだけ採用する
 # 採用したら status/rl に残し、アプリを公開し直す(次からアプリのおすすめに入る)
+# 4. pipeline/teams/ の自分のパーティを上位勢のパーティと戦わせ、改善点を status/rl/team_report.md にまとめる
 # 公開リポジトリなので、GitHub の実行は無料。Claude などのトークンは使わない
 name: 自己対戦で強くする(毎晩)
 
@@ -14,7 +15,7 @@ on:
       minutes:
         description: "使う時間(分)"
         required: false
-        default: "280"
+        default: "240"
 
 permissions:
   contents: write           # 採用した勝率モデル(status/rl)を残すため
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   selfplay:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v6
 
@@ -70,7 +71,16 @@ jobs:
 
       - name: 自己対戦 → 学び直し → 対戦で確かめる
         working-directory: pipeline
-        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '280' }}
+        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '240' }}
+
+      # 自分のパーティ(pipeline/teams/*.txt。見本の sample_team.txt 以外)を、上位勢のパーティと戦わせて改善点を探す
+      - name: 自分のパーティの分析
+        if: always()
+        working-directory: pipeline
+        run: |
+          FMT=$(python3 -c "import json;print(json.load(open('app/data.json'))['format'])")
+          REP=""; [ -d "data/replays/$FMT" ] && REP="--replays data/replays/$FMT"
+          node selfplay/analyze.js --minutes 45 $REP --out ../status/rl/team_report || echo "分析はできませんでした"
 
       - name: 結果
         if: always()

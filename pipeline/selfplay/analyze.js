@@ -1,0 +1,270 @@
+// 自分のパーティの分析: 上位勢などのパーティと何千戦も自己対戦して、
+//  - 選出・先発・倒した数・倒された割合・技の使用率
+//  - 苦手な相手(相手のパーティにいる/選出されたときに勝率が下がるポケモン)
+//  - 技・持ち物・能力ポイントを1か所だけ変えたパーティを、同じ相手・同じ乱数で戦わせて、勝率が上がる変更
+// をまとめる。両方のボットは今の方針(採用中の勝率モデル)で、いちばん点の高い行動を選ぶ。
+//
+// 使い方(pipeline フォルダで):
+//   node selfplay/analyze.js --team teams/my_team.txt --minutes 40 --out ../status/rl/team_report
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const {runWorkers, mulberry32, parseArgs} = require('./run');
+const {toId} = require('./tracker');
+
+const STAT_JA = {hp: 'H', atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S'};
+
+function teamFiles(dir) {
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.txt') && f !== 'sample_team.txt').map(f => path.join(dir, f)) : [];
+}
+
+async function main() {
+  const A = parseArgs(process.argv.slice(2));
+  if (A.render) { // 保存した結果(.json)から、まとめ(.md)だけ作り直す
+    const env = require('./env'), app = env.loadApp(path.resolve(A.app || path.join(__dirname, '..', 'app'))), sim = env.loadSim(path.resolve(A.ps || path.join(__dirname, '..', '..', 'pokemon-showdown')));
+    const R = JSON.parse(fs.readFileSync(A.render, 'utf8'));
+    const team = sim.Teams.import(R.teamText || fs.readFileSync(path.join(__dirname, '..', 'teams', R.team), 'utf8'));
+    fs.writeFileSync(A.render.replace(/\.json$/, '.md'), toMarkdown(R, app.D, team));
+    return;
+  }
+  const root = path.resolve(__dirname, '..');
+  const appDir = path.resolve(A.app || path.join(root, 'app'));
+  const psDir = path.resolve(A.ps || path.join(root, '..', 'pokemon-showdown'));
+  const stateDir = path.resolve(A.state || path.join(root, '..', 'status', 'rl'));
+  const env = require('./env');
+  const app = env.loadApp(appDir);
+  const sim = env.loadSim(psDir);
+  const D = app.D, format = A.format || D.format;
+  const nW = parseInt(A.workers || String(os.cpus().length), 10);
+  const seed = parseInt(A.seed || '20261210', 10);
+  const rng = mulberry32(seed);
+  const t0 = Date.now();
+  const minutes = parseFloat(A.minutes || '30');
+  const left = () => minutes - (Date.now() - t0) / 60000;
+  const teamPath = A.team || teamFiles(path.join(root, 'teams'))[0];
+  if (!teamPath) { console.log('分析するパーティ(teams/*.txt)がありません'); return; }
+  const mine = sim.Teams.import(fs.readFileSync(teamPath, 'utf8'));
+  const validator = sim.TeamValidator.get(format);
+  const probs = validator.validateTeam(mine);
+  if (probs && probs.length) throw new Error('パーティがルールのチェックを通りません: ' + probs.join(' / '));
+  const mySpecies = mine.map(s => toId(s.species));
+
+  // 相手: 上位勢の6匹の組み合わせ(リプレイから)。なければ、よく使われるポケモンから
+  const {TeamMaker} = require('./teams');
+  const tm = new TeamMaker(app, sim, format, rng);
+  let opps = tm.metaTeamsFromReplays((A.replays || '').split(',').filter(Boolean), parseInt(A['min-rating'] || '1150', 10), 400);
+  const fromReplays = opps.length;
+  if (opps.length < 60) opps = opps.concat(tm.randomTeams(150 - opps.length));
+  // 今の方針(採用中の勝率モデル)
+  const qPath = path.join(stateDir, 'q.json'), rlPath = path.join(stateDir, 'rl.json');
+  const rl = fs.existsSync(rlPath) ? JSON.parse(fs.readFileSync(rlPath, 'utf8')) : {};
+  const pol = fs.existsSync(qPath) ? {name: 'C', q: qPath, qw: rl.w || 0} : {name: 'C', q: null};
+  console.log(`パーティ ${path.basename(teamPath)} / 相手 ${opps.length}(リプレイから ${fromReplays})/ 勝率モデル v${rl.version || 0}`);
+
+  // 試合の組み合わせ: 相手のパーティ × 左右。どの変更も同じ組み合わせ・同じ乱数で戦わせる
+  const pairs = [];
+  for (let i = 0; i < 60000; i++) pairs.push({opp: i % opps.length, seed: (seed * 31 + i * 104729) >>> 0});
+  for (let i = pairs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pairs[i], pairs[j]] = [pairs[j], pairs[i]]; }
+  const variants = {base: {label: '今のパーティ', team: mine}};
+  const pool = {opp: opps, var: []};
+  const varIdx = {};
+  const addVariant = (key, label, team, kind) => { varIdx[key] = pool.var.length; pool.var.push(team); variants[key] = {label, team, kind}; };
+  addVariant('base', '今のパーティ', mine);
+
+  const play = async (keys, from, to, budgetMin) => {
+    const games = [];
+    // 時間切れのときにどの変更も同じくらい戦えているように、組み合わせごとに全部の変更を並べる
+    for (let i = from; i < to; i++) for (const k of keys) {
+      const pr = pairs[i];
+      games.push({id: games.length, tag: k, pair: i, seed: pr.seed, team1: ['var', varIdx[k]], team2: ['opp', pr.opp], pol1: 'C', pol2: 'C', temp: 0, eps: 0, pvTemp: 0, record: false, stats: true, side: 'p1'});
+      games.push({id: games.length, tag: k, pair: i, seed: pr.seed, team1: ['opp', pr.opp], team2: ['var', varIdx[k]], pol1: 'C', pol2: 'C', temp: 0, eps: 0, pvTemp: 0, record: false, stats: true, side: 'p2'});
+    }
+    const by = Array.from({length: nW}, () => []);
+    games.forEach((g, i) => by[Math.floor(i / 2) % nW].push(g));
+    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies: {C: pol}, polIndex: {C: 0}, cols: [], out: null,
+      deadline: budgetMin > 0 ? Date.now() + budgetMin * 60000 : 0, maxTurns: 300, quietErrors: true}, by);
+    return res.flatMap(r => r.results);
+  };
+
+  // ---- 1. 今のパーティを多めに戦わせて、中身をまとめる ----
+  const nBase = parseInt(A['base-pairs'] || '1500', 10);
+  const baseRes = await playTagged(play, ['base'], 0, nBase, Math.max(1, left() * 0.3));
+  const S = summarize(baseRes, D, mySpecies);
+  console.log(`今のパーティ: ${baseRes.length}戦 勝率 ${(S.win * 100).toFixed(1)}%`);
+
+  // ---- 2. 1か所だけ変えたパーティを作る ----
+  const used = new Set(mine.map(s => toId(s.item)));
+  mine.forEach((set, i) => {
+    const sid = mySpecies[i], base = (D.species[sid] || {}).base || sid, u = (D.usage || {})[base], sd = D.species[base] || {};
+    const pool2 = new Set(sd.pool || []);
+    const mv = S.mons[sid] ? S.mons[sid].moves : {};
+    const cur = set.moves.map(toId);
+    // いちばん使われなかった技を、上位勢がよく使う技に入れ替える
+    const worst = cur.slice().sort((a, b) => (mv[a] || 0) - (mv[b] || 0))[0];
+    const alts = (u ? u.moves.map(x => x[0]) : []).filter(m => !cur.includes(m) && D.moves[m] && (!pool2.size || pool2.has(m))).slice(0, 3);
+    for (const m of alts) {
+      const t = JSON.parse(JSON.stringify(mine));
+      t[i].moves = t[i].moves.map(x => (toId(x) === worst ? D.moves[m].en : x));
+      addVariant(`mv:${sid}:${worst}>${m}`, `${D.species[sid].ja}: ${D.moves[worst] ? D.moves[worst].ja : worst} → ${D.moves[m].ja}`, t, 'move');
+    }
+    // 持ち物(ほかの5匹と重ならないもの)
+    const curIt = toId(set.item);
+    const its = (u ? u.items.map(x => x[0]) : []).filter(it => it !== curIt && !used.has(it) && D.items[it] && !(D.items[it].mega && !D.items[it].mega.some(x => (D.species[x] || {}).base === base))).slice(0, 2);
+    for (const it of its) {
+      const t = JSON.parse(JSON.stringify(mine));
+      t[i].item = D.items[it].en;
+      addVariant(`it:${sid}:${curIt}>${it}`, `${D.species[sid].ja}: ${D.items[curIt] ? D.items[curIt].ja : curIt} → ${D.items[it].ja}`, t, 'item');
+    }
+    // 能力ポイント: 攻撃に使う能力を32まで振り切る / 素早さに32振る
+    const ev = Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, set.evs);
+    const phys = cur.filter(m => D.moves[m] && D.moves[m].cat === 'Physical').length, spc = cur.filter(m => D.moves[m] && D.moves[m].cat === 'Special').length;
+    const off = phys >= spc ? 'atk' : 'spa';
+    const reshape = (want, label) => {
+      const e = Object.assign({}, ev);
+      let need = 32 - e[want];
+      if (need <= 0) return;
+      e[want] = 32;
+      for (const st of ['def', 'spd', 'hp', off === 'atk' ? 'spa' : 'atk', 'spe']) { if (st === want || need <= 0) continue; const take = Math.min(e[st], need); e[st] -= take; need -= take; }
+      if (need > 0) return;
+      const t = JSON.parse(JSON.stringify(mine));
+      t[i].evs = e;
+      const fmt = o => Object.entries(o).filter(([, v]) => v).map(([k, v]) => STAT_JA[k] + v).join(' ');
+      addVariant(`ev:${sid}:${want}`, `${D.species[sid].ja}: ${label}(${fmt(ev)} → ${fmt(e)})`, t, 'ev');
+    };
+    reshape(off, off === 'atk' ? 'こうげきに振り切る' : 'とくこうに振り切る');
+    reshape('spe', 'すばやさに振り切る');
+  });
+  // ルールに合わないものは外す
+  for (const k of Object.keys(variants)) {
+    if (k === 'base') continue;
+    const p2 = validator.validateTeam(JSON.parse(JSON.stringify(variants[k].team)));
+    if (p2 && p2.length) delete variants[k];
+  }
+  const vkeys = Object.keys(variants).filter(k => k !== 'base');
+  console.log(`試す変更 ${vkeys.length} 個`);
+
+  // ---- 3. 変更を、今のパーティと同じ組み合わせで戦わせる(1段目: 全部を少しずつ) ----
+  const n1 = Math.max(100, Math.min(parseInt(A['stage1-pairs'] || '600', 10), nBase));
+  const est1 = Math.max(1, left() * 0.55);
+  const r1 = await playTagged(play, vkeys, 0, n1, est1);
+  const baseByPair = winsByPair(baseRes);
+  const cmp1 = vkeys.map(k => Object.assign({key: k}, pairedDiff(r1.filter(r => r.tag === k), baseByPair)));
+  cmp1.sort((a, b) => b.diff - a.diff);
+  // ---- 4. よさそうな変更を、別の組み合わせでもう一度(選んだときの運を打ち消す) ----
+  const top = cmp1.filter(c => c.n >= 100 && c.diff > 0).slice(0, parseInt(A.top || '4', 10)).map(c => c.key);
+  let cmp2 = [];
+  if (top.length && left() > 1) {
+    const from = nBase, to = nBase + parseInt(A['stage2-pairs'] || '1500', 10);
+    const r2 = await playTagged(play, ['base'].concat(top), from, to, Math.max(1, left() - 0.5));
+    const b2 = winsByPair(r2.filter(r => r.tag === 'base'));
+    cmp2 = top.map(k => Object.assign({key: k}, pairedDiff(r2.filter(r => r.tag === k), b2)));
+  }
+  // ---- まとめ ----
+  const report = {date: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' '), team: path.basename(teamPath), format,
+    policyVersion: rl.version || 0, opponents: opps.length, opponentsFromReplays: fromReplays, games: baseRes.length, summary: S,
+    stage1: cmp1.map(c => Object.assign({label: variants[c.key].label, kind: variants[c.key].kind}, c)),
+    stage2: cmp2.map(c => Object.assign({label: variants[c.key].label, kind: variants[c.key].kind}, c)), seconds: Math.round((Date.now() - t0) / 1000)};
+  const out = A.out || path.join(stateDir, 'team_report');
+  fs.mkdirSync(path.dirname(out), {recursive: true});
+  // 毎晩の勝率の移り変わり(同じパーティのときだけつなげる)
+  let prev = null;
+  try { prev = JSON.parse(fs.readFileSync(out + '.json', 'utf8')); } catch (e) { prev = null; }
+  const hist = prev && prev.team === report.team && prev.teamText === fs.readFileSync(teamPath, 'utf8') ? (prev.history || []) : [];
+  report.teamText = fs.readFileSync(teamPath, 'utf8');
+  report.history = hist.concat([{date: report.date, win: +S.win.toFixed(4), games: baseRes.length, policyVersion: report.policyVersion}]).slice(-30);
+  fs.writeFileSync(out + '.json', JSON.stringify(report, null, 1));
+  fs.writeFileSync(out + '.md', toMarkdown(report, D, mine));
+  console.log(`保存: ${out}.md(${report.seconds}秒)`);
+}
+
+// 結果に「自分(変更したパーティ)が勝ったか」「自分側の中身」を付ける
+async function playTagged(play, keys, from, to, budget) {
+  const res = await play(keys, from, to, budget);
+  return res.map(r => Object.assign(r, {mine: r.side, win: r.side === 'p1' ? r.win1 : 1 - r.win1}));
+}
+
+function winsByPair(rs) {
+  const m = new Map();
+  for (const r of rs) { const k = `${r.pair}:${r.mine}`; m.set(k, r.win); }
+  return m;
+}
+function pairedDiff(rs, base) {
+  const d = [];
+  let w = 0;
+  for (const r of rs) { const b = base.get(`${r.pair}:${r.mine}`); if (b === undefined) continue; d.push(r.win - b); w += r.win; }
+  const n = d.length;
+  if (!n) return {n: 0, diff: 0, se: 1, win: 0};
+  const mean = d.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, n - 1));
+  return {n, diff: +mean.toFixed(4), se: +(sd / Math.sqrt(n)).toFixed(4), win: +(w / n).toFixed(4)};
+}
+
+function summarize(rs, D, mySpecies) {
+  const S = {n: rs.length, win: 0, mons: {}, opp: {}, oppTeam: {}, turns: 0};
+  const baseOf = s => (D.species[s] || {}).base || s;
+  for (const sp of mySpecies) S.mons[sp] = {brought: 0, lead: 0, winBrought: 0, kos: 0, fainted: 0, mega: 0, moves: {}};
+  for (const r of rs) {
+    S.win += r.win; S.turns += r.turns;
+    const st = r.stats; if (!st) continue;
+    const me = st[r.mine], op = st[r.mine === 'p1' ? 'p2' : 'p1'];
+    for (const s0 of me.brought) {
+      const s = mySpecies.find(x => baseOf(x) === baseOf(s0)) || s0; const m = S.mons[s]; if (!m) continue;
+      m.brought++; m.winBrought += r.win;
+      if (baseOf(me.lead) === baseOf(s)) m.lead++;
+    }
+    for (const [s0, k] of Object.entries(me.kos)) { const s = mySpecies.find(x => baseOf(x) === baseOf(s0)); if (s) S.mons[s].kos += k; }
+    for (const s0 of me.fainted) { const s = mySpecies.find(x => baseOf(x) === baseOf(s0)); if (s) S.mons[s].fainted++; }
+    if (me.mega) { const s = mySpecies.find(x => baseOf(x) === baseOf(me.mega)); if (s) S.mons[s].mega++; }
+    for (const [s0, mv] of Object.entries(me.moves)) {
+      const s = mySpecies.find(x => baseOf(x) === baseOf(s0)); if (!s) continue;
+      for (const [k, c] of Object.entries(mv)) S.mons[s].moves[k] = (S.mons[s].moves[k] || 0) + c;
+    }
+    for (const s0 of new Set(op.brought.map(baseOf))) { const o = S.opp[s0] = S.opp[s0] || {n: 0, win: 0}; o.n++; o.win += r.win; }
+  }
+  S.win /= Math.max(1, rs.length); S.turns /= Math.max(1, rs.length);
+  return S;
+}
+
+function toMarkdown(R, D, mine) {
+  const S = R.summary, pc = x => (x * 100).toFixed(1) + '%', sn = s => (D.species[s] || {}).ja || s, mn = m => (D.moves[m] || {}).ja || m;
+  const L = [];
+  L.push(`# パーティの分析(自己対戦)`, '', `${R.date} 更新 ・ ${R.team} ・ 勝率モデル v${R.policyVersion}`, '');
+  L.push(`上位勢などのパーティ ${R.opponents} 種類(リプレイの選出画面から ${R.opponentsFromReplays} 種類)と、左右を入れ替えて **${R.games}戦**。`,
+    `両方とも今のアプリと同じ判断(いちばん点の高い行動)をするボットです。人との対戦の勝率とは違います。相手の型は上位勢がよく使う技・持ち物から作ったものです。`, '');
+  L.push(`## まとめ`, '', `- 勝率: **${pc(S.win)}**(誤差 ±${pc(1.96 * Math.sqrt(S.win * (1 - S.win) / Math.max(1, S.n)))})`, `- 1試合の平均ターン数: ${S.turns.toFixed(1)}`);
+  if ((R.history || []).length > 1) L.push(`- これまでの勝率: ${R.history.map(h => `${h.date.slice(5, 10)} ${pc(h.win)}`).join(' → ')}`);
+  L.push('');
+  const good = (R.stage2 || []).filter(c => c.diff - 1.96 * c.se > 0).sort((a, b) => b.diff - a.diff);
+  const maybe = (R.stage2 || []).filter(c => c.diff > 0 && c.diff - 1.96 * c.se <= 0).sort((a, b) => b.diff - a.diff);
+  L.push(`## 改善点の候補`, '');
+  if (good.length) for (const c of good) L.push(`- **${c.label}**: 勝率 **+${(c.diff * 100).toFixed(1)}ポイント**(±${(1.96 * c.se * 100).toFixed(1)}、${c.n}戦で確かめ)`);
+  else L.push('- はっきり勝率が上がる変更は、今回は見つかりませんでした。');
+  if (maybe.length) { L.push('', '良さそうだが、まだ差がはっきりしないもの:'); for (const c of maybe) L.push(`- ${c.label}: +${(c.diff * 100).toFixed(1)}ポイント(±${(1.96 * c.se * 100).toFixed(1)}、${c.n}戦)`); }
+  const rest = (R.stage2 || []).filter(c => c.diff <= 0);
+  if (rest.length) { L.push('', '確かめたら差がなかった・下がったもの:'); for (const c of rest) L.push(`- ${c.label}: ${(c.diff * 100).toFixed(1)}ポイント(±${(1.96 * c.se * 100).toFixed(1)}、${c.n}戦)`); }
+  L.push('');
+  L.push(`## 選出と活躍`, '', '| ポケモン | 選出率 | 先発率 | 選出したときの勝率 | 1試合で倒した数 | 倒された割合 |', '| --- | --- | --- | --- | --- | --- |');
+  for (const [s, m] of Object.entries(S.mons)) {
+    const b = Math.max(1, m.brought);
+    L.push(`| ${sn(s)} | ${pc(m.brought / S.n)} | ${pc(m.lead / S.n)} | ${m.brought ? pc(m.winBrought / b) : '-'} | ${m.brought ? (m.kos / b).toFixed(2) : '-'} | ${m.brought ? pc(m.fainted / b) : '-'} |`);
+  }
+  L.push('', `## 技の使用率(選出されたときに使った回数の割合)`, '');
+  mine.forEach(set => {
+    const s = toId(set.species), m = S.mons[s]; if (!m) return;
+    const tot = Object.values(m.moves).reduce((a, b) => a + b, 0) || 1;
+    const parts = set.moves.map(x => { const k = toId(x), v = (m.moves[k] || 0) / tot; return `${mn(k)} ${pc(v)}${v < 0.05 ? ' ⚠️' : ''}`; });
+    L.push(`- ${sn(s)}: ${parts.join(' / ')}`);
+  });
+  L.push('', '⚠️ は5%未満(ほとんど使われていない技)。', '');
+  const opp = Object.entries(S.opp).filter(([, o]) => o.n >= 40).map(([s, o]) => ({s, n: o.n, w: o.win / o.n})).sort((a, b) => a.w - b.w);
+  L.push(`## 苦手な相手(相手が選出したときの勝率が低い順。40戦以上)`, '', '| 相手のポケモン | 勝率 | 試合数 |', '| --- | --- | --- |');
+  for (const o of opp.slice(0, 10)) L.push(`| ${sn(o.s)} | ${pc(o.w)} | ${o.n} |`);
+  L.push('', `得意な相手: ${opp.slice(-5).reverse().map(o => `${sn(o.s)} ${pc(o.w)}`).join('、')}`, '');
+  L.push(`## 試した変更(1段目: 同じ相手・同じ乱数で ${R.stage1.length} 個)`, '', '| 変更 | 勝率の差 | 試合数 |', '| --- | --- | --- |');
+  for (const c of R.stage1) L.push(c.n ? `| ${c.label} | ${c.diff >= 0 ? '+' : ''}${(c.diff * 100).toFixed(1)} ±${(1.96 * c.se * 100).toFixed(1)} | ${c.n} |` : `| ${c.label} | 時間切れで試せず | 0 |`);
+  L.push('', '勝率の差は「同じ相手・同じ乱数で、今のパーティより何ポイント勝ったか」。± は95%の幅。1段目で良かったものを、別の組み合わせでもう一度確かめた結果が「改善点の候補」です。');
+  return L.join('\n') + '\n';
+}
+
+main().catch(e => { console.error(e); process.exit(1); });

@@ -71,7 +71,38 @@ function playBattle(ctx, g) {
   }
   pull();
   const w = battle.ended ? (battle.winner === 'p1' ? 1 : battle.winner === 'p2' ? 0 : 0.5) : 0.5;
-  return {win1: w, turns: battle.turn, recs, log: g.saveLog ? viewLines(battle.log, 'spectator').join('\n') : null};
+  return {win1: w, turns: battle.turn, recs, log: g.saveLog ? viewLines(battle.log, 'spectator').join('\n') : null,
+    stats: g.stats ? battleStats(viewLines(battle.log, 'spectator')) : null};
+}
+
+// 1試合の中身のまとめ(パーティの分析用): 選出・先発・倒した数・倒された・使った技・メガシンカ
+function battleStats(lines) {
+  const {toId} = require('./tracker');
+  const S = {p1: {brought: [], lead: null, fainted: [], kos: {}, moves: {}, mega: null}, p2: {brought: [], lead: null, fainted: [], kos: {}, moves: {}, mega: null}};
+  const sp = {p1: {}, p2: {}}, active = {p1: null, p2: null};
+  for (const ln of lines) {
+    const p = ln.split('|'), cmd = p[1];
+    if (cmd === 'switch' || cmd === 'drag') {
+      const side = p[2].slice(0, 2), nick = p[2].slice(p[2].indexOf(':') + 1).trim();
+      if (!sp[side][nick]) { sp[side][nick] = toId(p[3].split(',')[0]); S[side].brought.push(sp[side][nick]); }
+      if (!S[side].lead) S[side].lead = sp[side][nick];
+      active[side] = sp[side][nick];
+    } else if (cmd === 'move') {
+      const side = p[2].slice(0, 2), nick = p[2].slice(p[2].indexOf(':') + 1).trim(), who = sp[side][nick];
+      if (!who || (p[4] || '').startsWith('[from]') || p.slice(4).some(x => x.startsWith('[from]'))) continue;
+      const mv = toId(p[3]);
+      S[side].moves[who] = S[side].moves[who] || {};
+      S[side].moves[who][mv] = (S[side].moves[who][mv] || 0) + 1;
+    } else if (cmd === 'faint') {
+      const side = p[2].slice(0, 2), nick = p[2].slice(p[2].indexOf(':') + 1).trim(), who = sp[side][nick], opp = side === 'p1' ? 'p2' : 'p1';
+      if (who) S[side].fainted.push(who);
+      if (active[opp]) S[opp].kos[active[opp]] = (S[opp].kos[active[opp]] || 0) + 1;
+    } else if (cmd === '-mega') {
+      const side = p[2].slice(0, 2), nick = p[2].slice(p[2].indexOf(':') + 1).trim();
+      S[side].mega = sp[side][nick] || null;
+    }
+  }
+  return S;
 }
 
 // ---------------- 作業スレッド ----------------
@@ -91,7 +122,7 @@ function workerMain() {
     g.team1 = W.pool[g.team1[0]][g.team1[1]]; g.team2 = W.pool[g.team2[0]][g.team2[1]];
     if (app.K.cache && app.K.cache.size > 300000) app.K.cache.clear();
     const r = playBattle(ctx, g);
-    results.push({id: g.id, win1: r.win1, turns: r.turns, pair: g.pair, pol1: g.pol1, pol2: g.pol2, t1: g.t1, t2: g.t2});
+    results.push({id: g.id, win1: r.win1, turns: r.turns, pair: g.pair, pol1: g.pol1, pol2: g.pol2, t1: g.t1, t2: g.t2, tag: g.tag, side: g.side, stats: r.stats});
     if (r.log && W.logDir) fs.writeFileSync(path.join(W.logDir, `selfplay-${W.tag}-${g.id}.json`), JSON.stringify({id: `selfplay-${W.tag}-${g.id}`, log: r.log}));
     if (g.record) {
       for (const [s, lab] of [['p1', r.win1], ['p2', 1 - r.win1]]) {
@@ -218,5 +249,6 @@ async function main() {
   throw new Error('使い方: run.js play|arena ...');
 }
 
-if (isMainThread) main().catch(e => { console.error(e); process.exit(1); });
-else workerMain();
+module.exports = {playBattle, battleStats, runWorkers, mulberry32, parseArgs};
+if (!isMainThread) { if (workerData && workerData.games) workerMain(); }
+else if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
