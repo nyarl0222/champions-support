@@ -1538,7 +1538,279 @@
      }
     }
    ]
+  },
+  {
+   "time": "2026-12-11T08:50:21+00:00",
+   "n_decisions": 200619,
+   "tried": [
+    {
+     "acc": 0.74843,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.75018,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74675,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 2
+     }
+    },
+    {
+     "acc": 0.74914,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 1.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74746,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 70,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74869,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 20,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74843,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 5
+     }
+    },
+    {
+     "acc": 0.7483,
+     "params": {
+      "learning_rate": 0.04,
+      "num_leaves": 511,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74804,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.4,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 1.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74449,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 0.9,
+      "lambda_l2": 10.0,
+      "cat_smooth": 5,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74694,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 0.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    }
+   ]
+  },
+  {
+   "time": "2026-12-11T10:36:02+00:00",
+   "n_decisions": 200632,
+   "tried": [
+    {
+     "acc": 0.74921,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74804,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 1.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.7483,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 70,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74759,
+     "params": {
+      "learning_rate": 0.03,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.7461,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.3,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74274,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 127,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74843,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 80,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74041,
+     "params": {
+      "learning_rate": 0.07,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 1.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74746,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 255,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    }
+   ]
   }
  ],
- "best_acc": 0.749336955818617
+ "best_acc": 0.7492075813442007
 }

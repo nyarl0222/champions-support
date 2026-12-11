@@ -1,24 +1,24 @@
 {
  "ok": true,
- "started": "2026-12-11T13:37:29.802852+09:00",
+ "started": "2026-12-11T19:16:20.434484+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
  "replays": {
-  "gen9championsbssregmd": 746,
+  "gen9championsbssregmd": 751,
   "gen9championsbssregmc": 4265,
   "gen9championsbssregmb": 1310,
   "gen9championsbssregma": 5000
  },
  "usageStats": "2026-11-gen9championsbssregmc-0.json",
- "ingameStats": "ingame-Singles-20261210221037797.json",
+ "ingameStats": "ingame-Singles-20261211075804561.json",
  "minRating": 1250,
- "decisions": 200577,
- "valTop1": 0.749336955818617,
+ "decisions": 200632,
+ "valTop1": 0.7492075813442007,
  "valMaxDmg": 0.561485218966298,
- "valTop1Cur": 0.7367205542725174,
- "pvOverlap": 2.066813509544787,
- "pvLead": 0.4654919236417034,
+ "valTop1Cur": 0.7390300230946882,
+ "pvOverlap": 2.0734214390602057,
+ "pvLead": 0.4720998531571219,
  "weights": {
   "gen9championsbssregmd": 1.0,
   "gen9championsbssregmc": 0.5,
@@ -35,9 +35,9 @@
   "cat_smooth": 40,
   "lambdarank_truncation_level": 8
  },
- "tried": 11,
- "bestIteration": 504,
+ "tried": 9,
+ "bestIteration": 507,
  "sampleTeamValid": true,
  "sampleTeamProblems": "",
- "finished": "2026-12-11T13:55:32.789111+09:00"
+ "finished": "2026-12-11T19:36:23.038135+09:00"
 }
