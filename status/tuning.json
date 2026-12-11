@@ -1810,7 +1810,182 @@
      }
     }
    ]
+  },
+  {
+   "time": "2026-12-11T11:30:04+00:00",
+   "n_decisions": 200632,
+   "tried": [
+    {
+     "acc": 0.74785,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74436,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 0.6,
+      "lambda_l2": 1.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.7461,
+     "params": {
+      "learning_rate": 0.07,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 2
+     }
+    },
+    {
+     "acc": 0.73174,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 63,
+      "min_data_in_leaf": 150,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.73815,
+     "params": {
+      "learning_rate": 0.07,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 0.6,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 5
+     }
+    },
+    {
+     "acc": 0.74636,
+     "params": {
+      "learning_rate": 0.04,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74571,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.85,
+      "bagging_fraction": 0.8,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74015,
+     "params": {
+      "learning_rate": 0.07,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 10,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74804,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.4,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 0.3,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74397,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.3,
+      "bagging_fraction": 0.7,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74927,
+     "params": {
+      "learning_rate": 0.03,
+      "num_leaves": 383,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74403,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 191,
+      "min_data_in_leaf": 70,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 1.0,
+      "lambda_l2": 10.0,
+      "cat_smooth": 80,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.74429,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 127,
+      "min_data_in_leaf": 40,
+      "feature_fraction": 0.6,
+      "bagging_fraction": 0.9,
+      "lambda_l2": 10.0,
+      "cat_smooth": 40,
+      "lambdarank_truncation_level": 1
+     }
+    }
+   ]
   }
  ],
- "best_acc": 0.7492075813442007
+ "best_acc": 0.7478491493628308
 }
