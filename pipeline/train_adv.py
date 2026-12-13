@@ -71,7 +71,7 @@ def choose_eval(key, val, score, pred, chosen, ws):
         for a, b in zip(starts, ends):
             j = a + int(np.argmax(s[a:b] + w * p[a:b]))
             tot += v[j]
-        out[w] = tot / len(starts)
+        out[w] = float(tot / len(starts))
     # 参考: いちばんよい候補を必ず選べたとき・実際に選んだ候補(探索のぶれを含む)
     best = float(np.mean([v[a:b].max() for a, b in zip(starts, ends)]))
     picked = float(np.mean([v[a:b][ch[a:b] == 1].mean() if (ch[a:b] == 1).any() else v[a:b].mean() for a, b in zip(starts, ends)]))
@@ -113,7 +113,7 @@ def main():
     b = lgb.train(params, dtr, num_boost_round=args.rounds, valid_sets=[dva], callbacks=[lgb.early_stopping(50, verbose=False)])
     pv = b.predict(X[val], num_iteration=b.best_iteration)
     yv = y[val]
-    mse0 = float(np.average(yv ** 2, weights=w[val]))
+    mse0 = float(np.average(yv.astype(np.float64) ** 2, weights=w[val]))
     mse = float(np.average((yv - pv) ** 2, weights=w[val]))
     corr = float(np.corrcoef(yv, pv)[0, 1]) if len(yv) > 2 and np.std(pv) > 0 else 0.0
     # 予測は場面の中の平均との差として使う(アプリでもそう使う)
@@ -122,7 +122,7 @@ def main():
     for d in np.unique(kv):
         m = kv == d
         pv_c[m] -= pv_c[m].mean()
-    ws = [0, 2, 4, 8, 16, 32]
+    ws = [0, 2, 4, 8, 16, 32, 64]
     ev, best, picked, nv = choose_eval(kv, aux["_val"][val], aux["_score"][val], pv_c, aux["_chosen"][val], ws)
     wbest = max(ws, key=lambda x: ev[x])
     print(f"検証: 二乗誤差 {mse:.4f}(何も当てないとき {mse0:.4f})・相関 {corr:.3f} / 木 {b.best_iteration}", flush=True)

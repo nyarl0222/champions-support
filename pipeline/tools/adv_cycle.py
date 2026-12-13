@@ -83,7 +83,11 @@ def main():
             report["train"] = an["train"]
             wb = an["train"]["wBest"]
             # 3. 今の方針と比べる(学習に使っていない場面で、選び方が上がる重みがあるときだけ)
-            if wb > 0 and an["train"]["gain"] > 0 and left() > 6:
+            if not (wb > 0 and an["train"]["gain"] > 0):
+                print("学習に使っていない場面で、選び方が上がる重みがなかったので、比べません", flush=True)
+            elif left() <= 6:
+                print("比べる時間が残っていないので、次の晩に比べます", flush=True)
+            else:
                 base = {k: v for k, v in champ.items() if k not in ("adv", "aw")}
                 cands = [dict(base, adv="data/rl/adv_new.json", aw=round(wb * f, 3)) for f in (0.5, 1, 2)]
                 tr = paired(args, cands, champ, 2400, max(3.0, left() * 0.5), 2000, "app_build/adv_trials.json")
@@ -102,8 +106,6 @@ def main():
                         with open(adv_path, "w", encoding="utf-8") as f:
                             json.dump(out, f, separators=(",", ":"))
                         report["accepted"] = True
-            else:
-                print("学習に使っていない場面で、選び方が上がる重みがなかったので、比べません", flush=True)
     except Exception as e:  # 失敗しても、今の方針はそのまま
         report["error"] = f"{type(e).__name__}: {e}"
     report["finished"] = datetime.datetime.now(JST).isoformat(timespec="seconds")
