@@ -77,6 +77,26 @@ def ensure_pokeapi(folder):
                 f.write(r.read())
 
 
+def train_models(args, py, formats, base_app, report):
+    """リプレイから、上位勢まねのモデル(行動・選出・先発)を学び直す"""
+    run(base_app + ["--skip-models"])
+    mr = args.min_rating
+    weights = [1.0, 0.5][:min(2, len(formats))] + [args.older_weight] * max(0, len(formats) - 2)
+    ds = lambda r: [py, "build_dataset.py", "--formats", *formats, "--weights", *map(str, weights), "--pv-formats", "2", "--min-rating", str(r)]
+    run(ds(mr))
+    meta = json.load(open("data/dataset_meta.json", encoding="utf-8"))
+    if meta["n_battle_decisions"] < 5000:
+        # データが少ないとき(レギュが変わった直後など)は、少し下のレートまで使う
+        mr = args.min_rating - 100
+        run(ds(mr))
+    run(["node", "tools/calc_features.js"])
+    tr = [py, "train.py"]
+    if args.tune_minutes > 0:
+        tr += ["--tune-state", args.tune_state, "--tune-minutes", str(args.tune_minutes)]
+    run(tr)
+    report.update(minRating=mr, weights=dict(zip(formats, weights)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ps", default="../pokemon-showdown")
@@ -89,6 +109,10 @@ def main():
     ap.add_argument("--older-weight", type=float, default=0.3, help="それより前のレギュの重み")
     ap.add_argument("--tune-minutes", type=float, default=0, help="学習の設定探しに使う時間(分)")
     ap.add_argument("--tune-state", default="data/tuning.json")
+    # 上位勢まねのモデルを学び直すか。auto: 前に学んだモデル(キャッシュの models/)が同じルールで、--max-age-hours 時間より新しければ使い回す。
+    # 3時間ごとに学び直すと、そのたびに判断が少し変わり、夜の自己対戦で決めた勝率モデルの重みと合わなくなるので、1日1回にする
+    ap.add_argument("--retrain", choices=["auto", "always"], default="auto")
+    ap.add_argument("--max-age-hours", type=float, default=20.0)
     args = ap.parse_args()
     py = sys.executable
     report = {"ok": False, "started": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).isoformat()}
@@ -161,24 +185,28 @@ def main():
         if ig_path:
             base_app += ["--ingame", ig_path]
             report["ingameStats"] = os.path.basename(ig_path)
-        run(base_app + ["--skip-models"])
-        mr = args.min_rating
-        weights = [1.0, 0.5][:min(2, len(formats))] + [args.older_weight] * max(0, len(formats) - 2)
-        ds = lambda r: [py, "build_dataset.py", "--formats", *formats, "--weights", *map(str, weights), "--pv-formats", "2", "--min-rating", str(r)]
-        run(ds(mr))
-        meta = json.load(open("data/dataset_meta.json", encoding="utf-8"))
-        if meta["n_battle_decisions"] < 5000:
-            # データが少ないとき(レギュが変わった直後など)は、少し下のレートまで使う
-            mr = args.min_rating - 100
-            run(ds(mr))
-        run(["node", "tools/calc_features.js"])
-        tr = [py, "train.py"]
-        if args.tune_minutes > 0:
-            tr += ["--tune-state", args.tune_state, "--tune-minutes", str(args.tune_minutes)]
-        run(tr)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        retrain = True
+        tpath = os.path.join("models", "trained.json")
+        if args.retrain == "auto" and os.path.exists(tpath) and os.path.exists(os.path.join("models", "meta.json")):
+            try:
+                tr0 = json.load(open(tpath, encoding="utf-8"))
+                age = (now - datetime.datetime.fromisoformat(tr0["at"])).total_seconds() / 3600
+                if tr0.get("format") == cur and age < args.max_age_hours:
+                    retrain = False
+                    report["reused"] = {"trainedAt": tr0["at"], "ageHours": round(age, 1)}
+                    print(f"上位勢まねのモデルは {age:.1f} 時間前に学んだものを使います(学び直しは1日1回)", flush=True)
+            except Exception as e:
+                print("前のモデルの記録を読めませんでした:", e)
+        report["retrained"] = retrain
+        if retrain:
+            train_models(args, py, formats, base_app, report)
+            os.makedirs("models", exist_ok=True)
+            with open(tpath, "w", encoding="utf-8") as f:
+                json.dump({"at": now.isoformat(), "format": cur}, f)
         m = json.load(open("models/meta.json", encoding="utf-8"))
-        report.update(minRating=mr, decisions=m["n_decisions"], valTop1=m["val_top1"], valMaxDmg=m["val_top1_maxdmg"],
-                      valTop1Cur=m.get("val_top1_cur"), pvOverlap=m["pv_overlap"], pvLead=m["pv_lead"], weights=dict(zip(formats, weights)),
+        report.update(decisions=m["n_decisions"], valTop1=m["val_top1"], valMaxDmg=m["val_top1_maxdmg"],
+                      valTop1Cur=m.get("val_top1_cur"), pvOverlap=m["pv_overlap"], pvLead=m["pv_lead"],
                       params=m.get("params"), tried=m.get("tried"), bestIteration=m.get("best_iteration"))
         run(base_app)
         run([py, "tools/parity_test.py"])

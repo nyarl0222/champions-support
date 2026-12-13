@@ -75,6 +75,103 @@ function playBattle(ctx, g) {
     stats: g.stats ? battleStats(viewLines(battle.log, 'spectator')) : null};
 }
 
+// ---- ロールアウト(行動ごとに最後まで打って、勝ちやすさを直接測る) ----
+// ふつうに1試合を進めながら、ときどき(g.pS の割合で、1試合 g.maxDec 回まで)判断の場面で止まり、
+// その場面を写し取って、候補の行動それぞれから最後まで打つ(両方とも、今の方針のいちばん点の高い行動で)。
+// 同じ回(r)は、どの候補も同じ乱数で打つので、候補どうしの差が見分けやすい。
+// 返り値の rows: 候補ごとに [記録する列..., 勝った割合, 候補の平均との差, 場面の番号, 候補の数, 回数, 選ばれた候補か, 交代を選ぶ場面か, 今の方針の点数]
+function rolloutBattle(ctx, g) {
+  const {sim, app} = ctx;
+  const {BattleState, viewLines} = require('./tracker');
+  const {Bot} = require('./bot');
+  const rng = mulberry32(g.seed);
+  const mk = (pol, team, opt) => new Bot(app, ctx.policies[pol], team, Object.assign({rng, cols: ctx.cols}, opt));
+  const bots = {p1: mk(g.pol1, g.team1, {temp: g.temp, eps: g.eps, pvTemp: g.pvTemp}), p2: mk(g.pol2, g.team2, {temp: g.temp, eps: g.eps, pvTemp: g.pvTemp})};
+  const greedy = {p1: mk(g.pol1, g.team1, {temp: 0, eps: 0, pvTemp: g.pvTemp}), p2: mk(g.pol2, g.team2, {temp: 0, eps: 0, pvTemp: g.pvTemp})};
+  const battle = new sim.Battle({formatid: ctx.format, seed: [g.seed & 0xffff, (g.seed >>> 16) & 0xffff, 7, 11]});
+  battle.setPlayer('p1', {name: 'p1', team: sim.Teams.pack(g.team1)});
+  battle.setPlayer('p2', {name: 'p2', team: sim.Teams.pack(g.team2)});
+  const feedAll = (b, views, from) => { const lines = b.log.slice(from); for (const s of ['p1', 'p2']) for (const ln of viewLines(lines, s)) if (ln !== undefined) views[s].feed(ln); return b.log.length; };
+  // 写し取った場面から最後まで: first = {side, choice} の行動を最初の1回だけ使う
+  const finish = (snap, seed, first) => {
+    // toJSON はログなどの配列を元の試合と共有するので、文字列から毎回作り直す(元の試合や、ほかの候補に混ざらないように)
+    const b = sim.Battle.fromJSON(JSON.parse(snap));
+    b.prng = new sim.PRNG([seed & 0xffff, (seed >>> 16) & 0xffff, 3, 5]);
+    // 写し取った試合は、送ったログの位置が0に戻るので、行数の上限(1000行)の確かめに引っかからないようにそろえる
+    b.sentLogPos = b.log.length;
+    const views = {p1: new BattleState(), p2: new BattleState()};
+    let li = feedAll(b, views, 0), used = false, guard = 0;
+    const t0 = b.turn;
+    while (!b.ended && guard++ < 600) {
+      li = feedAll(b, views, li);
+      if (b.turn > t0 + (ctx.rolloutTurns || 60)) break;
+      let acted = false;
+      for (const [k, si] of [['p1', 0], ['p2', 1]]) {
+        const side = b.sides[si], req = side.activeRequest;
+        if (!req || req.wait || side.isChoiceDone()) continue;
+        let choice;
+        if (!used && k === first.side) { choice = first.choice; used = true; }
+        else { try { choice = greedy[k].decide(req, views[k], k).choice; } catch (e) { choice = 'default'; ctx.errors++; } }
+        if (!b.choose(k, choice)) { b.choose(k, 'default'); ctx.badChoices++; }
+        b.sentLogPos = b.log.length;
+        acted = true;
+        if (b.ended) break;
+      }
+      if (!acted && !b.ended) break;
+    }
+    const w = b.ended ? (b.winner === first.side ? 1 : b.winner ? 0 : 0.5) : 0.5;
+    return w;
+  };
+  const views = {p1: new BattleState(), p2: new BattleState()};
+  let li = 0, guard = 0, nDec = 0;
+  const rows = [];
+  while (!battle.ended && guard++ < 2000) {
+    li = feedAll(battle, views, li);
+    if (battle.turn > ctx.maxTurns) break;
+    // この場面でロールアウトするか(写し取りは、どちらも行動を選ぶ前に)
+    const choices = {};
+    for (const [k, si] of [['p1', 0], ['p2', 1]]) {
+      const side = battle.sides[si], req = side.activeRequest;
+      if (!req || req.wait || side.isChoiceDone() || req.teamPreview) continue;
+      let d = null;
+      try { d = bots[k].decide(req, views[k], k, {all: true}); } catch (e) { d = null; ctx.errors++; if (process.env.SP_DEBUG) console.error("ロールアウトの判断エラー", e && e.stack); }
+      choices[k] = d;
+    }
+    const cand = Object.entries(choices).filter(([, d]) => d && d.all && d.all.length >= 2);
+    if (cand.length && nDec < (g.maxDec || 2) && rng() < (g.pS || 0.15)) {
+      const [k, d] = cand[Math.floor(rng() * cand.length)];
+      const snap = JSON.stringify(battle.toJSON()), K = g.K || 4, vals = d.all.map(() => 0);
+      for (let r = 0; r < K; r++) {
+        const sd = (g.seed * 31 + nDec * 1009 + r * 7919) >>> 0;
+        d.all.forEach((c, j) => {
+          let w = 0.5;
+          try { w = finish(snap, sd, {side: k, choice: c.choice}); } catch (e) { ctx.errors++; if (process.env.SP_DEBUG) console.error('ロールアウトのエラー', c.choice, e && e.stack ? e.stack.split('\n').slice(0, 8).join(' | ') : e); }
+          vals[j] += w / K;
+        });
+      }
+      const mu = vals.reduce((a, b) => a + b, 0) / vals.length, dec = g.id * 8 + nDec;
+      d.all.forEach((c, j) => rows.push(c.x.concat([vals[j], vals[j] - mu, dec, d.all.length, K, j === d.pick ? 1 : 0, d.forced ? 1 : 0, c.score])));
+      nDec++;
+    }
+    let acted = false;
+    for (const [k, si] of [['p1', 0], ['p2', 1]]) {
+      const side = battle.sides[si], req = side.activeRequest;
+      if (!req || req.wait || side.isChoiceDone()) continue;
+      let choice;
+      try {
+        if (req.teamPreview) choice = bots[k].preview(views[k].sides[k === 'p1' ? 'p2' : 'p1'].preview);
+        else choice = choices[k] ? choices[k].choice : bots[k].decide(req, views[k], k).choice;
+      } catch (e) { choice = 'default'; ctx.errors++; }
+      if (!battle.choose(k, choice)) { battle.choose(k, 'default'); ctx.badChoices++; }
+      acted = true;
+      if (battle.ended) break;
+    }
+    if (!acted && !battle.ended) break;
+  }
+  return {rows, decisions: nDec, turns: battle.turn};
+}
+const ROLL_AUX = ['_val', '_adv', '_dec', '_nc', '_k', '_chosen', '_forced', '_score'];
+
 // 1試合の中身のまとめ(パーティの分析用): 選出・先発・倒した数・倒された・使った技・メガシンカ
 function battleStats(lines) {
   const {toId} = require('./tracker');
@@ -117,6 +214,27 @@ function workerMain() {
   const rows = [];
   const results = [];
   const deadline = W.deadline || Infinity;
+  if (W.rollout) {
+    ctx.rolloutTurns = W.rolloutTurns || 60;
+    let nDec = 0, nGames = 0;
+    for (const g of W.games) {
+      if (Date.now() > deadline) break;
+      g.team1 = W.pool[g.team1[0]][g.team1[1]]; g.team2 = W.pool[g.team2[0]][g.team2[1]];
+      if (app.K.cache && app.K.cache.size > 300000) app.K.cache.clear();
+      const r = rolloutBattle(ctx, g);
+      for (const x of r.rows) rows.push(x);
+      nDec += r.decisions; nGames++;
+      if (nGames % 5 === 0) parentPort.postMessage({progress: nDec});
+    }
+    if (W.out && rows.length) {
+      const ncol = W.cols.length + ROLL_AUX.length, buf = new Float32Array(rows.length * ncol);
+      rows.forEach((r, i) => { for (let j = 0; j < ncol; j++) buf[i * ncol + j] = r[j] == null ? NaN : r[j]; });
+      fs.writeFileSync(W.out + '.bin', Buffer.from(buf.buffer));
+      fs.writeFileSync(W.out + '.json', JSON.stringify({cols: W.cols.concat(ROLL_AUX), rows: rows.length, games: nGames, decisions: nDec, policies: W.policies}));
+    }
+    parentPort.postMessage({done: true, results: [], games: nGames, decisions: nDec, errors: ctx.errors, badChoices: ctx.badChoices, rows: rows.length});
+    return;
+  }
   for (const g of W.games) {
     if (Date.now() > deadline) break;
     g.team1 = W.pool[g.team1[0]][g.team1[1]]; g.team2 = W.pool[g.team2[0]][g.team2[1]];
@@ -171,8 +289,11 @@ async function main() {
   const replayDirs = (A.replays || '').split(',').filter(Boolean);
   let meta = tm.metaTeamsFromReplays(replayDirs, parseInt(A['min-rating'] || '0', 10), parseInt(A['max-teams'] || '600', 10));
   if (meta.length < 40) meta = meta.concat(tm.randomTeams(Math.max(40, parseInt(A['random-teams'] || '120', 10)) - meta.length));
+  // 実際に当たった相手(アプリの戦績を pipeline/records に置いたもの)も、相手のパーティに混ぜる
+  const recT = tm.recordTeams(A.records || path.join(root, 'records'));
+  for (let k = 0; k < parseInt(A['record-weight'] || '2', 10); k++) meta = meta.concat(recT);
   const user = tm.userTeams(A.teams || path.join(root, 'teams'));
-  console.log(`パーティ: 上位勢などの組み合わせ ${meta.length} / 自分のパーティ ${user.length}(${user.map(t => t.file).join(', ')}) ${((Date.now() - t0) / 1000).toFixed(1)}秒`);
+  console.log(`パーティ: 上位勢などの組み合わせ ${meta.length}(実際に当たった相手 ${recT.length})/ 自分のパーティ ${user.length}(${user.map(t => t.file).join(', ')}) ${((Date.now() - t0) / 1000).toFixed(1)}秒`);
   const pUser = user.length ? parseFloat(A['user-share'] || '0.3') : 0;
   const pool = {meta: JSON.parse(JSON.stringify(meta)), user: JSON.parse(JSON.stringify(user))};
   const pickTeam = () => (rng() < pUser ? {t: ['user', Math.floor(rng() * user.length)], name: 'user'} : {t: ['meta', Math.floor(rng() * meta.length)], name: 'meta'});
@@ -246,18 +367,48 @@ async function main() {
     if (A.out) { fs.mkdirSync(path.dirname(path.resolve(A.out)), {recursive: true}); fs.writeFileSync(A.out, JSON.stringify(summary, null, 1)); }
     return;
   }
+  // ロールアウトのデータ集め(rollout): --policy の方針どうしで試合を進め、ときどき止まって候補ごとに最後まで打つ。
+  //   --k 1つの候補を打つ回数(4)、--ps-rate 判断の場面で止まる割合(0.15)、--max-dec 1試合で止まる回数の上限(2)
+  if (mode === 'rollout') {
+    const pol = Object.assign({name: 'self'}, jsonArg(A.policy, {q: 'app'}));
+    const games = [];
+    for (let i = 0; i < 200000; i++) {
+      const a = pickTeam(), b = pickTeam(), swap = rng() < 0.5;
+      games.push({id: i, seed: (seed + i * 7919) >>> 0, team1: swap ? b.t : a.t, team2: swap ? a.t : b.t, pol1: 'self', pol2: 'self',
+        temp: parseFloat(A.temp || '0.5'), eps: parseFloat(A.eps || '0.03'), pvTemp: parseFloat(A['pv-temp'] || '1'),
+        K: parseInt(A.k || '4', 10), pS: parseFloat(A['ps-rate'] || '0.15'), maxDec: parseInt(A['max-dec'] || '2', 10)});
+      if (!minutes && i + 1 >= parseInt(A.games || '50', 10)) break;
+    }
+    const by = Array.from({length: nW}, () => []);
+    games.forEach((g, i) => by[i % nW].push(g));
+    const out = A.out ? path.resolve(A.out) : null;
+    if (out) fs.mkdirSync(path.dirname(out), {recursive: true});
+    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies: {self: pol}, polIndex: {self: 0}, cols, out, deadline, maxTurns: 300, quietErrors: true, verbose: true, rollout: true, rolloutTurns: parseInt(A['rollout-turns'] || '60', 10)}, by);
+    const summary = {mode, games: res.reduce((a, r) => a + r.games, 0), decisions: res.reduce((a, r) => a + r.decisions, 0), rows: res.reduce((a, r) => a + r.rows, 0),
+      seconds: Math.round((Date.now() - t0) / 1000), errors: res.reduce((a, r) => a + r.errors, 0), badChoices: res.reduce((a, r) => a + r.badChoices, 0), policy: pol};
+    console.log(JSON.stringify(summary));
+    if (A.summary) fs.writeFileSync(A.summary, JSON.stringify(summary, null, 1));
+    return;
+  }
   // 対になった比べ方(paired): 同じパーティ・同じ乱数・同じ相手(C: 今の方針)で、A と B をそれぞれ戦わせ、1戦ごとの勝ち負けの差を見る。
   // A と B の判断が同じ試合は結果も同じなので差は0になり、小さな変更でも差を見分けやすい(arena は A と B を直接戦わせる)
   //   node selfplay/run.js paired --games 2000 --a '{...}' --b '{...}' --c '{...}'(c を省くと b と同じ)
   if (mode === 'paired') {
-    const pa = Object.assign({name: 'A'}, jsonArg(A.a, {q: null})), pb = Object.assign({name: 'B'}, jsonArg(A.b, {q: null}));
+    // --a は1つの方針か、方針の配列(いくつかの候補を、同じ B の試合とまとめて比べる)
+    const aj = jsonArg(A.a, {q: null}), aList = Array.isArray(aj) ? aj : [aj];
+    const pb = Object.assign({name: 'B'}, jsonArg(A.b, {q: null}));
     const pc = Object.assign({name: 'C'}, A.c ? jsonArg(A.c, {q: null}) : jsonArg(A.b, {q: null}));
+    const policies = {B: pb, C: pc}, polIndex = {B: 0, C: 1};
+    aList.forEach((x, i) => { policies['A' + i] = Object.assign({name: 'A' + i}, x); polIndex['A' + i] = 2 + i; });
+    const whos = aList.map((_, i) => 'A' + i).concat(['B']);
     const n = parseInt(A.games || '400', 10), games = [];
     const temp = parseFloat(A.temp || '0'), pv = parseFloat(A['pv-temp'] || '0');
-    for (let i = 0; i < Math.ceil(n / 8); i++) {
-      const x = pickTeam(), y = pickTeam(), s = (seed + i * 104729) >>> 0;
-      for (const [me, op] of [[x, y], [y, x]]) for (const side of ['p1', 'p2']) for (const who of ['A', 'B']) {
-        const g = {id: games.length, pair: i, seed: s, temp, eps: 0, pvTemp: pv, record: false, tag: `${me === x ? 'x' : 'y'}${side}`, side};
+    // 組(pair)の数: --games は、候補1つあたりの試合数(B の分と合わせて)。組1つで、候補ごとに 4 試合
+    const nPair = Math.ceil(n / 8);
+    for (let i = 0; i < nPair; i++) {
+      const x = pickTeam(), y = pickTeam(), s0 = (seed + i * 104729) >>> 0;
+      for (const [me, op] of [[x, y], [y, x]]) for (const side of ['p1', 'p2']) for (const who of whos) {
+        const g = {id: games.length, pair: i, seed: s0, temp, eps: 0, pvTemp: pv, record: false, tag: `${me === x ? 'x' : 'y'}${side}`, side};
         if (side === 'p1') Object.assign(g, {team1: strip(me.t), team2: strip(op.t), pol1: who, pol2: 'C', t1: me.name, t2: op.name});
         else Object.assign(g, {team1: strip(op.t), team2: strip(me.t), pol1: 'C', pol2: who, t1: op.name, t2: me.name});
         games.push(g);
@@ -265,30 +416,36 @@ async function main() {
     }
     const by = Array.from({length: nW}, () => []);
     games.forEach(g => by[g.pair % nW].push(g));
-    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies: {A: pa, B: pb, C: pc}, polIndex: {A: 0, B: 1, C: 2}, cols, out: null, deadline, maxTurns: 300, quietErrors: true, verbose: true}, by);
+    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies, polIndex, cols, out: null, deadline, maxTurns: 300, quietErrors: true, verbose: true}, by);
     const all = res.flatMap(r => r.results);
-    // 1つの組(pair)の中で、同じ場面(tag)の A と B の結果の差
+    // 1つの組の中で、同じ場面(tag)の 候補 と B の結果の差
     const byKey = new Map();
     for (const r of all) {
       const who = r.pol1 === 'C' ? r.pol2 : r.pol1, w = r.pol1 === 'C' ? 1 - r.win1 : r.win1;
       const k = r.pair + ':' + r.tag, o = byKey.get(k) || {}; o[who] = w; byKey.set(k, o);
     }
-    const perPair = new Map();
-    let nA = 0, sA = 0, sB = 0, changed = 0;
-    for (const [k, o] of byKey) {
-      if (o.A == null || o.B == null) continue;
-      const pr = k.split(':')[0], d = o.A - o.B;
-      perPair.set(pr, (perPair.get(pr) || 0) + d); nA++; sA += o.A; sB += o.B; if (d !== 0) changed++;
-    }
-    const ds = [...perPair.values()].map(x => x / 4), m = ds.reduce((a, b) => a + b, 0) / Math.max(1, ds.length);
-    const sd = Math.sqrt(ds.reduce((a, b) => a + (b - m) * (b - m), 0) / Math.max(1, ds.length - 1)), se = sd / Math.sqrt(Math.max(1, ds.length));
-    const summary = {mode, slots: nA, pairs: ds.length, winA: +(sA / Math.max(1, nA)).toFixed(4), winB: +(sB / Math.max(1, nA)).toFixed(4), diff: +m.toFixed(4), se: +se.toFixed(4),
-      changedGames: changed, seconds: Math.round((Date.now() - t0) / 1000), errors: res.reduce((a, r) => a + r.errors, 0), a: pa, b: pb, c: pc};
+    const cands = aList.map((spec, i) => {
+      const who = 'A' + i, perPair = new Map();
+      let nA = 0, sA = 0, sB = 0, changed = 0;
+      for (const [k, o] of byKey) {
+        if (o[who] == null || o.B == null) continue;
+        const pr = k.split(':')[0], d = o[who] - o.B;
+        perPair.set(pr, (perPair.get(pr) || []).concat(d)); nA++; sA += o[who]; sB += o.B; if (d !== 0) changed++;
+      }
+      // 組ごとに4試合そろったものだけ(時間切れで途中の組は使わない)
+      const ds = [...perPair.values()].filter(v => v.length === 4).map(v => v.reduce((a, b) => a + b, 0) / 4);
+      const m = ds.reduce((a, b) => a + b, 0) / Math.max(1, ds.length);
+      const sd = Math.sqrt(ds.reduce((a, b) => a + (b - m) * (b - m), 0) / Math.max(1, ds.length - 1)), se = sd / Math.sqrt(Math.max(1, ds.length));
+      return {spec, slots: nA, pairs: ds.length, winA: +(sA / Math.max(1, nA)).toFixed(4), winB: +(sB / Math.max(1, nA)).toFixed(4), diff: +m.toFixed(4), se: +se.toFixed(4), changedGames: changed};
+    });
+    const c0 = cands[0];
+    const summary = Object.assign({mode, cands, seconds: Math.round((Date.now() - t0) / 1000), errors: res.reduce((a, r) => a + r.errors, 0), b: pb, c: pc},
+      {slots: c0.slots, pairs: c0.pairs, winA: c0.winA, winB: c0.winB, diff: c0.diff, se: c0.se, changedGames: c0.changedGames, a: c0.spec});
     console.log(JSON.stringify(summary));
     if (A.out) { fs.mkdirSync(path.dirname(path.resolve(A.out)), {recursive: true}); fs.writeFileSync(A.out, JSON.stringify(summary, null, 1)); }
     return;
   }
-  throw new Error('使い方: run.js play|arena|paired ...');
+  throw new Error('使い方: run.js play|arena|paired|rollout ...');
 }
 
 module.exports = {playBattle, battleStats, runWorkers, mulberry32, parseArgs};

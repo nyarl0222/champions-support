@@ -295,6 +295,15 @@
     const rows = res.map((r, i) => Object.assign({}, r.row, {look: look && Number.isFinite(look[i]) ? look[i] : NaN}));
     return this.predict('q', rows, rl.cols).map(z => ({p: 1 / (1 + Math.exp(-z)), term: (rl.w || 0) * z}));
   };
+  // 行動の差のモデル(ロールアウト: 同じ場面から行動ごとに最後まで打って、勝ちやすさの差を測ったものを学んだもの)。
+  // 返り値: 候補ごとの {adv: 勝率の差の見込み(候補の平均との差), term: 点数に足す分(adv.w 倍)}。モデルがなければ null
+  P.advTerms = function (res, look) {
+    const m = this.m.adv, ad = this.d.adv;
+    if (!m || !ad || !ad.cols || !res.length || !ad.w) return null;
+    const rows = res.map((r, i) => Object.assign({}, r.row, {look: look && Number.isFinite(look[i]) ? look[i] : NaN}));
+    const z = this.predict('adv', rows, ad.cols), mu = z.reduce((a, b) => a + b, 0) / z.length;
+    return z.map(x => ({adv: x - mu, term: ad.w * (x - mu)}));
+  };
   // 選出の勝率モデル(自分のパーティ専用。毎晩の自己対戦で、いろいろな相手の6匹に全部の選出を戦わせて学ぶ)。
   // team: 自分のパーティ(種族IDの配列, アプリの並び)、op: 相手のポケモン(種族ID)、megaIdx: メガストーンを持つパーティの番号。
   // 返り値: [{slots: [先発, 2匹目, 3匹目](パーティの番号), p: 勝率の見込み}](よい順)。パーティがモデルと違えば null

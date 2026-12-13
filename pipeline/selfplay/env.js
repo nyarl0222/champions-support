@@ -43,7 +43,13 @@ function makePolicy(app, spec) {
   if (spec.pick === 'app') { pick = app.D.pick || null; }
   else if (spec.pick) { const pj = JSON.parse(fs.readFileSync(spec.pick, 'utf8')); models.pick = pj.model; pick = {cols: pj.cols, team: pj.team, oneMega: pj.oneMega}; }
   if (!pick || !models.pick) { delete models.pick; pick = null; }
-  const D = Object.assign({}, app.D, {rl, pick});
+  // 行動の差のモデル(ロールアウトから学んだもの): spec.adv にファイル('app' ならアプリに入っているもの)、spec.aw に重み
+  let adv = null;
+  if (spec.adv === 'app') { adv = app.D.adv || null; }
+  else if (spec.adv) { const aj = JSON.parse(fs.readFileSync(spec.adv, 'utf8')); models.adv = aj.model; adv = {cols: aj.cols, w: aj.w}; }
+  if (adv && spec.aw != null) adv = Object.assign({}, adv, {w: spec.aw});
+  if (!adv || !models.adv) { delete models.adv; adv = null; }
+  const D = Object.assign({}, app.D, {rl, pick, adv});
   const look = Object.assign({}, app.D.look || {}, spec.lw != null ? {w: spec.lw} : {});
   D.look = look;
   // l2w: 2ターン目の見込み(calcfeat.js の lookahead2)の重み。指定がなければアプリのデータ(look.w2)

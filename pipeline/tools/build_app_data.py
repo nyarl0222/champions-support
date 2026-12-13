@@ -264,7 +264,9 @@ def team_report_summary(path):
     if not cands:
         cands = [c for c in (R.get("stage1") or []) if c.get("diff", 0) > 0][:3]
     cands = [{"label": c["label"], "kind": c.get("kind"), "diff": c.get("diff", 0), "se": c.get("se", 0), "n": c.get("n", 0)} for c in cands]
-    return {"date": R.get("date"), "species": list((S.get("mons") or {}).keys()), "win": round(S.get("win", 0), 4), "games": R.get("games"),
+    pooled = [{"label": c["label"], "kind": c.get("kind"), "diff": c["diff"], "se": c["se"], "n": c["n"], "nights": c["nights"]} for c in (R.get("pooled") or [])[:8]]
+    return {"pooled": pooled, "rec": S.get("rec"), "pickModel": S.get("pickModel"),
+            "date": R.get("date"), "species": list((S.get("mons") or {}).keys()), "win": round(S.get("win", 0), 4), "games": R.get("games"),
             "policyVersion": R.get("policyVersion"), "history": (R.get("history") or [])[-10:], "mons": mons, "threats": th[:6],
             "cands": cands, "fixed": R.get("fixed") or {}, "oneMega": R.get("oneMega", True)}
 
@@ -386,8 +388,21 @@ def main():
         rlq = json.load(open(q_path, encoding="utf-8"))
         rl = json.load(open(rl_path, encoding="utf-8"))
         data["rl"] = {"w": rl.get("w", 0), "cols": rlq["cols"], "version": rl.get("version"), "updated": rl.get("updated"), "vsBase": rl.get("vsBase")}
+        # 毎晩の自己対戦で「使わない方が勝てる」(重み0)と決めたときは、モデルを入れない(アプリの読み込みも軽くなる)
+        if not rl.get("w"):
+            rlq = None
     # 選出の勝率モデル(自分のパーティ専用。毎晩の自己対戦で学ぶ)
     pick_path = os.path.join(args.rl, "pick.json")
+    # 行動の差のモデル(ロールアウトから学んで、自己対戦で確かめて採用したもの。tools/adv_cycle.py)
+    advm = None
+    adv_path = os.path.join(args.rl, "adv.json")
+    if os.path.exists(adv_path):
+        advm = json.load(open(adv_path, encoding="utf-8"))
+        if advm.get("w", 0) > 0:
+            data["adv"] = {"w": advm["w"], "cols": advm["cols"], "updated": advm.get("updated"), "eval": advm.get("eval"),
+                           "train": {k: advm.get("train", {}).get(k) for k in ("decisions", "valCorr", "gain")}}
+        else:
+            advm = None
     pickm = None
     if os.path.exists(pick_path):
         pickm = json.load(open(pick_path, encoding="utf-8"))
@@ -413,6 +428,8 @@ def main():
             models["q"] = rlq["model"]
         if pickm:
             models["pick"] = pickm["model"]
+        if advm:
+            models["adv"] = advm["model"]
         with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
             json.dump(models, f, separators=(",", ":"))
     missing = [s["en"] for s in species.values() if s["ja"] == s["en"]]

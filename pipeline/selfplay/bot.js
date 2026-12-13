@@ -90,7 +90,7 @@ class Bot {
 
   // ---- 対戦中 ----
   // req: Showdownの request、bs: このプレイヤーから見た盤面(tracker.BattleState)、sid: 'p1' か 'p2'
-  decide(req, bs, sid) {
+  decide(req, bs, sid, opt) {
     const D = this.D, CF = this.CF, {E} = this.pol;
     const S = bs.sides[sid], O = bs.sides[bs.other(sid)];
     const forced = !!(req.forceSwitch && req.forceSwitch[0]);
@@ -181,18 +181,21 @@ class Bot {
       }
       wt = E.winTerms(res, look);
       if (wt) res.forEach((r, i) => { r.score += wt[i].term; r.q = wt[i].p; });
+      const at = E.advTerms ? E.advTerms(res, look) : null;
+      if (at) res.forEach((r, i) => { r.score += at[i].term; });
       pick = softmaxPick(res.map(r => r.score), this.temp, this.eps, this.rng);
       if (this.record && this.cols) {
         const r = res[pick.i], row = Object.assign({}, r.row, {look: r.look});
         this.record.push({x: this.cols.map(c => (c in row && row[c] != null ? row[c] : NaN)), turn: bs.turn, nc: nCand, p: pick.p, forced});
       }
     }
+    const choiceOf = i => i < cands.moves.length ? `move ${moveIdx[i].j + 1}${canMegaNow ? ' mega' : ''}` : `switch ${switches[i - cands.moves.length]._i + 1}`;
     const i = pick.i;
-    if (i < cands.moves.length) {
-      return {choice: `move ${moveIdx[i].j + 1}${canMegaNow ? ' mega' : ''}`, kind: 'move', id: moveIdx[i].id};
-    }
-    const sw = switches[i - cands.moves.length];
-    return {choice: `switch ${sw._i + 1}`, kind: 'switch', id: sw.species};
+    const out = i < cands.moves.length ? {choice: choiceOf(i), kind: 'move', id: moveIdx[i].id} : {choice: choiceOf(i), kind: 'switch', id: switches[i - cands.moves.length].species};
+    // ロールアウト用(opt.all): すべての候補の行動と、記録する列の値
+    if (opt && opt.all && res && this.cols) out.all = res.map((r, j) => { const row = Object.assign({}, r.row, {look: r.look}); return {choice: choiceOf(j), x: this.cols.map(c => (c in row && row[c] != null ? row[c] : NaN)), score: r.score}; });
+    out.pick = i; out.nCand = nCand; out.forced = forced;
+    return out;
   }
 }
 
