@@ -61,14 +61,22 @@ async function main() {
   let opps = tm.metaTeamsFromReplays((A.replays || '').split(',').filter(Boolean), parseInt(A['min-rating'] || '0', 10), 400);
   const fromReplays = opps.length;
   if (opps.length < 60) opps = opps.concat(tm.randomTeams(150 - opps.length));
+  // 実際に当たった相手(アプリの戦績を pipeline/records に置いたもの)。人の相手なので重く(--record-weight 回ずつ)入れる
+  const recTeams = tm.recordTeams(A.records || path.join(root, 'records'));
+  const recStart = opps.length, recW = parseInt(A['record-weight'] || '3', 10);
+  for (let k = 0; k < recW; k++) opps = opps.concat(recTeams);
+  const isRec = i => i >= recStart;
   // 今の方針(採用中の勝率モデル)
   const qPath = path.join(stateDir, 'q.json'), rlPath = path.join(stateDir, 'rl.json');
   const rl = fs.existsSync(rlPath) ? JSON.parse(fs.readFileSync(rlPath, 'utf8')) : {};
-  const pol = fs.existsSync(qPath) ? {name: 'C', q: qPath, qw: rl.w || 0} : {name: 'C', q: null};
+  // 重みが0なら勝率モデルは使わない。行動の差のモデル(adv.json)を採用していれば入れる(毎晩の自己対戦と同じ方針)
+  const pol = fs.existsSync(qPath) && (rl.w || 0) > 0 ? {name: 'C', q: qPath, qw: rl.w} : {name: 'C', q: null};
+  const advPath = path.join(stateDir, 'adv.json');
+  if (fs.existsSync(advPath)) { const aw = JSON.parse(fs.readFileSync(advPath, 'utf8')).w || 0; if (aw > 0) Object.assign(pol, {adv: advPath, aw}); }
   // 自分の側の方針(メガストーン持ちは1匹だけ選ぶ、など)。M は「メガ2匹の選出も許す」比べ用
   const polMe = Object.assign({}, pol, {name: 'ME', oneMega});
   const polAlt = Object.assign({}, pol, {name: 'ALT', oneMega: !oneMega});
-  console.log(`パーティ ${path.basename(teamPath)} / 相手 ${opps.length}(リプレイから ${fromReplays})/ 勝率モデル v${rl.version || 0}`);
+  console.log(`パーティ ${path.basename(teamPath)} / 相手 ${opps.length}(リプレイから ${fromReplays}・実際に当たった相手 ${recTeams.length})/ 勝率モデル v${rl.version || 0}`);
 
   // 試合の組み合わせ: 相手のパーティ × 左右。どの変更も同じ組み合わせ・同じ乱数で戦わせる
   const pairs = [];
@@ -77,6 +85,7 @@ async function main() {
   const variants = {};
   const pool = {opp: opps, var: []};
   const varIdx = {};
+  const extraPol = {};
   const addVariant = (key, label, team, kind, pol) => { varIdx[key] = pool.var.length; pool.var.push(team); variants[key] = {label, team, kind, pol: pol || 'ME'}; };
   addVariant('base', '今のパーティ', mine);
 
@@ -91,7 +100,8 @@ async function main() {
     }
     const by = Array.from({length: nW}, () => []);
     games.forEach((g, i) => by[Math.floor(i / 2) % nW].push(g));
-    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies: {C: pol, ME: polMe, ALT: polAlt}, polIndex: {C: 0, ME: 1, ALT: 2}, cols: [], out: null,
+    const pols = Object.assign({C: pol, ME: polMe, ALT: polAlt}, extraPol), pidx = Object.fromEntries(Object.keys(pols).map((k, i) => [k, i]));
+    const res = await runWorkers({app: appDir, ps: psDir, format, pool, policies: pols, polIndex: pidx, cols: [], out: null,
       deadline: budgetMin > 0 ? Date.now() + budgetMin * 60000 : 0, maxTurns: 300, quietErrors: true}, by);
     return res.flatMap(r => r.results);
   };
@@ -100,7 +110,23 @@ async function main() {
   const nBase = parseInt(A['base-pairs'] || '1500', 10);
   const baseRes = await playTagged(play, ['base'], 0, nBase, Math.max(1, left() * 0.3));
   const S = summarize(baseRes, D, mySpecies, r => pairs[r.pair].opp);
-  console.log(`今のパーティ: ${baseRes.length}戦 勝率 ${(S.win * 100).toFixed(1)}%`);
+  {
+    const rr = baseRes.filter(r => isRec(pairs[r.pair].opp));
+    if (rr.length) S.rec = {n: rr.length, teams: recTeams.length, win: +(rr.reduce((a, r) => a + r.win, 0) / rr.length).toFixed(4)};
+  }
+  console.log(`今のパーティ: ${baseRes.length}戦 勝率 ${(S.win * 100).toFixed(1)}%${S.rec ? `(実際に当たった相手 ${(S.rec.win * 100).toFixed(1)}%・${S.rec.n}戦)` : ''}`);
+  // アプリの選出(自分のパーティ専用の選出の勝率モデル)で選んだときの勝率も(パーティが同じときだけ使える)
+  if (app.D.pick && A['pick-check'] !== '0' && left() > 6) {
+    const polPick = Object.assign({}, polMe, {name: 'PK', pick: 'app'});
+    variants.__pick = {label: 'アプリの選出(選出の勝率モデル)', team: mine, kind: 'pick', pol: 'PK'};
+    varIdx.__pick = varIdx.base;
+    extraPol.PK = polPick;
+    const rp = await playTagged(play, ['__pick'], 0, Math.min(nBase, parseInt(A['pick-pairs'] || '600', 10)), Math.max(1, left() * 0.08));
+    const c = pairedDiff(rp, winsByPair(baseRes));
+    S.pickModel = {n: c.n, win: c.win, diff: c.diff, se: c.se};
+    delete variants.__pick;
+    console.log(`アプリの選出で選んだとき: 勝率 ${(c.win * 100).toFixed(1)}%(今の分析の選び方との差 ${(c.diff * 100).toFixed(1)} ± ${(c.se * 100).toFixed(1)})`);
+  }
 
   if (A.merge) {
     const R = JSON.parse(fs.readFileSync(A.merge, 'utf8'));
@@ -146,7 +172,11 @@ async function main() {
     // 能力ポイント: 攻撃に使う能力を32まで振り切る / 素早さに32振る
     const ev = Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, set.evs);
     const phys = cur.filter(m => D.moves[m] && D.moves[m].cat === 'Physical').length, spc = cur.filter(m => D.moves[m] && D.moves[m].cat === 'Special').length;
-    const off = phys >= spc ? 'atk' : 'spa';
+    // どちらで攻撃するポケモンか: 今振っている方(同じなら性格、それも同じなら威力の合計が大きい方)。
+    // 技の数だけで決めると、アシレーヌ(特殊技2つ・アクアジェットとクイックターン)を物理と見てしまう
+    const nat = D.natures[toId(set.nature)] || {};
+    const bpOf = c => cur.filter(m => D.moves[m] && D.moves[m].cat === c).reduce((a, m) => a + (D.moves[m].bp || 0), 0);
+    const off = ev.atk !== ev.spa ? (ev.atk > ev.spa ? 'atk' : 'spa') : nat.plus === 'atk' ? 'atk' : nat.plus === 'spa' ? 'spa' : (bpOf('Physical') >= bpOf('Special') ? 'atk' : 'spa');
     const reshape = (want, label) => {
       const e = Object.assign({}, ev);
       let need = 32 - e[want];
@@ -173,8 +203,28 @@ async function main() {
       const have = new Set(mySpecies.map(x => (D.species[x] || {}).base || x));
       const stones = new Set(Object.keys(D.items).filter(k => D.items[k].mega));
       const others = new Set(mine.filter((_, j) => j !== out.i).map(x => toId(x.item)).concat([...stones]));
-      const cands = Object.entries(D.usage || {}).filter(([b, u]) => !have.has(b) && D.species[b] && !D.species[b].mega && !D.species[b].battleOnly)
+      let cands = Object.entries(D.usage || {}).filter(([b, u]) => !have.has(b) && D.species[b] && !D.species[b].mega && !D.species[b].battleOnly)
         .sort((a, b) => (a[1].rank || 999) - (b[1].rank || 999) || b[1].n - a[1].n).map(x => x[0]);
+      // 使用率の上位30匹のうち、苦手な相手(勝率の低い順に6匹。3つ以上のパーティ・40戦以上)に1対1で勝てるものを先に試す
+      try {
+        const Analysis = require(path.join(root, '..', 'docs', 'analysis.js'));
+        const AN = new Analysis(D, app.CF, app.K);
+        const threats = Object.entries(S.opp).filter(([, o]) => o.n >= 40 && o.teams.length >= 3).sort((a, b) => a[1].win / a[1].n - b[1].win / b[1].n).slice(0, 6);
+        if (threats.length) {
+          const os = threats.map(([sp, o]) => ({o: AN.oppSide(sp), w: 1 - o.win / o.n}));
+          const scoreOf = b => {
+            const set = tm.buildSet(b, others); if (!set) return -1;
+            const mf = tm.megaFormOf(b, toId(set.item));
+            const me = AN.mySide([{species: b, item: toId(set.item), ability: toId(set.ability), nature: toId(set.nature) || 'serious',
+              sp: Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, set.evs), moves: set.moves.map(toId), mega: mf ? Object.keys(D.species).find(id => D.species[id] === mf) : null}])[0];
+            return os.reduce((a, x) => a + x.w * AN.duel(me, x.o).win, 0);
+          };
+          const top30 = cands.slice(0, 30).map(b => ({b, sc: scoreOf(b)})).filter(x => x.sc >= 0);
+          top30.sort((a, b) => b.sc - a.sc);
+          cands = top30.map(x => x.b).concat(cands.filter(b => !top30.some(x => x.b === b)));
+          console.log(`入れ替え候補(苦手な相手 ${threats.map(([sp]) => D.species[sp].ja).join('・')} に強い順): ${top30.slice(0, 6).map(x => D.species[x.b].ja + ' ' + x.sc.toFixed(2)).join('、')}`);
+        }
+      } catch (e) { console.log('入れ替え候補の並べ替えはできませんでした:', e.message); }
       let added = 0;
       for (const b of cands) {
         if (added >= nSwap) break;
@@ -265,6 +315,17 @@ async function main() {
   const hist = prev && prev.team === report.team && prev.teamText === fs.readFileSync(teamPath, 'utf8') ? (prev.history || []) : [];
   report.teamText = fs.readFileSync(teamPath, 'utf8');
   report.history = hist.concat([{date: report.date, win: +S.win.toFixed(4), games: baseRes.length, policyVersion: report.policyVersion}]).slice(-30);
+  // 夜ごとの結果を積み上げる: 同じ変更(同じキー)の、その晩のいちばん多く戦った結果を残し、
+  // これまでの晩の結果を合わせた差(誤差の小さい晩ほど重く)を出す。1晩では差がはっきりしない変更も、続けて良ければ分かる
+  const vh = prev && prev.team === report.team && prev.teamText === report.teamText ? (prev.variantHistory || {}) : {};
+  const tonight = {};
+  for (const c of report.stage1.concat(report.stage2)) if (c.n && c.se > 0 && (!tonight[c.key] || c.n > tonight[c.key].n)) tonight[c.key] = c;
+  for (const [k, c] of Object.entries(tonight)) vh[k] = (vh[k] || []).filter(x => x.date !== report.date).concat([{date: report.date, diff: c.diff, se: c.se, n: c.n}]).slice(-10);
+  report.variantHistory = vh;
+  report.pooled = Object.entries(vh).filter(([k, L]) => L.length >= 2 && variants[k]).map(([k, L]) => {
+    const W = L.reduce((a, x) => a + 1 / (x.se * x.se), 0), d = L.reduce((a, x) => a + x.diff / (x.se * x.se), 0) / W;
+    return {key: k, label: variants[k].label, kind: variants[k].kind, nights: L.length, n: L.reduce((a, x) => a + x.n, 0), diff: +d.toFixed(4), se: +(1 / Math.sqrt(W)).toFixed(4)};
+  }).sort((a, b) => b.diff / b.se - a.diff / a.se);
   fs.writeFileSync(out + '.json', JSON.stringify(report, null, 1));
   fs.writeFileSync(out + '.md', toMarkdown(report, D, mine));
   console.log(`保存: ${out}.md(${report.seconds}秒)`);
@@ -330,6 +391,15 @@ function toMarkdown(R, D, mine) {
   L.push('');
   const good = (R.stage2 || []).filter(c => c.diff - 1.96 * c.se > 0).sort((a, b) => b.diff - a.diff);
   const maybe = (R.stage2 || []).filter(c => c.diff > 0 && c.diff - 1.96 * c.se <= 0).sort((a, b) => b.diff - a.diff);
+  if (S.rec) L.push(`- 実際に当たった相手(戦績の ${S.rec.teams} パーティ)との勝率: **${pc(S.rec.win)}**(${S.rec.n}戦)`);
+  if (S.pickModel) L.push(`- アプリの選出(選出の勝率モデル)で選んだときの勝率: **${pc(S.pickModel.win)}**(この分析の選び方との差 ${(S.pickModel.diff * 100).toFixed(1)} ±${(1.96 * S.pickModel.se * 100).toFixed(1)}ポイント・${S.pickModel.n}戦)`);
+  if (S.rec || S.pickModel) L.push('');
+  const pooled = (R.pooled || []).filter(c => c.diff > 0).slice(0, 6);
+  if (pooled.length) {
+    L.push(`## これまでの夜を合わせると`, '', '同じ変更を2晩以上試したものは、晩ごとの結果を合わせています(誤差の小さい晩ほど重く)。', '');
+    for (const c of pooled) L.push(`- ${c.diff - 1.96 * c.se > 0 ? '**' + c.label + '**' : c.label}: ${c.diff >= 0 ? '+' : ''}${(c.diff * 100).toFixed(1)}ポイント(±${(1.96 * c.se * 100).toFixed(1)}、${c.nights}晩・${c.n}戦)${c.diff - 1.96 * c.se > 0 ? ' ← 続けて良い' : ''}`);
+    L.push('');
+  }
   L.push(`## 改善点の候補`, '');
   if (good.length) for (const c of good) L.push(`- **${c.label}**: 勝率 **+${(c.diff * 100).toFixed(1)}ポイント**(±${(1.96 * c.se * 100).toFixed(1)}、${c.n}戦で確かめ)`);
   else L.push('- はっきり勝率が上がる変更は、今回は見つかりませんでした。');
