@@ -167,6 +167,50 @@ class TeamMaker {
     return probs && probs.length ? null : team;
   }
 
+  // 実際の対戦で当たった相手の6匹(アプリの戦績の書き出し。pipeline/records/*.json)。
+  // 見えた持ち物・技があれば、それを入れて組む(残りは使用率から)。メガシンカした相手には、そのメガストーンを持たせる
+  recordTeams(dir) {
+    const D = this.D, out = [];
+    if (!dir || !fs.existsSync(dir)) return out;
+    const seenKeys = new Set();
+    for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.json'))) {
+      let j;
+      try { j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { continue; }
+      const recs = Array.isArray(j) ? j : (j.records || []);
+      for (const r of recs) {
+        const op6 = (r.op6 || []).map(x => { const s = D.species[x]; return s ? (s.base || x) : null; }).filter(Boolean);
+        if (op6.length !== 6) continue;
+        const key = (r.id || '') + op6.slice().sort().join(',');
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const shown = {};
+        for (const o of r.op || []) { const s = D.species[o.s]; if (s) shown[s.base || o.s] = o; }
+        const used = new Set(), team = [];
+        for (const base of op6) {
+          const set = this.buildSet(base, used);
+          if (!set) break;
+          const o = shown[base];
+          if (o) {
+            // メガシンカした相手: そのメガストーン。見えた持ち物はそのまま(ほかのポケモンと重ならなければ)
+            const stone = o.mega ? Object.keys(D.items).find(k => (D.items[k].mega || []).includes(o.mega)) : null;
+            const it = stone || o.item;
+            if (it && D.items[it] && !used.has(it)) set.item = D.items[it].en || set.item;
+            const pool = new Set((D.species[base] || {}).pool || []);
+            const mv = [...new Set((o.moves || []).filter(x => D.moves[x] && (!pool.size || pool.has(x))))].slice(0, 4);
+            if (mv.length) set.moves = mv.map(x => D.moves[x].en || x).concat(set.moves.filter(x => !mv.includes(toId(x)))).slice(0, 4);
+          }
+          if (set.item) used.add(toId(set.item));
+          team.push(set);
+        }
+        if (team.length !== 6) continue;
+        const probs = this.validator.validateTeam(JSON.parse(JSON.stringify(team)));
+        if (probs && probs.length) { const t = this.teamFromSpecies(op6); if (t) out.push(t); }
+        else out.push(team);
+      }
+    }
+    return out;
+  }
+
   // リプレイの選出画面(|poke|)から、上位勢の6匹の組み合わせを集める
   metaTeamsFromReplays(dirs, minRating, max) {
     if (!this.obs) this.learnSets(dirs, minRating);

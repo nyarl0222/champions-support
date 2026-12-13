@@ -16,7 +16,7 @@ on:
       minutes:
         description: "使う時間(分)"
         required: false
-        default: "195"
+        default: "180"
 
 permissions:
   contents: write           # 採用した勝率モデル(status/rl)を残すため
@@ -56,6 +56,7 @@ jobs:
           path: |
             pipeline/data/rl/buffer
             pipeline/data/rl/pick
+            pipeline/data/rl/roll
           key: rlbuf-${{ github.run_id }}
           restore-keys: rlbuf-
 
@@ -74,7 +75,13 @@ jobs:
 
       - name: 自己対戦 → 学び直し → 対戦で確かめる
         working-directory: pipeline
-        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '195' }}
+        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '180' }}
+
+      # 候補の行動それぞれから最後まで打って(ロールアウト)、行動の差のモデルを少しずつ学ぶ。確かめてよければ採用
+      - name: 行動ごとに最後まで打って学ぶ
+        if: always()
+        working-directory: pipeline
+        run: python tools/adv_cycle.py --budget-minutes 70 || echo "行動の差のモデルは作れませんでした"
 
       # 自分のパーティ(pipeline/teams/*.txt。見本の sample_team.txt 以外)を、上位勢のパーティと戦わせて改善点を探す
       - name: 自分のパーティの分析
@@ -105,7 +112,7 @@ jobs:
           git pull --rebase || true
           git push
           # 新しいモデルを採用したときは、すぐにアプリを公開し直す
-          if python3 -c "import json,sys;a=lambda f:json.load(open(f)).get('accepted') if __import__('os').path.exists(f) else False;sys.exit(0 if a('pipeline/app_build/rl_report.json') or a('pipeline/app_build/pick_report.json') else 1)"; then
+          if python3 -c "import json,sys;a=lambda f:json.load(open(f)).get('accepted') if __import__('os').path.exists(f) else False;sys.exit(0 if a('pipeline/app_build/rl_report.json') or a('pipeline/app_build/pick_report.json') or a('pipeline/app_build/adv_report.json') else 1)"; then
             gh workflow run update.yml
           fi
         env:

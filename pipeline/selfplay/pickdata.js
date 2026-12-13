@@ -39,6 +39,10 @@ async function main() {
   // 使用率(ゲーム内のデータ)から組んだパーティも混ぜる(--random-frac: リプレイのパーティの数に対する割合)
   const fromRep = opps.length, frac = parseFloat(A['random-frac'] || '0.33');
   opps = opps.concat(tm.randomTeams(Math.max(150 - fromRep, Math.round(fromRep * frac))));
+  // 実際に当たった相手(アプリの戦績を pipeline/records に置いたもの)は、人の相手なので重く入れる
+  const recT = tm.recordTeams(A.records || path.join(path.resolve(__dirname, '..'), 'records'));
+  for (let k = 0; k < parseInt(A['record-weight'] || '3', 10); k++) opps = opps.concat(recT);
+  if (recT.length) console.log(`実際に当たった相手のパーティ ${recT.length}`);
   const rl = fs.existsSync(path.join(stateDir, 'rl.json')) ? JSON.parse(fs.readFileSync(path.join(stateDir, 'rl.json'), 'utf8')) : {};
   const pol = Object.assign(fs.existsSync(path.join(stateDir, 'q.json')) ? {q: path.join(stateDir, 'q.json'), qw: rl.w || 0} : {q: null}, A.policy ? JSON.parse(A.policy) : {});
   // メガストーン持ちを2匹選ぶ選出は、notes の oneMega なら試さない(実際にはしないので)

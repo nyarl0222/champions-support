@@ -15,6 +15,7 @@ permissions:
   contents: write           # 更新の記録(status/last_update.json)を残すため
   pages: write
   id-token: write
+  actions: write            # 毎晩の自己対戦が止まっていたら起動するため
 
 concurrency:
   group: pages
@@ -42,6 +43,7 @@ jobs:
           path: |
             pipeline/data/replays
             pipeline/data/tuning.json
+            pipeline/models
           key: replays-${{ github.run_id }}
           restore-keys: replays-
 
@@ -97,6 +99,28 @@ jobs:
           git commit -m "データ更新 $(TZ=Asia/Tokyo date +%F)" || exit 0
           git pull --rebase || true
           git push
+
+      # 毎晩の自己対戦(rl.yml)は、GitHub の混み具合で大きく遅れたり、とばされたりすることがある。
+      # 最後に始まってから26時間以上たっていて、いま動いていなければ、ここから起動する
+      - name: 毎晩の自己対戦が止まっていないか
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/workflows/rl.yml/runs?per_page=5" > /tmp/rl_runs.json || exit 0
+          if python3 - <<'PY'
+          import json, sys, datetime
+          runs = json.load(open("/tmp/rl_runs.json")).get("workflow_runs", [])
+          if any(r["status"] in ("queued", "in_progress", "waiting", "pending") for r in runs):
+              sys.exit(1)
+          now = datetime.datetime.now(datetime.timezone.utc)
+          last = max((datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) for r in runs), default=None)
+          sys.exit(0 if last is None or (now - last).total_seconds() > 26 * 3600 else 1)
+          PY
+          then
+            echo "毎晩の自己対戦が26時間以上動いていないので、起動します"
+            gh workflow run rl.yml || true
+          fi
 
       - uses: actions/upload-pages-artifact@v5
         with:

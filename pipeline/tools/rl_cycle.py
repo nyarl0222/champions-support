@@ -7,8 +7,9 @@
  1. 今の方針(いま公開している勝率モデル。なければ上位勢まねと1ターン先の試算だけ)どうしで自己対戦し、
     選んだ行動と勝ち負けを data/rl/buffer に足す(相手の一部は「勝率モデルなし」にする)
  2. 記録の新しいものから勝率モデルを学び直す(train_q.py)
- 3. 新しい勝率モデルを、重みを変えていくつか試し、今の方針と左右を入れ替えて対戦させる
- 4. いちばんよかった重みで、別の組み合わせでもう一度対戦し、はっきり勝ち越したときだけ採用する
+ 3. 新しい勝率モデル(重み3通り)と、今の勝率モデルの重みの選び直し(0 = 使わない も)を、今の方針と比べる
+    (run.js paired: 同じ試合で候補と今の方針をそれぞれ戦わせ、勝ち負けの差を見る)
+ 4. いちばんよかった候補を、別の乱数でもう一度比べ、はっきりよいときだけ採用する
     (status/rl/q.json と status/rl/rl.json を書き換える。アプリは次の公開でこれを使う)
  5. 採用した方針と「勝率モデルなし(今までのアプリ)」の対戦成績も測って残す
 結果は app_build/rl_report.json と status/rl/rl.json の history に残す。
@@ -33,6 +34,31 @@ def run(cmd, timeout=None):
 
 def arena(args, a, b, games, minutes, seed, out):
     cmd = ["node", "selfplay/run.js", "arena", "--app", args.app, "--ps", args.ps, "--games", str(games), "--a", json.dumps(a), "--b", json.dumps(b),
+           "--seed", str(seed), "--minutes", f"{minutes:.2f}", "--out", out, "--teams", args.teams]
+    if args.replays:
+        cmd += ["--replays", args.replays]
+    if args.workers:
+        cmd += ["--workers", str(args.workers)]
+    run(cmd, timeout=int(minutes * 60) + 900)
+    return json.load(open(out, encoding="utf-8"))
+
+
+def champion_spec(state):
+    """今の方針(status/rl の勝率モデルと、行動の差のモデル)。重みが0なら使わない"""
+    rl_path, q_path, adv_path = os.path.join(state, "rl.json"), os.path.join(state, "q.json"), os.path.join(state, "adv.json")
+    rl = json.load(open(rl_path, encoding="utf-8")) if os.path.exists(rl_path) else {}
+    w = rl.get("w", 0) or 0
+    spec = {"q": q_path, "qw": w} if os.path.exists(q_path) and w > 0 else {"q": None}
+    if os.path.exists(adv_path):
+        aw = json.load(open(adv_path, encoding="utf-8")).get("w", 0) or 0
+        if aw > 0:
+            spec.update(adv=adv_path, aw=aw)
+    return spec
+
+
+def paired(args, cands, b, games, minutes, seed, out):
+    """同じパーティ・同じ乱数・同じ相手(今の方針)で、候補ごとに B(今の方針)との勝ち負けの差を見る(run.js paired)"""
+    cmd = ["node", "selfplay/run.js", "paired", "--app", args.app, "--ps", args.ps, "--games", str(games), "--a", json.dumps(cands), "--b", json.dumps(b),
            "--seed", str(seed), "--minutes", f"{minutes:.2f}", "--out", out, "--teams", args.teams]
     if args.replays:
         cmd += ["--replays", args.replays]
@@ -92,7 +118,9 @@ def main():
     rl = json.load(open(rl_path, encoding="utf-8")) if os.path.exists(rl_path) else {"history": []}
     champ_q = q_path if os.path.exists(q_path) else None
     champ_w = rl.get("w", 0) if champ_q else 0
-    champ = {"q": champ_q, "qw": champ_w} if champ_q else {"q": None}
+    # 重みが0(勝率モデルを使わない)ときは、上位勢まねと試算だけの方針。行動の差のモデル(adv)を採用していれば、それも入れる
+    champ = champion_spec(args.state)
+    extra = {k: champ[k] for k in ("adv", "aw") if k in champ}
     base = {"q": None}
     report["champion"] = champ
     try:
@@ -100,7 +128,7 @@ def main():
         tag = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M")
         play_min = max(5.0, args.budget_minutes * args.play_share)
         cmd = ["node", "selfplay/run.js", "play", "--app", args.app, "--ps", args.ps, "--minutes", f"{play_min:.1f}", "--out", os.path.join(args.buffer, tag),
-               "--policy", json.dumps(champ), "--mix", json.dumps({"base": 0.25} if champ_q else {}), "--teams", args.teams, "--summary", "app_build/rl_play.json"]
+               "--policy", json.dumps(champ), "--mix", json.dumps({"base": 0.25} if champ.get("q") else {}), "--teams", args.teams, "--summary", "app_build/rl_play.json"]
         if args.replays:
             cmd += ["--replays", args.replays]
         if args.workers:
@@ -112,31 +140,51 @@ def main():
         run([sys.executable, "train_q.py", "--buffer", args.buffer, "--out", "data/rl/q_new.json"], timeout=3600)
         qn = json.load(open("data/rl/q_new.json", encoding="utf-8"))
         report["train"] = qn["train"]
-        # 3. 重みをいくつか試す(今の方針と対戦)
-        ws = sorted({round(champ_w * f, 3) for f in (0.5, 1, 2)}) if champ_w > 0 else [2.0, 4.0, 8.0]
+        # 3. 候補を、今の方針と比べる(run.js paired: 同じ試合で、候補と今の方針をそれぞれ戦わせて、勝ち負けの差を見る。
+        #    判断が同じ試合は結果も同じなので、arena より小さな差を見分けられる)
+        #    候補: 新しい勝率モデル(重み3通り)と、今の勝率モデルの重みの選び直し(0 = 使わない、も入れる)。
+        #    まねのモデルは毎日学び直すので、今の勝率モデルのちょうどよい重みも変わる
+        wbase = champ_w if champ_w > 0 else (rl.get("wPrev") or 16.0)
+        cands = [dict(extra, q="data/rl/q_new.json", qw=round(wbase * f, 3), _kind="new") for f in (0.5, 1, 2)]
+        if champ_q or rl.get("wPrev"):
+            qp = q_path if os.path.exists(q_path) else None
+            for w in sorted({0.0, round(wbase * 0.5, 3), round(wbase, 3), round(wbase * 2, 3)}):
+                if qp and abs(w - champ_w) > 1e-9:
+                    cands.append(dict(extra, q=qp, qw=w, _kind="reweight") if w > 0 else dict(extra, q=None, qw=0.0, _kind="reweight"))
         rem = left()
-        per = max(2.0, rem * 0.45 / len(ws))
+        tr = paired(args, [{k: v for k, v in c.items() if not k.startswith("_")} for c in cands], champ, 2400, max(3.0, rem * 0.5), 1000, "app_build/rl_trials.json")
         trials = []
-        for i, w in enumerate(ws):
-            r = arena(args, {"q": "data/rl/q_new.json", "qw": w}, champ, 1200, per, 1000 + i, f"app_build/rl_try{i}.json")
-            trials.append({"w": w, "winA": r["winA"], "se": r["se"], "games": r["games"], "user": r.get("winAWithUserTeam")})
-            print(f"  重み {w}: 今の方針に対して {r['winA']:.1%} ± {r['se']:.1%}({r['games']}戦)", flush=True)
+        for c, r in zip(cands, tr["cands"]):
+            trials.append({"kind": c["_kind"], "w": c["qw"], "diff": r["diff"], "se": r["se"], "pairs": r["pairs"], "changed": r["changedGames"], "winA": r["winA"]})
+            print(f"  {'新しい勝率モデル' if c['_kind'] == 'new' else '今の勝率モデル'} 重み {c['qw']}: 今の方針との差 {r['diff']:+.1%} ± {r['se']:.1%}({r['pairs']}組・結果が変わった試合 {r['changedGames']})", flush=True)
         report["trials"] = trials
-        best = max(trials, key=lambda t: t["winA"])
-        # 4. 別の組み合わせ・別の乱数でもう一度(選んだときの運を打ち消す)
-        rem = left()
-        conf = arena(args, {"q": "data/rl/q_new.json", "qw": best["w"]}, champ, 4000, max(2.0, rem * 0.6), 777, "app_build/rl_confirm.json")
-        report["confirm"] = {"w": best["w"], "winA": conf["winA"], "se": conf["se"], "games": conf["games"], "user": conf.get("winAWithUserTeam")}
-        ok = conf["games"] >= 300 and conf["winA"] - args.z * conf["se"] > 0.5
-        print(f"確かめ: {conf['winA']:.1%} ± {conf['se']:.1%}({conf['games']}戦)→ {'採用' if ok else '見送り'}", flush=True)
-        if ok:
-            shutil.copy("data/rl/q_new.json", q_path)
-            champ = {"q": q_path, "qw": best["w"]}
-            rl["w"] = best["w"]
-            rl["version"] = rl.get("version", 0) + 1
-            rl["updated"] = datetime.datetime.now(JST).isoformat(timespec="minutes")
-            rl["valAuc"] = qn["train"]["valAuc"]
-            report["accepted"] = True
+        best_i = max(range(len(trials)), key=lambda i: trials[i]["diff"])
+        best, bc = trials[best_i], cands[best_i]
+        # 4. いちばんよかった候補を、別の乱数でもう一度(選んだときの運を打ち消す)。はっきりよいときだけ採用
+        if best["diff"] > 0:
+            rem = left()
+            spec = {k: v for k, v in bc.items() if not k.startswith("_")}
+            conf = paired(args, [spec], champ, 4000, max(3.0, rem * 0.6), 777, "app_build/rl_confirm.json")
+            report["confirm"] = {"kind": bc["_kind"], "w": bc["qw"], "diff": conf["diff"], "se": conf["se"], "pairs": conf["pairs"], "changed": conf["changedGames"]}
+            ok = conf["pairs"] >= 100 and conf["diff"] - args.z * conf["se"] > 0
+            print(f"確かめ: 今の方針との差 {conf['diff']:+.1%} ± {conf['se']:.1%}({conf['pairs']}組)→ {'採用' if ok else '見送り'}", flush=True)
+            if ok:
+                now = datetime.datetime.now(JST).isoformat(timespec="minutes")
+                if bc["_kind"] == "new":
+                    shutil.copy("data/rl/q_new.json", q_path)
+                    rl["version"] = rl.get("version", 0) + 1
+                    rl["updated"] = now
+                    rl["valAuc"] = qn["train"]["valAuc"]
+                else:
+                    rl["reweighted"] = now
+                if champ_w > 0 and bc["qw"] == 0:
+                    rl["wPrev"] = champ_w
+                rl["w"] = bc["qw"]
+                champ = dict(extra, q=q_path, qw=bc["qw"]) if bc["qw"] > 0 else dict(extra, q=None)
+                report["accepted"] = True
+                report["acceptedKind"] = bc["_kind"]
+        else:
+            print("どの候補も今の方針より上がらなかったので、今のまま", flush=True)
         # 5. 今までのアプリ(勝率モデルなし)との比べ
         rem = left()
         if champ.get("q") and rem > 3:
@@ -147,7 +195,7 @@ def main():
     except Exception as e:  # 失敗しても、今の方針はそのまま(アプリは今までどおり動く)
         report["error"] = f"{type(e).__name__}: {e}"
     report["finished"] = datetime.datetime.now(JST).isoformat(timespec="seconds")
-    hist = {k: report.get(k) for k in ("started", "accepted", "confirm", "trials", "vsBase", "error")}
+    hist = {k: report.get(k) for k in ("started", "accepted", "acceptedKind", "confirm", "trials", "vsBase", "error")}
     hist["rows"] = (report.get("train") or {}).get("rows")
     hist["games"] = (report.get("play") or {}).get("games")
     rl["history"] = (rl.get("history", []) + [hist])[-40:]
