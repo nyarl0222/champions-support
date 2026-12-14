@@ -227,10 +227,13 @@ GitHub の時間指定の実行は、混み具合で大きく遅れたり、と�
 
 | 場所 | 内容 |
 | --- | --- |
-| `docs/` | アプリ本体(画面、判断エンジン、ダメージ計算、オフライン対応) |
+| `docs/` | アプリ本体(判断エンジン `engine.js`・ダメージ計算 `calc.js`/`infer.js`/`calcfeat.js`・技の効果 `rules.js`・会話 `explain.js`・パーティの分析 `analysis.js`・オフライン対応 `sw.js`) |
+| `docs/js/` | 画面の部品(`base` 共通・`pick` 選出・`battle` 対戦の場面と相手の予測・`recs` おすすめの表示・`oppinfo` 相手の型と受けるダメージ・`panels` 対戦の画面の部品・`party` パーティ・`ui` 下から出る画面・`turn` ターンの結果・`teamio` 読み込みとAIに聞く・`match` 対戦の進行と戦績・`settings` 設定・`actions` 操作・`update` 更新・`boot` 起動)。足したら `index.html` と `sw.js` の一覧にも足す(`tools/check_app_files.py` で確かめる) |
+| `docs/app.css` | 画面のスタイル |
 | `pipeline/` | リプレイ集め・学習・アプリ用データづくり |
 | `.github/workflows/update.yml` | 毎日の自動更新と公開 |
-| `pipeline/selfplay/` | 自己対戦のボットと対戦の実行(`run.js`) |
+| `pipeline/selfplay/` | 自己対戦のボットと対戦の実行(`run.js`)。おすすめの点数はアプリと同じ `engine.js` の `scoreActions` |
+| `pipeline/tools/common.py` | 毎晩・毎日の道具で共通に使うもの(コマンドの実行・自己対戦の呼び出し・今の方針) |
 | `.github/workflows/rl.yml` | 毎晩の自己対戦(強化学習) |
 
 ダメージ計算には [@smogon/calc](https://github.com/smogon/damage-calc)(MIT License)を使っています。日本語名は [PokeAPI](https://github.com/PokeAPI/pokeapi) のデータを使っています。このアプリは非公式のファンツールです。

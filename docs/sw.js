@@ -4,8 +4,10 @@
 // 画面とデータは同じ版どうしで使うので、新しい画面に古いデータが混ざることはない。
 const BUILD = '__BUILD__';
 const CACHE = 'champions-support-' + BUILD;
-const FILES = ['./', 'index.html', 'engine.js', 'calc.js', 'infer.js', 'calcfeat.js', 'explain.js', 'analysis.js', 'rules.js', 'data.json', 'models.json',
-  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+// 画面の部品(js/ は index.html の <script> と同じもの。足したら、ここにも足す。tools/check_app_files.py で確かめる)
+const FILES = ['./', 'index.html', 'app.css', 'engine.js', 'calc.js', 'infer.js', 'calcfeat.js', 'explain.js', 'analysis.js', 'rules.js',
+  'js/base.js', 'js/pick.js', 'js/battle.js', 'js/recs.js', 'js/oppinfo.js', 'js/panels.js', 'js/party.js', 'js/ui.js', 'js/turn.js', 'js/teamio.js', 'js/match.js', 'js/settings.js', 'js/actions.js', 'js/update.js', 'js/boot.js',
+  'data.json', 'models.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 // 公開のたびに、ファイルごとの中身の番号(files.json)も公開する。前の版と中身が同じファイルは、
 // 前の版で保存したものを使い回す(models.json は約6MBあるので、変わっていない日は取り直さない)

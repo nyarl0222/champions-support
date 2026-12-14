@@ -27,14 +27,16 @@ import subprocess
 import sys
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
+
 POKEAPI = "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/{}.csv"
 CSVS = ["pokemon_species", "pokemon_species_names", "pokemon_forms", "pokemon_form_names", "moves", "move_names",
         "abilities", "ability_names", "items", "item_names"]
 
 
 def run(cmd, cwd=None, timeout=3600):
-    print("$", " ".join(cmd), flush=True)
-    subprocess.run(cmd, cwd=cwd, check=True, timeout=timeout)
+    common.run(cmd, cwd=cwd, timeout=timeout)
 
 
 def ensure_showdown(ps):

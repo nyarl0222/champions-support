@@ -32,6 +32,19 @@ def runs(workflow):
     return [r for r in out if str(r["id"]) != str(me)]
 
 
+def did_work(r):
+    """その実行が本当に仕事をしたか。門番で「何もしない」と決めた実行も、GitHub では「成功」になるので、
+    門番(gate)のほかのジョブが動いたかを見る。これを見ないと、何もしなかった実行を「前の実行」と数えて、
+    時間指定の回がずっと何もしないで終わり続ける"""
+    if r["status"] != "completed":
+        return True
+    try:
+        jobs = api(f"actions/runs/{r['id']}/jobs?per_page=30").get("jobs", [])
+    except Exception:
+        return True
+    return any(j["name"] != "gate" and j.get("conclusion") not in ("skipped", None) for j in jobs)
+
+
 def age_hours(r):
     t = datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
     return (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() / 3600
@@ -62,7 +75,7 @@ def main():
     busy = [r for r in rs if r["status"] in ("queued", "in_progress", "waiting", "pending", "requested")]
     good = [r for r in rs if r["status"] == "completed" and r["conclusion"] == "success"]
     if args.mode == "check":
-        recent = [r for r in busy + good if age_hours(r) < args.min_hours]
+        recent = [r for r in busy + good if age_hours(r) < args.min_hours and did_work(r)]
         if recent:
             r = recent[0]
             print(f"{args.workflow}: {age_hours(r):.1f}時間前の実行({r['status']}・{r['event']})があるので、今回は何もしません")
@@ -74,7 +87,12 @@ def main():
     if busy:
         print(f"{args.workflow} は動いています")
         return
-    last = min((age_hours(r) for r in rs), default=None)
+    # 何もしなかった実行(門番で止めた回)は数えない
+    last = None
+    for r in sorted(rs, key=age_hours):
+        if did_work(r):
+            last = age_hours(r)
+            break
     if last is None or last > args.after_hours:
         print(f"{args.workflow} が {('一度も' if last is None else f'{last:.1f}時間')} 動いていないので、起動します")
         api(f"actions/workflows/{args.workflow}/dispatches", method="POST", body={"ref": "main"})

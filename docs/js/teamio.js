@@ -1,0 +1,63 @@
+// パーティの読み込み・書き出し(Showdown形式)と「AIに聞く」
+// (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
+// ---------- パーティの読み込み・書き出し(Showdown形式) ----------
+const STAT_EN={hp:'HP',atk:'Atk',def:'Def',spa:'SpA',spd:'SpD',spe:'Spe'};
+function parseShowdown(txt){
+  const blocks=String(txt).replace(/\r/g,'').split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean),team=[],bad=[];let conv=false;
+  for(const blk of blocks.slice(0,6)){
+    const lines=blk.split('\n').map(x=>x.trim());
+    let [head,item]=lines[0].split('@').map(x=>x&&x.trim());
+    head=head.replace(/\((M|F)\)\s*$/,'').trim();const mm=head.match(/\(([^()]+)\)\s*$/);const name=mm?mm[1]:head;
+    let sid=toId(name);
+    if(!sp(sid)){const f=Object.keys(D.species).find(k=>toId(D.species[k].en)===sid);if(f)sid=f;}
+    if(!sp(sid)){bad.push(name);continue;}
+    if(sp(sid).mega)sid=sp(sid).base;
+    if(!sp(sid)){bad.push(name);continue;}
+    const t={species:sid,ability:sp(sid).ab[0],moves:[],mega:null,item:null,nature:'serious',sp:{hp:0,atk:0,def:0,spa:0,spd:0,spe:0}};
+    if(item){const iid=toId(item);if(D.items[iid])t.item=iid;else bad.push(item);}
+    for(const ln of lines.slice(1)){
+      if(/^Ability:/i.test(ln)){const ab=toId(ln.split(':')[1]);if(sp(sid).ab.includes(ab))t.ability=ab;else bad.push(ln);}
+      else if(/^EVs:/i.test(ln)){const ps=ln.slice(4).split('/').map(x=>x.trim().match(/^(\d+)\s+(HP|Atk|Def|SpA|SpD|Spe)$/i)).filter(Boolean);const big=ps.some(m=>+m[1]>32);if(big)conv=true;
+        for(const m of ps){const v=big?Math.min(32,Math.round(+m[1]/8)):Math.min(32,+m[1]);t.sp[Object.keys(STAT_EN).find(k=>STAT_EN[k].toLowerCase()===m[2].toLowerCase())]=v;}}
+      else if(/Nature$/i.test(ln)){const n=toId(ln.replace(/Nature$/i,''));if(D.natures[n])t.nature=n;}
+      else if(ln.startsWith('-')){const mid=toId(ln.slice(1));if(D.moves[mid])t.moves.push(mid);else bad.push(ln.slice(1).trim());}
+    }
+    t.moves=t.moves.slice(0,4);
+    if(t.item&&D.items[t.item].mega){const mg=D.items[t.item].mega.find(x=>sp(x)&&sp(x).base===sid);if(mg)t.mega=mg;}
+    team.push(t);
+  }
+  return{team,bad,conv};
+}
+function exportShowdown(){
+  return S.team.map(t=>{const s=sp(t.species),L=[s.en+(t.item?' @ '+D.items[t.item].en:''),'Ability: '+(s.abEn[s.ab.indexOf(t.ability)]||s.abEn[0]),'Level: 50'];
+    const ev=STATS.filter(k=>t.sp[k]).map(k=>t.sp[k]+' '+STAT_EN[k]).join(' / ');if(ev)L.push('EVs: '+ev);
+    L.push((D.natures[t.nature]||D.natures.serious).en+' Nature');t.moves.filter(Boolean).forEach(m=>L.push('- '+D.moves[m].en));return L.join('\n');}).join('\n\n');
+}
+function openImport(){formKind='imp';$('fmT').textContent='Showdown形式で読み込む';
+  $('fmB').innerHTML=`<div class="frm"><p class="note">Showdownのチームビルダーで「Import/Export」から書き出した文字を貼り付けます。読み込んだ数だけ、上から順に入れ替えます。</p><textarea id="fTxt" rows="12" style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px"></textarea><p class="warn" id="fErr"></p><button class="btn pri" data-act="impgo">読み込む</button></div>`;
+  openLayer('form');}
+function openExport(){formKind='exp';$('fmT').textContent='Showdown形式で書き出す';
+  $('fmB').innerHTML=`<div class="frm"><textarea id="fTxt" rows="14" readonly style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px">${esc(exportShowdown())}</textarea><p class="note" id="fErr"></p><button class="btn pri" data-act="copy">コピー</button></div>`;
+  openLayer('form');}
+
+// ---------- AIに聞く ----------
+let CHAT=[];
+function view(){const h=location.hash.slice(1);return ['party','pick','battle'].includes(h)?h:(S.battle?'battle':'pick');}
+function drawChat(chips){
+  $('chatLog').innerHTML=CHAT.map(m=>m.u?`<div class="msg u">${esc(m.u)}</div>`:`<div class="msg a">${m.a}</div>`).join('');
+  $('chatChips').innerHTML=(chips||[]).map(c=>`<button class="chip" data-act="cask" data-q="${esc(c)}">${esc(c)}</button>`).join('');
+  const L=$('chatLog');L.scrollTop=L.scrollHeight;
+}
+const chatCtx=()=>({view:view(),battle:view()==='battle'&&S.battle?LAST:null,pick:view()==='pick'?LASTPICK:null,team:S.team,valTop1:D.valTop1});
+function ask(q){
+  q=String(q||'').trim();if(!q)return;
+  let r;
+  try{r=X.answer(q,chatCtx());}catch(e){console.warn('explain',e);r={html:'<p>うまく答えられませんでした。別の聞き方を試してください。</p>',chips:[]};}
+  CHAT.push({u:q});CHAT.push({a:r.html});CHAT=CHAT.slice(-40);drawChat(r.chips);
+}
+function openChat(q){
+  openLayer('chat');
+  if(q)ask(q);else if(!CHAT.length){const c=chatCtx();CHAT.push({a:X.help(c)});drawChat(X.defaultChips(c));}
+  else drawChat(X.defaultChips(chatCtx()));
+}
+$('chatForm').addEventListener('submit',ev=>{ev.preventDefault();const q=$('chatQ').value;$('chatQ').value='';ask(q);});
