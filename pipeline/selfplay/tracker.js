@@ -9,10 +9,11 @@ class Mon {
     this.nick = nick; this.species = toId(species); this.hp = 1.0; this.status = null; this.boosts = {};
     this.moves = []; this.item = null; this.ability = null; this.fainted = false; this.mega = false; this.vol = new Set();
     this.turns_in = 0; this.last_move = null; this.seen = false; this.orig = null; this.item_gone = false;
+    this.types = null; this.protean_used = false; // 対戦中に変わったタイプ(へんげんじざいなど)と、へんげんじざい・リベロを使ったか
   }
   resetOnSwitchOut() {
     if (this.orig) { this.species = this.orig; this.orig = null; }
-    this.boosts = {}; this.vol = new Set(); this.turns_in = 0; this.last_move = null;
+    this.boosts = {}; this.vol = new Set(); this.turns_in = 0; this.last_move = null; this.types = null; this.protean_used = false;
   }
 }
 
@@ -89,7 +90,7 @@ function boost(a, sign) {
   const [, m] = this.mon(a[0]);
   m.boosts[a[1]] = Math.max(-6, Math.min(6, (m.boosts[a[1]] || 0) + sign * parseInt(a[2], 10)));
 }
-function detailsChange(a) { const [, m] = this.mon(a[0]); m.species = toId(a[1].split(',')[0]); if (m.species.includes('mega')) m.mega = true; }
+function detailsChange(a) { const [, m] = this.mon(a[0]); m.species = toId(a[1].split(',')[0]); if (m.species.includes('mega')) { m.mega = true; m.types = null; } }
 const H = {
   player(a) { if (a.length >= 2 && a[1]) this.sides[a[0]].name = a[1]; },
   poke(a) { this.sides[a[0]].preview.push(toId(a[1].split(',')[0])); },
@@ -128,7 +129,12 @@ const H = {
   '-fieldend'(a) { const f = toId(a[0].replace('move:', '')); if (f === 'trickroom') this.trickroom = false; else if (f === 'gravity') this.gravity = false; else if (f.endsWith('terrain')) this.terrain = null; },
   '-sidestart'(a) { const s = this.sides[a[0].slice(0, 2)], c = toId(a[1].replace('move:', '')); s.conds[c] = (s.conds[c] || 0) + 1; },
   '-sideend'(a) { delete this.sides[a[0].slice(0, 2)].conds[toId(a[1].replace('move:', ''))]; },
-  '-start'(a) { const [, m] = this.mon(a[0]); let v = toId(a[1].replace('move:', '')); if (v.startsWith('perish')) v = 'perishsong'; m.vol.add(v); },
+  '-start'(a) {
+    const [, m] = this.mon(a[0]); let v = toId(a[1].replace('move:', '').replace('ability:', '')); if (v.startsWith('perish')) v = 'perishsong';
+    // タイプが変わった(へんげんじざい・リベロなら、場に出ているあいだはもう使えない)
+    if (v === 'typechange' && a[2]) { m.types = a[2].split('/').filter(Boolean); if (a.slice(3).some(x => /ability: (Protean|Libero)/.test(x))) m.protean_used = true; }
+    m.vol.add(v);
+  },
   '-transform'(a) { const [, m] = this.mon(a[0]); const [, t] = this.mon(a[1]); m.orig = m.orig || m.species; m.species = t.species; m.boosts = Object.assign({}, t.boosts); },
   '-end'(a) { const [, m] = this.mon(a[0]); m.vol.delete(toId(a[1].replace('move:', ''))); },
 };

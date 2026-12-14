@@ -14,7 +14,7 @@ VOLATILES = ("substitute", "confusion", "leechseed", "taunt", "encore", "yawn", 
 
 class Mon:
     __slots__ = ("nick", "species", "hp", "status", "boosts", "moves", "item", "ability",
-                 "fainted", "mega", "vol", "turns_in", "last_move", "seen", "orig", "item_gone")
+                 "fainted", "mega", "vol", "turns_in", "last_move", "seen", "orig", "item_gone", "types", "protean_used")
 
     def __init__(self, nick, species):
         self.nick = nick
@@ -33,6 +33,8 @@ class Mon:
         self.seen = False  # 場に出たことがあるか
         self.orig = None  # へんしん前の種族
         self.item_gone = False  # 持ち物を使い切った・失った
+        self.types = None  # 対戦中に変わったタイプ(へんげんじざいなど)
+        self.protean_used = False  # へんげんじざい・リベロを使った(場に出ているあいだはもう使えない)
 
     def reset_on_switch_out(self):
         if self.orig:
@@ -41,6 +43,8 @@ class Mon:
         self.vol = set()
         self.turns_in = 0
         self.last_move = None
+        self.types = None
+        self.protean_used = False
 
 
 class Side:
@@ -204,6 +208,7 @@ class BattleState:
         m.species = to_id(a[1].split(",")[0])
         if "mega" in m.species:
             m.mega = True
+            m.types = None
 
     _h__formechange = _h_detailschange
 
@@ -357,9 +362,14 @@ class BattleState:
 
     def _h__start(self, a):
         side, m = self.mon(a[0])
-        v = to_id(a[1].replace("move:", ""))
+        v = to_id(a[1].replace("move:", "").replace("ability:", ""))
         if v.startswith("perish"):
             v = "perishsong"
+        # タイプが変わった(へんげんじざい・リベロなら、場に出ているあいだはもう使えない)
+        if v == "typechange" and len(a) > 2 and a[2]:
+            m.types = [t for t in a[2].split("/") if t]
+            if any("ability: Protean" in x or "ability: Libero" in x for x in a[3:]):
+                m.protean_used = True
         m.vol.add(v)
 
     def _h__transform(self, a):  # メタモンなどの「へんしん」

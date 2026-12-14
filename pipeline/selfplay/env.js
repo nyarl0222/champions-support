@@ -57,7 +57,9 @@ function makePolicy(app, spec) {
   // l2v: 2ターン目の見込みの版(2: こだわり固定・積み技・交代技も見る)、tw: ふいうち・設置技の重み、we: 最後の1匹どうしの勝率の重み
   const l2v = spec.l2v != null ? spec.l2v : (look.l2v || 1);
   const tw = spec.tw != null ? spec.tw : (look.wt || 0), we = spec.we != null ? spec.we : (look.we || 0);
-  return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, l2w, l2v, tw, we, tau: look.tau || 30, qw: rl ? rl.w : 0, oneMega: !!spec.oneMega};
+  // cv: ダメージ計算の見込みの版(calcfeat.js。2 = 命中・急所・まひ・タスキ・優先度も入れる)
+  const cv = spec.cv != null ? spec.cv : (look.cv || 2);
+  return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, l2w, l2v, tw, we, cv, tau: look.tau || 30, qw: rl ? rl.w : 0, oneMega: !!spec.oneMega};
 }
 
 module.exports = {loadApp, loadSim, makePolicy};

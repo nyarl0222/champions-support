@@ -296,7 +296,19 @@
     }
     if (mid === 'stockpile') user.stockpile = Math.min(3, (user.stockpile || 0) + 1);
     if (mid === 'spitup' || mid === 'swallow') { user.stockpile = 0; }
-    if (!hit && !status) { if (fx.crash) T.push(`${who}は外れて自分がダメージを受けた`); return res; }
+    if (!hit && !status) {
+      // もらいび: ほのお技を受けて無効にしたら、そのポケモンのほのお技が1.5倍になる(交代するまで)。
+      // 特性が分からないときは、もらいびを持ちうる種族で、外れない技だったときだけ
+      if (mv.type === 'Fire' && foe && foe.hp > 0 && !(foe.vol || []).includes('flashfire')) {
+        const fab = this.ab(foeSide, foe), sab = (this.D.species[foe.species] || {}).ab || [];
+        if (fab === 'flashfire' || (!fab && sab.includes('flashfire') && (mv.acc === true || mv.acc >= 100))) {
+          if (!fab && foeSide === 'op') foe.ability = 'flashfire';
+          foe.vol = foe.vol || []; foe.vol.push('flashfire');
+          T.push(`${foeWho}の もらいびが発動した(ほのお技が1.5倍)`);
+        }
+      }
+      if (fx.crash) T.push(`${who}は外れて自分がダメージを受けた`); return res;
+    }
     if (!hit && status) return res;
     // 能力変化: 変化技の主な効果
     if (mv.boosts) {

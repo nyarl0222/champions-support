@@ -29,9 +29,18 @@ def base_of(dex, sid):
     return s["baseSpecies"] if s else sid
 
 
-def mon_scn(m, side=None):
+def mon_scn(m, side=None, foe=False):
     d = {"species": m.species, "hp": m.hp, "status": m.status, "boosts": dict(m.boosts), "moves": list(m.moves),
          "item": m.item, "itemGone": bool(getattr(m, "item_gone", False)), "ability": m.ability}
+    # ダメージ計算に効く状態(アプリ・自己対戦と同じ): 変わったタイプ、へんげんじざいを使った、もらいび、相手の持ち物が分からない
+    if getattr(m, "types", None):
+        d["typesNow"] = list(m.types)
+    if getattr(m, "protean_used", False):
+        d["proteanUsed"] = True
+    if "flashfire" in m.vol:
+        d["flashFire"] = True
+    if foe and not m.item and not getattr(m, "item_gone", False):
+        d["itemUnknown"] = True
     if side is not None:
         # まだメガシンカしておらず、その側もメガシンカを使っていない(計算ではメガシンカ後の姿で動く)
         d["canMega"] = (not side.used_mega) and (not m.mega)
@@ -123,8 +132,9 @@ class Collector:
                 sc_c.append({"kind": "switch", "b": len(bench)})
                 bench.append(mon_scn(m, side))
             scn = {"field": {"weather": st.weather, "terrain": st.terrain, "trickroom": st.trickroom,
+                             "gravity": bool(getattr(st, "gravity", False)),
                              "meConds": dict(side.conds), "opConds": dict(op.conds)},
-                   "me": {"active": mon_scn(side.active, side), "bench": bench}, "op": {"active": mon_scn(op.active, op)},
+                   "me": {"active": mon_scn(side.active, side), "bench": bench}, "op": {"active": mon_scn(op.active, op, foe=True)},
                    "cands": sc_c, "forced": forced}
         finally:
             self._restore(saved)
