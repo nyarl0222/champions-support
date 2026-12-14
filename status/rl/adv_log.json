@@ -1,0 +1,18 @@
+{
+ "history": [
+  {
+   "started": "2026-12-14T11:20:05+09:00",
+   "accepted": false,
+   "decisions": 1870,
+   "trials": null,
+   "confirm": null,
+   "error": null,
+   "rollout": {
+    "games": 1025,
+    "decisions": 1870,
+    "rows": 9103,
+    "seconds": 2171
+   }
+  }
+ ]
+}
