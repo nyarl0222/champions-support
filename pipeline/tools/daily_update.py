@@ -19,6 +19,7 @@ app/ に calc.js・infer.js・calcfeat.js・engine.js(アプリと同じもの)�
 import argparse
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -75,6 +76,20 @@ def ensure_pokeapi(folder):
             req = urllib.request.Request(POKEAPI.format(name), headers={"User-Agent": "pokeai-daily"})
             with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
                 f.write(r.read())
+
+
+# 学習の特徴量を作るファイル(ダメージ計算・盤面の読み方)。どれかが変わったら、前のモデルを使い回さずに学び直す
+FEATURE_FILES = ["app/calc.js", "app/infer.js", "app/calcfeat.js", "app/engine.js", "build_dataset.py", "train.py",
+                 "pokeai/features.py", "pokeai/tracker.py", "tools/calc_features.js"]
+
+
+def feature_sig():
+    h = hashlib.sha1()
+    for f in FEATURE_FILES:
+        if os.path.exists(f):
+            h.update(f.encode())
+            h.update(open(f, "rb").read())
+    return h.hexdigest()[:16]
 
 
 def train_models(args, py, formats, base_app, report):
@@ -192,10 +207,12 @@ def main():
             try:
                 tr0 = json.load(open(tpath, encoding="utf-8"))
                 age = (now - datetime.datetime.fromisoformat(tr0["at"])).total_seconds() / 3600
-                if tr0.get("format") == cur and age < args.max_age_hours:
+                if tr0.get("format") == cur and age < args.max_age_hours and tr0.get("features") == feature_sig():
                     retrain = False
                     report["reused"] = {"trainedAt": tr0["at"], "ageHours": round(age, 1)}
                     print(f"上位勢まねのモデルは {age:.1f} 時間前に学んだものを使います(学び直しは1日1回)", flush=True)
+                elif tr0.get("features") != feature_sig():
+                    print("ダメージ計算か特徴量の作り方が変わったので、学び直します", flush=True)
             except Exception as e:
                 print("前のモデルの記録を読めませんでした:", e)
         report["retrained"] = retrain
@@ -203,7 +220,7 @@ def main():
             train_models(args, py, formats, base_app, report)
             os.makedirs("models", exist_ok=True)
             with open(tpath, "w", encoding="utf-8") as f:
-                json.dump({"at": now.isoformat(), "format": cur}, f)
+                json.dump({"at": now.isoformat(), "format": cur, "features": feature_sig()}, f)
         m = json.load(open("models/meta.json", encoding="utf-8"))
         report.update(decisions=m["n_decisions"], valTop1=m["val_top1"], valMaxDmg=m["val_top1_maxdmg"],
                       valTop1Cur=m.get("val_top1_cur"), pvOverlap=m["pv_overlap"], pvLead=m["pv_lead"],

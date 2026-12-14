@@ -24,6 +24,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rl_cycle import champion_spec, paired, run  # noqa: E402
+import featsig  # noqa: E402
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -56,6 +57,8 @@ def main():
     champ = champion_spec(args.state)
     report = {"started": datetime.datetime.now(JST).isoformat(timespec="seconds"), "champion": champ, "accepted": False}
     try:
+        # 0. ダメージ計算が変わっていたら、前の計算で作った記録は使わない
+        report["dataReset"] = featsig.reset_if_changed(args.data, args.app)
         # 1. データ集め
         tag = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M")
         mins = max(3.0, args.budget_minutes * args.rollout_share)

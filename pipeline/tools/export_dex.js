@@ -37,6 +37,7 @@ const fxOf = m => {
   if (m.hasCrashDamage) o.crash = 1;
   if (m.sideCondition) o.side = {c: m.sideCondition, t: m.target === 'foeSide' ? 'foe' : 'ally'};
   if (m.willCrit) o.crit = 1;
+  if (m.critRatio && m.critRatio > 1) o.cr = m.critRatio; // 急所に当たりやすい技(2: 1/8)
   return o;
 };
 const moves = {};

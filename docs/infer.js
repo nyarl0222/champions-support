@@ -33,11 +33,26 @@
   P.stoneOf = function (species) { for (const [id, it] of Object.entries(this.D.items)) if (it.mega && it.mega.includes(species)) return id; return null; };
 
   // ---- 計算機のオブジェクトを作る ----
+  // spec に付けられる印(アプリ・自己対戦から):
+  //   proteanUsed: へんげんじざい・リベロを、場に出てからもう使った(このあとは今のタイプのとおり)
+  //   flashFire: もらいびが発動している(ほのお技が1.5倍)
+  //   itemUnknown: 持ち物が分からない(はたきおとす・ポルターガイスト・アクロバットは「何か持っている」で計算する)
+  //   unburden: かるわざが発動している(素早さ2倍)
+  P.abilityId = function (spec) {
+    const s = this.D.species[spec.species];
+    if (spec.ability === '_none') return null;
+    return spec.ability || (s ? s.ab[0] : null);
+  };
   P.poke = function (spec) {
     const D = this.D, s = D.species[spec.species];
+    let ab = this.abilityId(spec);
+    // ダウンロードで上がった能力は、場に出たときにアプリ・自己対戦が能力変化として入れている(計算機にも上げさせると2回分になる)
+    if (ab === 'download') ab = null;
+    // へんげんじざい・リベロは場に出てから1回だけ。もう使ったあとは、ほかのタイプの技にタイプ一致がつかない
+    if ((ab === 'protean' || ab === 'libero') && spec.proteanUsed) ab = null;
     const opt = {level: 50, nature: (D.natures[spec.nature] || {}).en || 'Serious',
       evs: Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, spec.sp || {}),
-      ability: spec.ability === '_none' ? 'No Ability' : spec.ability ? this.abEn[spec.ability] : s.abEn[0], boosts: Object.assign({}, spec.boosts || {}), status: spec.status || ''};
+      ability: ab ? (this.abEn[ab] || s.abEn[0]) : 'No Ability', boosts: Object.assign({}, spec.boosts || {}), status: spec.status || ''};
     if (spec.item && spec.item !== '_none' && D.items[spec.item]) opt.item = D.items[spec.item].en;
     if (spec.curHP != null) opt.curHP = spec.curHP;
     if (!this.gen.species.get(spec.species)) opt.overrides = {name: s.en, types: s.types, baseStats: s.bs, weightkg: s.w || 50, abilities: {0: s.abEn[0]}};
@@ -48,7 +63,8 @@
     if (spec.alliesFainted) opt.alliesFainted = spec.alliesFainted;
     return new this.C.Pokemon(this.gen, s.en, opt);
   };
-  P.move = function (mid, crit, bp) {
+  // hits: 連続技の回数、ability: 計算機に渡す特性名(スキルリンク)
+  P.move = function (mid, crit, bp, hits, ability) {
     const m = this.D.moves[mid], opt = {isCrit: !!crit};
     if (!this.gen.moves.get(mid)) {
       const flags = {}; (m.flags || []).forEach(f => { flags[f] = 1; });
@@ -56,29 +72,99 @@
     }
     // 状況で威力が変わる技(しっぺがえし・ふんどのこぶしなど)は、アプリが決めた威力にする
     if (bp) opt.overrides = Object.assign(opt.overrides || {}, {basePower: bp});
+    if (hits) opt.hits = hits;
+    if (ability) opt.ability = ability;
     return new this.C.Move(this.gen, m.en, opt);
   };
+  // 場の状態。ステルスロック・まきびしは渡さない(計算機は「これから出てきて設置技を受ける」とみなして、
+  // 満タンで場にいるポケモンのマルチスケイルまで消してしまう。出てくるときのダメージは、呼ぶ側がHPから引いて渡す)
   P.field = function (f, attackerIsMe) {
-    const side = c => ({isReflect: !!c.reflect, isLightScreen: !!c.lightscreen, isAuroraVeil: !!c.auroraveil, isTailwind: !!c.tailwind, isSR: !!c.stealthrock, spikes: c.spikes || 0});
+    const side = c => ({isReflect: !!c.reflect, isLightScreen: !!c.lightscreen, isAuroraVeil: !!c.auroraveil, isTailwind: !!c.tailwind});
     const me = side(f.meConds || {}), op = side(f.opConds || {});
-    return new this.C.Field({gameType: 'Singles', weather: WEATHER[f.weather], terrain: TERRAIN[f.terrain],
+    return new this.C.Field({gameType: 'Singles', weather: WEATHER[f.weather], terrain: TERRAIN[f.terrain], isGravity: !!f.gravity,
       attackerSide: attackerIsMe ? me : op, defenderSide: attackerIsMe ? op : me});
   };
-  // 16通りの乱数のダメージ(連続技などは最小と最大だけ)
+  // 相手が持ち物を持っているかで変わる技(持ち物が分からないときは「何か持っている」で計算する。持っていないと分かれば item: null)
+  const NEEDS_FOE_ITEM = new Set(['knockoff', 'poltergeist']);
+  const PLACEHOLDER_ITEM = 'leftovers'; // ダメージに関わらない持ち物
+  const noItem = sp => !sp.item || sp.item === '_none';
+  // 計算の前に、技と特性で決まる姿・持ち物にする
+  P.adjust = function (att, def, mid) {
+    const D = this.D, m = D.moves[mid] || {};
+    // バトルスイッチ(ギルガルド): 攻撃技を出すときはブレードフォルムになってから攻撃する
+    if (att.species === 'aegislash' && this.abilityId(att) === 'stancechange' && m.cat && m.cat !== 'Status' && D.species.aegislashblade)
+      att = Object.assign({}, att, {species: 'aegislashblade'});
+    if (NEEDS_FOE_ITEM.has(mid) && def.itemUnknown && noItem(def)) def = Object.assign({}, def, {item: PLACEHOLDER_ITEM});
+    if (mid === 'acrobatics' && att.itemUnknown && noItem(att)) att = Object.assign({}, att, {item: PLACEHOLDER_ITEM});
+    return [att, def];
+  };
+  // 連続技の回数の分布 {max, probs: {回数: 割合}}。連続技でなければ null
+  P.multiHit = function (mid, att) {
+    const g = this.gen.moves.get(mid), m = this.D.moves[mid] || {};
+    const mh = g ? g.multihit : (m.multihit > 1 ? m.multihit : null);
+    if (!mh) return null;
+    const ab = att ? this.abilityId(att) : null, skill = ab === 'skilllink';
+    if (Array.isArray(mh)) {
+      const [lo, hi] = mh;
+      // スキルリンクは必ず最大回数。2〜5回の技は、2回35%・3回35%・4回15%・5回15%
+      if (skill) return {max: hi, probs: {[hi]: 1}, skill};
+      if (lo === 2 && hi === 5) return {max: 5, probs: {2: 0.35, 3: 0.35, 4: 0.15, 5: 0.15}};
+      const p = {}; for (let k = lo; k <= hi; k++) p[k] = 1 / (hi - lo + 1);
+      return {max: hi, probs: p};
+    }
+    if (mh <= 1) return null;
+    // トリプルアクセル・ネズミざんなど: 1回ごとに命中判定(1回目は技の命中で見るので、ここでは2回目から。スキルリンク・ノーガードは全部当たる)
+    if (g && g.multiaccuracy && !skill && ab !== 'noguard') {
+      const acc = Math.min(1, (m.acc || 100) / 100), p = {};
+      for (let k = 1; k < mh; k++) p[k] = Math.pow(acc, k - 1) * (1 - acc);
+      p[mh] = Math.pow(acc, mh - 1);
+      return {max: mh, probs: p, skill};
+    }
+    return {max: mh, probs: {[mh]: 1}, skill};
+  };
+  // 1回ごとの乱数(per[k] = k+1回目の16通り)と回数の分布から、合計ダメージの分布 [[ダメージ, 割合], ...]
+  P.multiDist = function (per, probs) {
+    let cur = new Map([[0, 1]]); const dist = new Map();
+    for (let k = 1; k <= per.length; k++) {
+      const rolls = per[k - 1], w = 1 / rolls.length, nx = new Map();
+      for (const [v, p] of cur) for (const x of rolls) nx.set(v + x, (nx.get(v + x) || 0) + p * w);
+      cur = nx;
+      const pk = probs[k] || 0;
+      if (pk) for (const [v, p] of cur) dist.set(v, (dist.get(v) || 0) + p * pk);
+    }
+    return [...dist.entries()].sort((a, b) => a[0] - b[0]);
+  };
+  // 16通りの乱数のダメージ。連続技は合計の分布(dist: [[ダメージ, 割合]...])と最小・最大
   P.rolls = function (att, def, mid, crit, field, attackerIsMe, bp) {
     const key = JSON.stringify([att, def, mid, crit, field, attackerIsMe, bp || 0]);
     if (this.cache.has(key)) return this.cache.get(key);
     let out = null;
     try {
+      [att, def] = this.adjust(att, def, mid);
       const A = this.poke(att), Df = this.poke(def);
       // しっぺがえし・でんげきくちばし・エラがみは、calc が素の素早さで行動順を決めて威力を2倍にする。
       // アプリが行動順から威力を決めたときは、calc の2倍を打ち消す
       if (bp && ORDER_BP[mid]) { const first = A.stats.spe > Df.stats.spe; if (ORDER_BP[mid] === 'last' ? !first : first) bp = bp / 2; }
-      const r = this.C.calculate(this.gen, A, Df, this.move(mid, crit, bp), this.field(field, attackerIsMe));
+      const mh = this.multiHit(mid, att);
+      const Fd = this.field(field, attackerIsMe);
+      // もらいび(発動している側の、ほのお技が1.5倍)。計算機では攻撃側の場の印
+      if (att.flashFire && this.abilityId(att) === 'flashfire') Fd.attackerSide.isFireBoost = true;
+      const r = this.C.calculate(this.gen, A, Df, this.move(mid, crit, bp, mh ? mh.max : 0, mh && mh.skill ? 'Skill Link' : null), Fd);
       const d = r.damage;
-      if (typeof d === 'number') out = {list: [d], min: d, max: d, exact: true};
-      else if (Array.isArray(d) && typeof d[0] === 'number') out = {list: d.slice(), min: Math.min(...d), max: Math.max(...d), exact: true};
-      else { const rg = r.range(); out = {list: null, min: rg[0], max: rg[1], exact: false}; }
+      // ばけのかわ(ミミッキュ): 1回目の攻撃は防いで、最大HPの1/8を失うだけ(かたやぶりは防げない)
+      const disguise = def.species === 'mimikyu' && this.abilityId(def) === 'disguise' && this.abilityId(att) !== 'moldbreaker' &&
+        (this.D.moves[mid] || {}).cat !== 'Status';
+      const chip = disguise ? Math.floor(this.maxHP(def.species, (def.sp || {}).hp || 0) / 8) : 0;
+      if (typeof d === 'number') out = disguise && d > 0 ? {list: [chip], min: chip, max: chip, exact: true, disguise: true} : {list: [d], min: d, max: d, exact: true};
+      else if (Array.isArray(d) && typeof d[0] === 'number') {
+        out = disguise && Math.max(...d) > 0 ? {list: [chip], min: chip, max: chip, exact: true, disguise: true} : {list: d.slice(), min: Math.min(...d), max: Math.max(...d), exact: true};
+      } else if (Array.isArray(d) && Array.isArray(d[0])) {
+        // 連続技・おやこあい: 1回ごとの乱数から合計の分布を作る
+        const per = d.map(x => x.slice());
+        if (disguise && Math.max(...per[0]) > 0) per[0] = [chip];
+        const dist = this.multiDist(per, mh ? mh.probs : {[per.length]: 1});
+        out = {list: null, min: dist[0][0], max: dist[dist.length - 1][0], exact: false, dist, disguise: disguise || undefined};
+      } else { const rg = r.range(); out = {list: null, min: rg[0], max: rg[1], exact: false}; }
     } catch (e) { out = null; }
     if (this.cache.size > 20000) this.cache.clear();
     this.cache.set(key, out);
@@ -86,18 +172,25 @@
   };
   const ORDER_BP = {payback: 'last', boltbeak: 'first', fishiousrend: 'first'};
   P.maxHP = function (species, hpSP) { const b = this.D.species[species].bs.hp; return b === 1 ? 1 : b + hpSP + 75; };
+  // 素早さの実数値。Showdownと同じ順: 実数値 → 能力変化 → 補正(スカーフ・特性・おいかぜを掛け合わせて丸める) → まひ(1/2、はやあしは下がらない)
+  const chain = (a, b) => ((a * b + 2048) >> 12);
   P.speed = function (spec, f, side) {
     const s = this.D.species[spec.species], n = this.D.natures[spec.nature] || {};
     const mult = n.plus === 'spe' && n.minus !== 'spe' ? 1.1 : (n.minus === 'spe' && n.plus !== 'spe' ? 0.9 : 1);
     let v = Math.floor(mult * (s.bs.spe + ((spec.sp || {}).spe || 0) + 20));
     const b = (spec.boosts || {}).spe || 0;
     v = b >= 0 ? Math.floor(v * BOOST_T[b]) : Math.floor(v / BOOST_T[-b]);
-    if (spec.item === 'choicescarf') v = Math.floor(v * 1.5);
-    if (spec.item === 'ironball') v = Math.floor(v * 0.5);
-    if (spec.ability && SPEED_AB[spec.ability] && (SPEED_AB[spec.ability] === f.weather || SPEED_AB[spec.ability] === f.terrain || (spec.ability === 'slushrush' && f.weather === 'snow'))) v *= 2;
-    if (spec.status === 'par') v = Math.floor(v * 0.5);
-    if ((side || {}).tailwind) v *= 2;
-    return v;
+    const ab = spec.ability || null;
+    let mod = 4096;
+    if (spec.item === 'choicescarf') mod = chain(mod, 6144);
+    if (spec.item === 'ironball') mod = chain(mod, 2048);
+    if (ab && SPEED_AB[ab] && (SPEED_AB[ab] === f.weather || SPEED_AB[ab] === f.terrain || (ab === 'slushrush' && f.weather === 'snow'))) mod = chain(mod, 8192);
+    if (ab === 'quickfeet' && spec.status) mod = chain(mod, 6144);
+    if (ab === 'unburden' && spec.unburden) mod = chain(mod, 8192);
+    if ((side || {}).tailwind) mod = chain(mod, 8192);
+    if (mod !== 4096) v = Math.trunc((Math.trunc(v * mod) + 2047) / 4096);
+    if (spec.status === 'par' && ab !== 'quickfeet') v = Math.floor(v * 50 / 100);
+    return Math.min(10000, v);
   };
 
   // ---- 1件の記録が、ある仮説と合うか ----
@@ -107,7 +200,8 @@
   P.obsSpecies = function (opp, o) { return o.opSpecies && this.D.species[o.opSpecies] ? o.opSpecies : opp.species; };
   P.oppSpec = function (opp, o, nat, item, ab, sp) {
     const sid = this.obsSpecies(opp, o), s = this.D.species[sid];
-    return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: o.opAbility || (s.mega ? s.ab[0] : ab), boosts: o.opBoosts, status: o.opStatus, types: o.opTypes || undefined, alliesFainted: o.opFainted || 0};
+    return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: o.opAbility || (s.mega ? s.ab[0] : ab), boosts: o.opBoosts, status: o.opStatus, types: o.opTypes || undefined, alliesFainted: o.opFainted || 0,
+      itemUnknown: !s.mega && !o.opItem && (!item || item === '_none') && !o.opItemGone || undefined, proteanUsed: o.opProteanUsed || undefined, flashFire: o.opFlashFire || undefined};
   };
   P.checkOff = function (opp, o, nat, item, ab, asp) {
     const a = this.offStat(o.move), sp = {}; if (a) sp[a] = asp;
@@ -322,6 +416,15 @@
     }
     return corners;
   };
+  // 相手の計算に付ける印: 持ち物が分からない(推定の「関係する持ち物なし」も、何か持っているかは分からない)、へんげんじざいを使った、もらいび
+  P.oppFlags = function (opp, s) {
+    const o = {};
+    if (!s.mega && !opp.item && !opp.itemGone) o.itemUnknown = true;
+    if (opp.proteanUsed) o.proteanUsed = true;
+    if (opp.flashFire) o.flashFire = true;
+    if (opp.unburden) o.unburden = true;
+    return o;
+  };
   // 自分の技 → 相手: 相手の最大HPに対する割合 {lo, hi, notes}
   // notes: 'balloon'(ふうせんなら無効) / 'sash'(きあいのタスキなら耐える) / 'sturdy'(がんじょうなら耐える)
   P.rangeVsOpp = function (meSpec, opp, mid, field, res, bp) {
@@ -331,7 +434,7 @@
     for (const c of this.oppCorners(opp, res, st, 'def', mid)) {
       if (c.item === 'airballoon' && m.type === 'Ground' && !opp.itemGone) { notes.add('balloon'); continue; }
       const spLo = {hp: c.hpHi}, spHi = {hp: c.hpLo}; spLo[st] = c.hi; spHi[st] = c.lo;
-      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0};
+      const base = Object.assign(this.oppFlags(opp, s), {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0});
       if (opp.hp < 1) base.curHP = 1;
       const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo}), mid, false, field, true, bp);
       const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi}), mid, false, field, true, bp);
@@ -352,7 +455,7 @@
     const st = this.offStat(mid), s = this.D.species[opp.species];
     let lo = Infinity, hi = -Infinity;
     for (const c of this.oppCorners(opp, res, st, 'off', mid)) {
-      const base = {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0};
+      const base = Object.assign(this.oppFlags(opp, s), {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0});
       const spLo = {}, spHi = {}; if (st) { spLo[st] = c.lo; spHi[st] = c.hi; }
       const a = this.rolls(Object.assign({}, base, {sp: spLo}), meSpec, mid, false, field, false, bp);
       const b = this.rolls(Object.assign({}, base, {sp: spHi}), meSpec, mid, false, field, false, bp);

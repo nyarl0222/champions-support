@@ -141,7 +141,8 @@ class Bot {
     const mine = (m, act) => {
       const t = m._t, it = toId(m._req.item) || null;
       return {species: m.species, hp: m.hp, status: m.status, boosts: Object.assign({}, m.boosts), moves: t.moves.slice(), item: it, itemGone: false,
-        ability: sd(m.species).mega ? sd(m.species).ab[0] : t.ability, abilityNow: null, typesNow: null, alliesDown: faintedMe, set: t.set,
+        ability: sd(m.species).mega ? sd(m.species).ab[0] : t.ability, abilityNow: null, typesNow: m.types ? m.types.slice() : null, alliesDown: faintedMe, set: t.set,
+        vol: [...m.vol], proteanUsed: !!m.protean_used, unburden: !it && !!t.item && t.ability === 'unburden' && m === active,
         canMega: !!t.megaTo && !m.mega && !S.used_mega && (!act || canMegaNow || forced), megaTo: t.megaTo || null};
     };
     const om = O.active;
@@ -149,10 +150,12 @@ class Bot {
     // 相手の、これから出てきうるポケモン(見えている控え + まだ見えていない数。3匹選出)
     const opSeen = [...O.mons.values()].filter(m => m.seen);
     const opRest = {seen: opSeen.filter(m => m !== om && !m.fainted).map(m => m.species), unseen: Math.max(0, 3 - opSeen.length)};
-    const scn = {field: {weather: bs.weather, terrain: bs.terrain, trickroom: bs.trickroom, meConds: Object.assign({}, S.conds), opConds: Object.assign({}, O.conds)},
+    const scn = {field: {weather: bs.weather, terrain: bs.terrain, trickroom: bs.trickroom, gravity: !!bs.gravity, meConds: Object.assign({}, S.conds), opConds: Object.assign({}, O.conds)},
+      cv: this.pol.cv || 2,
       me: {active: mine(active, true), bench: switches.map(m => mine(m, false))},
       op: {active: {species: om.species, hp: om.hp, status: om.status, vol: [...om.vol], boosts: Object.assign({}, om.boosts), moves: om.moves.slice(), item: opIt,
-        abilityNow: null, typesNow: null, alliesDown: [...O.mons.values()].filter(m => m.fainted).length, itemGone: !!om.item_gone, ability: om.ability || null,
+        abilityNow: null, typesNow: om.types ? om.types.slice() : null, alliesDown: [...O.mons.values()].filter(m => m.fainted).length, itemGone: !!om.item_gone, ability: om.ability || null,
+        proteanUsed: !!om.protean_used, itemUnknown: !opIt && !om.item_gone,
         // アプリと同じ: 型の見込みのいちばん高い型(5割以上)の、いちばん多い振り方(なければ標準の型)
         set: (() => { try { return CF.guessSet({species: om.species, item: opIt, itemGone: !!om.item_gone, moves: om.moves.slice(), ability: om.ability || null, canMega: !om.mega && !O.used_mega, sideMega: !om.mega && !!O.used_mega}); } catch (e) { return null; } })(),
         canMega: !om.mega && !O.used_mega, blocked: [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}, rest: opRest},

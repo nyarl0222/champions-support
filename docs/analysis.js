@@ -107,11 +107,11 @@
   };
   P.duel = function (a, o) {
     const CF = this.CF, F = {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}};
-    const best = (A, B, moves, att) => { let b = {d: 0, avg: 0, m: null}; for (const mid of moves) { const h = CF.hit(A, B, mid, F, att); if (h && h.max > b.d) b = {d: h.max, avg: (h.min + h.max) / 2, m: mid}; } return b; };
+    const best = (A, B, moves, att) => { let b = {d: 0, avg: 0, m: null}; for (const mid of moves) { const h = CF.hit(A, B, mid, F, att); if (h && h.max > b.d) b = {d: h.max, avg: h.mean != null ? h.mean : (h.min + h.max) / 2, m: mid}; } return b; };
     const off = best(a.s, o.s, a.mv, true), def = best(o.s, a.s, o.mv, false);
-    // 先に動けるか: お互いのいちばん効く技の優先度(であいがしら・ふいうちなど)も入れる
-    const pri = m => (m && this.D.moves[m] && this.D.moves[m].pri) || 0;
-    const first = CF.order(a.s, o.s, F, {}, {}, pri(off.m), pri(def.m));
+    // 先に動けるか: お互いのいちばん効く技の優先度(であいがしら・ふいうち・はやてのつばさなど)も入れる
+    const pri = (X, m) => (m && this.D.moves[m] ? (CF.prioOf ? CF.prioOf(X, m, F) : this.D.moves[m].pri || 0) : 0);
+    const first = CF.order(a.s, o.s, F, {}, {}, pri(a.s, off.m), pri(o.s, def.m));
     // 何回で倒せるか(平均のダメージ)。同じ回数なら先に動ける方の勝ち
     const nA = off.avg > 0 ? Math.ceil(100 / off.avg) : 99, nB = def.avg > 0 ? Math.ceil(100 / def.avg) : 99;
     const win = nA < nB || (nA === nB && first === 1) ? 1 : nA === nB && first === 0.5 ? 0.5 : 0;

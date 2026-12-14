@@ -115,6 +115,18 @@ jobs:
           # ファイルごとの中身の番号。スマホのアプリは、変わっていないファイル(とくに約6MBの models.json)を取り直さない
           python3 pipeline/tools/files_manifest.py _site
 
+      # アプリのダメージ計算が、Showdownの対戦シミュレーターと同じ値になるか(乱数16通り・素早さ・HP)。99%を下回ったら公開しない。
+      # Showdownと比べにくい決まりごと(連続技・ばけのかわ・持ち物が分からない相手・タスキ・命中など)も確かめる
+      - name: ダメージ計算を確かめる
+        run: |
+          if [ ! -d pokemon-showdown/dist ]; then
+            git clone --depth 1 https://github.com/smogon/pokemon-showdown.git pokemon-showdown
+            (cd pokemon-showdown && npm install --silent && node build)
+          fi
+          mkdir -p /tmp/capp && cp _site/calc.js _site/infer.js _site/calcfeat.js _site/engine.js _site/data.json _site/models.json /tmp/capp/
+          node pipeline/tools/calc_parity.js --app /tmp/capp --ps pokemon-showdown --n 400 --min-match 0.99
+          node pipeline/tools/calc_cases.js --app /tmp/capp
+
       - name: 結果
         if: always()
         run: cat pipeline/app_build/daily_report.json || true

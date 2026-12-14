@@ -24,6 +24,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import featsig  # noqa: E402
+
 JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
@@ -124,6 +127,8 @@ def main():
     base = {"q": None}
     report["champion"] = champ
     try:
+        # 0. ダメージ計算が変わっていたら、前の計算で作った記録は使わない
+        report["bufferReset"] = featsig.reset_if_changed(args.buffer, args.app)
         # 1. 自己対戦
         tag = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M")
         play_min = max(5.0, args.budget_minutes * args.play_share)
