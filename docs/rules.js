@@ -12,10 +12,12 @@
   const BN = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ', accuracy: '命中', evasion: '回避'};
   const ST = {brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
   const VN = {confusion: 'こんらん', leechseed: 'やどりぎのタネ', taunt: 'ちょうはつ', encore: 'アンコール', yawn: 'あくび', substitute: 'みがわり', flinch: 'ひるみ',
-    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる'};
+    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ'};
   const WEATHER = {sunnyday: 'sunnyday', raindance: 'raindance', sandstorm: 'sandstorm', snowscape: 'snowscape', snow: 'snowscape', hail: 'snowscape'};
   const id = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const fl = Math.floor;
+  // Showdownの丸め(0.5ちょうどは切り捨て)
+  const pokeRound = x => (x % 1 > 0.5 ? Math.ceil(x) : Math.floor(x));
   // ---- タイプ・特性が変わる技 ----
   const TYPE_SET_FOE = {soak: 'Water', magicpowder: 'Psychic'};
   const TYPE_ADD_FOE = {forestscurse: 'Grass', trickortreat: 'Ghost'};
@@ -143,6 +145,7 @@
     if (mid === 'noretreat' && (m.vol || []).includes('noretreat')) return ng('もう使っている');
     if (mv.cat === 'Status' && (m.vol || []).includes('taunt')) return ng('ちょうはつで変化技が出せない');
     if (fx.sound && (m.vol || []).includes('throatchop')) return ng('じごくづきで音の技が出せない');
+    if ((m.vol || []).includes('healblock') && (mv.flags || []).includes('heal')) return ng('かいふくふうじで、回復する技(吸収技も)が出せない');
     if (B && B.gravity && ['fly', 'bounce', 'highjumpkick', 'axekick', 'magnetrise', 'telekinesis'].includes(mid)) return ng('じゅうりょくで使えない');
     // 条件つき
     const notes = [];
@@ -339,6 +342,8 @@
       if (s.st && foe && foe.hp > 0) { if (this.setStatus(foeSide, foe, s.st, mid, B, foeWho)) { /* 文は setStatus が残す */ } }
       if (s.v && s.v !== 'flinch' && foe && foe.hp > 0 && !(foe.vol || []).includes(s.v)) {
         foe.vol.push(s.v); T.push(`${foeWho}は${VN[s.v] || s.v}状態になった`);
+        // サイコノイズのかいふくふうじは2ターン(使われたターンと次のターン)
+        if (s.v === 'healblock') foe.hbN = 0;
         if (s.v === 'partiallytrapped') this.startTrap(side, user, foe);
       }
     });
@@ -534,7 +539,12 @@
     return {k: it, d: HEAL_BERRY[it](mx) * (ab === 'ripen' ? 2 : 1)};
   };
   // 技を出したあとの、自分のHPの変化。o: {hit, dealt(与えたダメージ, 相手のHP), mx(自分の最大HP), foe, foeSide, B}
+  // かいふくふうじのあいだは回復しない(吸収技・回復技はそもそも出せない。かいがらのすずなど)
   P.selfHP = function (side, m, mid, o) {
+    const ev = this.selfHP0(side, m, mid, o);
+    return (m && (m.vol || []).includes('healblock')) ? ev.filter(e => !(e.d > 0) || e.set != null) : ev;
+  };
+  P.selfHP0 = function (side, m, mid, o) {
     const mv = this.mv(mid), fx = this.fx(mid), ev = [];
     if (!mv || !m) return ev;
     const ab = this.ab(side, m), it = this.item(side, m), mg = ab === 'magicguard', mx = o.mx, B = o.B || {};
@@ -549,7 +559,9 @@
         if (fit === 'rockyhelmet') ev.push({k: 'rockyhelmet', d: -Math.max(1, fl(mx / 6))});
       }
       if (fx.drain && dealt > 0) {
-        const amt = Math.max(1, Math.round(dealt * fx.drain * (it === 'bigroot' ? 1.3 : 1)));
+        // 与えたダメージ × 吸収の割合(四捨五入)。おおきなねっこは、そのあと1.3倍(Showdownと同じ丸め)
+        let amt = Math.max(1, Math.round(dealt * fx.drain));
+        if (it === 'bigroot') amt = pokeRound(amt * 5324 / 4096);
         // ヘドロえき: 吸い取ると逆にダメージ
         if (o.foe && this.ab(o.foeSide, o.foe) === 'liquidooze') { if (!mg) ev.push({k: 'liquidooze', d: -amt}); } else ev.push({k: 'drain', d: amt});
       }
@@ -577,7 +589,12 @@
   };
   // ターンの終わりのHPの変化(天気・グラスフィールド・たべのこし・やどりぎ・どく・やけど・のろい・しめつけ・しおづけ)
   // foe/foeMx: やどりぎで回復する側から見た相手
+  // かいふくふうじのあいだは、たべのこし・グラスフィールド・やどりぎなどでも回復しない
   P.eotHP = function (side, m, B, mx, foeSide, foe, foeMx) {
+    const ev = this.eotHP0(side, m, B, mx, foeSide, foe, foeMx);
+    return (m && (m.vol || []).includes('healblock')) ? ev.filter(e => !(e.d > 0)) : ev;
+  };
+  P.eotHP0 = function (side, m, B, mx, foeSide, foe, foeMx) {
     const ev = []; if (!m || m.hp <= 0) return ev;
     const ab = this.ab(side, m), it = this.item(side, m), mg = ab === 'magicguard', t = this.types(m), vol = m.vol || [], w = WEATHER[B.weather] || B.weather;
     if (w === 'sandstorm' && !mg && !t.some(x => x === 'Rock' || x === 'Ground' || x === 'Steel') && !['overcoat', 'sandveil', 'sandrush', 'sandforce'].includes(ab)) ev.push({k: 'sandstorm', d: -Math.max(1, fl(mx / 16))});
@@ -592,7 +609,11 @@
     if (vol.includes('aquaring')) ev.push({k: 'aquaring', d: Math.max(1, fl(fl(mx / 16) * big))});
     if (vol.includes('ingrain')) ev.push({k: 'ingrain', d: Math.max(1, fl(fl(mx / 16) * big))});
     if (vol.includes('leechseed') && !mg) ev.push({k: 'leechseed', d: -Math.max(1, fl(mx / 8))});
-    if (foe && foe.hp > 0 && (foe.vol || []).includes('leechseed') && this.ab(foeSide, foe) !== 'magicguard' && foeMx) ev.push({k: 'leechseedgain', d: Math.max(1, fl(Math.max(1, fl(foeMx / 8)) * big))});
+    // やどりぎ: 相手から吸い取る(相手がヘドロえきなら、逆にダメージ)
+    if (foe && foe.hp > 0 && (foe.vol || []).includes('leechseed') && this.ab(foeSide, foe) !== 'magicguard' && foeMx) {
+      const g = Math.max(1, fl(Math.max(1, fl(foeMx / 8)) * big));
+      if (this.ab(foeSide, foe) === 'liquidooze') { if (!mg) ev.push({k: 'liquidooze', d: -g}); } else ev.push({k: 'leechseedgain', d: g});
+    }
     if (m.status === 'psn' || m.status === 'tox') {
       if (ab === 'poisonheal') ev.push({k: 'poisonheal', d: fl(mx / 8)});
       else if (!mg) ev.push(m.status === 'psn' ? {k: 'psn', d: -Math.max(1, fl(mx / 8))} : {k: 'tox', d: -Math.max(1, fl(mx * Math.min(15, (m.toxN || 0) + 1) / 16))});
@@ -619,6 +640,8 @@
       const n = m.trapN = (m.trapN || 0) + 1;
       if (m.trapGrip ? n >= 8 : (n >= 6 || (n === 5 && m.trapStill === false))) { m.vol = m.vol.filter(v => v !== 'partiallytrapped'); out.push(`${who}の バインドが解けた`); }
     }
+    // かいふくふうじ(サイコノイズ): 2ターン目の終わりに解ける
+    if ((m.vol || []).includes('healblock') && (m.hbN = (m.hbN || 0) + 1) >= 2) { m.vol = m.vol.filter(v => v !== 'healblock'); m.hbN = 0; out.push(`${who}の かいふくふうじが解けた`); }
     // たこがため: ターンの終わりに ぼうぎょ・とくぼう -1
     if ((m.vol || []).includes('octolock')) out.push(...this.boost(side, m, {def: -1, spd: -1}, true, who, B));
     if (m.roosted) { m.typesNow = m.roostPrev || null; delete m.roostPrev; delete m.roosted; }
