@@ -265,7 +265,7 @@ def team_report_summary(path):
         cands = [c for c in (R.get("stage1") or []) if c.get("diff", 0) > 0][:3]
     cands = [{"label": c["label"], "kind": c.get("kind"), "diff": c.get("diff", 0), "se": c.get("se", 0), "n": c.get("n", 0)} for c in cands]
     pooled = [{"label": c["label"], "kind": c.get("kind"), "diff": c["diff"], "se": c["se"], "n": c["n"], "nights": c["nights"]} for c in (R.get("pooled") or [])[:8]]
-    return {"pooled": pooled, "rec": S.get("rec"), "pickModel": S.get("pickModel"),
+    return {"pooled": pooled, "rec": S.get("rec"), "pickModel": S.get("pickModel"), "zGood": R.get("zGood", 1.96), "zPooled": R.get("zPooled", 1.96),
             "date": R.get("date"), "species": list((S.get("mons") or {}).keys()), "win": round(S.get("win", 0), 4), "games": R.get("games"),
             "policyVersion": R.get("policyVersion"), "history": (R.get("history") or [])[-10:], "mons": mons, "threats": th[:6],
             "cands": cands, "fixed": R.get("fixed") or {}, "oneMega": R.get("oneMega", True)}

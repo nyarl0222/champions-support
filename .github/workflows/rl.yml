@@ -10,13 +10,20 @@ name: 自己対戦で強くする(毎晩)
 
 on:
   schedule:
-    - cron: "40 16 * * *"   # 毎日 1:40(日本時間)
+    # GitHub の時間指定は、混み具合で大きく遅れたり、とばされたりするので、いくつも並べておく。
+    # 最初の1つが動いたら、20時間はほかの回は何もしないで終わる(下の gate)
+    - cron: "40 16 * * *"   # 1:40(日本時間)
+    - cron: "10 18 * * *"   # 3:10
+    - cron: "10 20 * * *"   # 5:10
+    - cron: "10 22 * * *"   # 7:10
+    - cron: "10 1 * * *"    # 10:10
+    - cron: "10 4 * * *"    # 13:10
   workflow_dispatch:
     inputs:
       minutes:
         description: "使う時間(分)"
         required: false
-        default: "180"
+        default: "150"
 
 permissions:
   contents: write           # 採用した勝率モデル(status/rl)を残すため
@@ -27,9 +34,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  selfplay:
+  # 時間指定の回は、前の実行(うまくいった・動いている)から20時間たっていなければ何もしない
+  gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then python3 pipeline/tools/gate.py check --workflow rl.yml --min-hours 20; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+
+  selfplay:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    # 段階ごとの時間(合わせて約5時間)より少し長く。段階ごとに結果を残すので、時間切れになっても、それまでの分は消えない
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
 
@@ -49,16 +75,22 @@ jobs:
           key: replays-none
           restore-keys: replays-
 
-      # 自己対戦の記録は毎晩足していく(消えても、その晩の分からやり直せる)
+      # 自己対戦の記録は毎晩足していく(消えても、その晩の分からやり直せる)。保存は段階ごとに下で
       - name: 自己対戦の記録
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             pipeline/data/rl/buffer
             pipeline/data/rl/pick
             pipeline/data/rl/roll
-          key: rlbuf-${{ github.run_id }}
+          key: rlbuf-none
           restore-keys: rlbuf-
+
+      # キャッシュが消えていたら、リリースに置いた控え(ロールアウト・選出の記録)から戻す
+      - name: 控えから戻す
+        run: |
+          if [ ! -d pipeline/data/rl/roll ] && [ ! -d pipeline/data/rl/pick ]; then bash pipeline/tools/backup.sh load rl-data; fi
+          if [ ! -d pipeline/data/replays ]; then bash pipeline/tools/backup.sh load replays; fi
 
       - name: 準備(Showdown・アプリのデータ)
         working-directory: pipeline
@@ -73,30 +105,57 @@ jobs:
           curl -fsSL "$BASE/data.json" -o app/data.json && curl -fsSL "$BASE/models.json" -o app/models.json \
             || { cp ../docs/data.json ../docs/models.json app/; echo "公開中のデータを取れないので、リポジトリの中のデータを使います"; }
 
+      # 段階ごとの時間: 自己対戦 150分・ロールアウト 60分・パーティの分析 35分・選出 45分(合わせて約4時間50分)
       - name: 自己対戦 → 学び直し → 対戦で確かめる
+        timeout-minutes: 175
         working-directory: pipeline
-        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '180' }}
+        run: python tools/rl_cycle.py --budget-minutes ${{ github.event.inputs.minutes || '150' }}
+
+      - name: 残す(勝率モデル)
+        if: always()
+        run: bash pipeline/tools/save_status.sh "自己対戦 $(TZ=Asia/Tokyo date +%F)(勝率モデル)"
+
+      - name: 自己対戦の記録をとっておく(1)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            pipeline/data/rl/buffer
+            pipeline/data/rl/pick
+            pipeline/data/rl/roll
+          key: rlbuf-${{ github.run_id }}-1
 
       # 候補の行動それぞれから最後まで打って(ロールアウト)、行動の差のモデルを少しずつ学ぶ。確かめてよければ採用
       - name: 行動ごとに最後まで打って学ぶ
         if: always()
+        timeout-minutes: 75
         working-directory: pipeline
-        run: python tools/adv_cycle.py --budget-minutes 70 || echo "行動の差のモデルは作れませんでした"
+        run: python tools/adv_cycle.py --budget-minutes 60 || echo "行動の差のモデルは作れませんでした"
+
+      - name: 残す(行動の差のモデル)
+        if: always()
+        run: bash pipeline/tools/save_status.sh "自己対戦 $(TZ=Asia/Tokyo date +%F)(行動の差)"
 
       # 自分のパーティ(pipeline/teams/*.txt。見本の sample_team.txt 以外)を、上位勢のパーティと戦わせて改善点を探す
       - name: 自分のパーティの分析
         if: always()
+        timeout-minutes: 45
         working-directory: pipeline
         run: |
           FMT=$(python3 -c "import json;print(json.load(open('app/data.json'))['format'])")
           REP=""; [ -d "data/replays/$FMT" ] && REP="--replays data/replays/$FMT"
-          node selfplay/analyze.js --minutes 40 $REP --out ../status/rl/team_report || echo "分析はできませんでした"
+          node selfplay/analyze.js --minutes 35 $REP --out ../status/rl/team_report || echo "分析はできませんでした"
+
+      - name: 残す(パーティの分析)
+        if: always()
+        run: bash pipeline/tools/save_status.sh "自己対戦 $(TZ=Asia/Tokyo date +%F)(パーティの分析)"
 
       # 自分のパーティ専用の選出の勝率モデル
       - name: 選出の勝率モデル
         if: always()
+        timeout-minutes: 60
         working-directory: pipeline
-        run: python tools/pick_cycle.py --minutes 40 --eval-minutes 12 || echo "選出の勝率モデルは作れませんでした"
+        run: python tools/pick_cycle.py --minutes 33 --eval-minutes 10 || echo "選出の勝率モデルは作れませんでした"
 
       - name: 結果
         if: always()
@@ -105,15 +164,23 @@ jobs:
       - name: 採用したモデルと記録を残す
         if: always()
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add status/rl
-          git commit -m "自己対戦 $(TZ=Asia/Tokyo date +%F)" || exit 0
-          git pull --rebase || true
-          git push
+          bash pipeline/tools/save_status.sh "自己対戦 $(TZ=Asia/Tokyo date +%F)"
           # 新しいモデルを採用したときは、すぐにアプリを公開し直す
           if python3 -c "import json,sys;a=lambda f:json.load(open(f)).get('accepted') if __import__('os').path.exists(f) else False;sys.exit(0 if a('pipeline/app_build/rl_report.json') or a('pipeline/app_build/pick_report.json') or a('pipeline/app_build/adv_report.json') else 1)"; then
             gh workflow run update.yml
           fi
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+      - name: 自己対戦の記録をとっておく(2)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            pipeline/data/rl/buffer
+            pipeline/data/rl/pick
+            pipeline/data/rl/roll
+          key: rlbuf-${{ github.run_id }}-2
+
+      # キャッシュが消えたときのための控え(作り直すのに時間がかかる、ロールアウトと選出の記録。自己対戦の記録は大きいので除く)
+      - name: 控えを置く
+        if: always()
+        run: bash pipeline/tools/backup.sh save rl-data pipeline/data/rl/roll pipeline/data/rl/pick

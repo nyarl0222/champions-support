@@ -5,8 +5,10 @@ name: データ更新と公開(3時間ごと)
 
 on:
   schedule:
-    - cron: "15 20 * * *"   # 毎日 5:15(日本時間)。この回だけ、更新の記録をリポジトリに残す
-    - cron: "15 23,2,5,8,11,14,17 * * *"   # そのほかの3時間ごと(8:15・11:15・14:15・17:15・20:15・23:15・2:15)
+    # GitHub の時間指定は、混み具合で大きく遅れたり、とばされたりするので、1時間ごとに2回ずつ並べておく。
+    # 前の更新から2時間半たっていなければ、何もしないで終わる(下の gate)。なので、実際には3時間ごとくらい
+    - cron: "7 * * * *"
+    - cron: "37 * * * *"
   workflow_dispatch:        # Actions 画面の「Run workflow」で、いつでも手動で動かせる
   push:
     branches: [main]        # ファイルを変えたときも公開し直す
@@ -22,9 +24,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 時間指定の回は、前の更新(うまくいった・動いている)から2時間半たっていなければ何もしない。
+  # あわせて、毎晩の自己対戦が26時間以上動いていなければ起動する(どちらの時間指定がとばされても、片方から動かす)
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            python3 pipeline/tools/gate.py check --workflow update.yml --min-hours 2.5
+            python3 pipeline/tools/gate.py kick --workflow rl.yml --after-hours 26 || true
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
 
@@ -46,6 +72,11 @@ jobs:
             pipeline/models
           key: replays-${{ github.run_id }}
           restore-keys: replays-
+
+      # キャッシュが消えていたら、リリースに置いた控えからリプレイを戻す(Showdown から取れる古いリプレイには限りがあるため)
+      - name: 控えから戻す
+        run: |
+          if [ ! -d pipeline/data/replays ]; then bash pipeline/tools/backup.sh load replays; fi
 
       # キャッシュが消えていても、毎日リポジトリに残している設定探しの記録から続ける
       - name: 設定探しの記録を戻す
@@ -81,14 +112,35 @@ jobs:
           cp pipeline/app_build/daily_report.json _site/report.json || true
           # 公開の番号を入れる。スマホのアプリはこれが変わったことで新しい版に気づき、自動で切り替わる
           sed -i "s/__BUILD__/${GITHUB_SHA::7}-${GITHUB_RUN_ID}/" _site/sw.js
+          # ファイルごとの中身の番号。スマホのアプリは、変わっていないファイル(とくに約6MBの models.json)を取り直さない
+          python3 pipeline/tools/files_manifest.py _site
 
       - name: 結果
         if: always()
         run: cat pipeline/app_build/daily_report.json || true
 
       # GitHubは、動きのない公開リポジトリの定期実行を60日で止めるので、1日1回、小さな記録を残す
+      # 1日1回(前の記録から20時間たったら)。時間指定の回がとばされても、次に動いた回で残す
+      - name: 1日1回の記録か
+        id: daily
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime, os
+          p = "status/last_update.json"
+          try:
+              t = datetime.datetime.fromisoformat(json.load(open(p))["started"])
+              if t.tzinfo is None:
+                  t = t.replace(tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
+              h = (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() / 3600
+          except Exception:
+              h = 999
+          print("yes=" + ("true" if h >= 20 or os.environ.get("EV") == "workflow_dispatch" else "false"))
+          PY
+        env:
+          EV: ${{ github.event_name }}
+
       - name: 更新の記録を残す
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 20 * * *'
+        if: steps.daily.outputs.yes == 'true'
         run: |
           mkdir -p status
           cp pipeline/app_build/daily_report.json status/last_update.json || echo '{"ok": false}' > status/last_update.json
@@ -100,27 +152,16 @@ jobs:
           git pull --rebase || true
           git push
 
-      # 毎晩の自己対戦(rl.yml)は、GitHub の混み具合で大きく遅れたり、とばされたりすることがある。
-      # 最後に始まってから26時間以上たっていて、いま動いていなければ、ここから起動する
-      - name: 毎晩の自己対戦が止まっていないか
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # リプレイの控え(1日1回)
+      - name: 控えを置く
+        if: steps.daily.outputs.yes == 'true'
+        run: bash pipeline/tools/backup.sh save replays pipeline/data/replays pipeline/data/tuning.json
+
+      # 公開する前に、画面を実際に動かして確かめる(パーティ → 選出 → 対戦のおすすめ → 記録)。エラーが出たら公開しない
+      - name: 画面の動きを確かめる
         run: |
-          gh api "repos/${{ github.repository }}/actions/workflows/rl.yml/runs?per_page=5" > /tmp/rl_runs.json || exit 0
-          if python3 - <<'PY'
-          import json, sys, datetime
-          runs = json.load(open("/tmp/rl_runs.json")).get("workflow_runs", [])
-          if any(r["status"] in ("queued", "in_progress", "waiting", "pending") for r in runs):
-              sys.exit(1)
-          now = datetime.datetime.now(datetime.timezone.utc)
-          last = max((datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) for r in runs), default=None)
-          sys.exit(0 if last is None or (now - last).total_seconds() > 26 * 3600 else 1)
-          PY
-          then
-            echo "毎晩の自己対戦が26時間以上動いていないので、起動します"
-            gh workflow run rl.yml || true
-          fi
+          pip install -q playwright==1.49.1 && python -m playwright install --with-deps chromium >/dev/null
+          python pipeline/tools/ui_smoke.py _site
 
       - uses: actions/upload-pages-artifact@v5
         with:

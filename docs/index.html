@@ -446,6 +446,14 @@ function coveragePicks(){
   return out.sort((x,y)=>y.score-x.score);
 }
 const dmgTxt=d=>d>=100?'一撃':Math.round(d)+'%';
+// 選出の勝率モデルは GitHub に置いたパーティ専用。いまのパーティと種族が違えば、使えないことと、合わせ方を出す
+function pickModelNote(){
+  const P=D.pick;if(!P||!P.team)return '';
+  const base=x=>(sp(x)||{}).base||x,a=P.team.map(t=>base(t.species)).sort().join(),b=S.team.map(t=>base(t.species)).sort().join();
+  if(a===b)return '';
+  const diffIn=S.team.filter(t=>!P.team.some(u=>base(u.species)===base(t.species))).map(t=>nm(t.species)),diffOut=P.team.filter(u=>!S.team.some(t=>base(t.species)===base(u.species))).map(u=>nm(u.species));
+  return `<p class="warn">選出の勝率モデルは、GitHub に置いたパーティ用です(いまのパーティとの違い: ${esc(diffOut.join('・'))} → ${esc(diffIn.join('・'))})。なので、いまは上位勢の選び方と相性だけでおすすめしています。パーティの画面の「夜の分析用に書き出す」で書き出した2つを GitHub の pipeline/teams に置くと、次の夜から、このパーティ用のモデルを作ります。</p>`;
+}
 // この3匹(パーティの番号)を選んだ対戦の、あなたの戦績(あれば)
 function recWL(slots){const k=slots.map(i=>S.team[i].species).sort().join(),R=(S.records||[]).filter(r=>(r.result==='win'||r.result==='lose')&&(r.my||[]).map(m=>m.s).sort().join()===k);
   return R.length?` <small class="note" style="margin:0">あなたの戦績 ${R.filter(r=>r.result==='win').length}勝${R.filter(r=>r.result==='lose').length}敗</small>`:'';}
@@ -545,7 +553,7 @@ function renderPick(){
   const ready=S.pick&&S.pick.sel.length===3&&S.pick.sel.includes(S.pick.lead);
   $('v-pick').innerHTML=`<h2>相手の6匹</h2>${S.sampleOpp?'<p class="note">見本: 上位の対戦でよく見た6匹を入れてあります。</p>':''}
    <div class="slots">${opSlots}</div><div class="row" style="margin-top:8px"><button class="btn sm" data-act="bulk">名前をまとめて入れる</button><button class="btn sm" data-act="oppclear">相手をクリア</button></div>
-   <h2>おすすめの選出</h2>${S.opp6.filter(Boolean).length&&S.opp6.filter(Boolean).length<6?`<p class="warn">相手は${S.opp6.filter(Boolean).length}匹だけ入っています。入っていない相手は、選出の計算に入りません。</p>`:''}<div class="recs">${list}</div>${pickWarn()}
+   <h2>おすすめの選出</h2>${pickModelNote()}${S.opp6.filter(Boolean).length&&S.opp6.filter(Boolean).length<6?`<p class="warn">相手は${S.opp6.filter(Boolean).length}匹だけ入っています。入っていない相手は、選出の計算に入りません。</p>`:''}<div class="recs">${list}</div>${pickWarn()}
    <p class="note">${res&&res.pickWin?'おすすめは、このパーティ専用の選出の勝率モデル(自己対戦)で選んでいます。':'上位プレイヤーの選出をまねたモデルです(検証では3匹中平均2匹が上位勢と一致)。'}メガストーンを持つポケモンは、かなり不利な相手でなければ選出に入れます。タップで入れ替えられます。</p>
    <div class="row" style="margin:12px 0"><button class="btn pri" data-act="start" ${ready?'':'disabled'}>この3匹で対戦を始める</button></div>
    ${res?pickExtras(res):''}`;
@@ -1126,15 +1134,15 @@ function teamReportBox(){
   const hist=(R.history||[]).slice(-8).map(h=>`${esc(h.date.slice(5,10))} ${pc(h.win)}`).join(' → ');
   const mons=S.team.map(t=>{const m=(R.mons||{})[t.species];if(!m)return '';return `<div class="thr"><b>${esc(nm(t.species))}</b><span class="note" style="margin:0">選出 ${pc(m.brought)}・先発 ${pc(m.lead)}・選んだときの勝率 ${m.win!=null?pc(m.win):'-'}${m.kos!=null?`・1戦で倒す数 ${m.kos.toFixed(2)}`:''}</span></div>`;}).join('');
   const th=(R.threats||[]).map(x=>`<span class="chip">${esc(nm(x.species))} <small>勝率 ${pc(x.win)}(${x.n}戦)</small></span>`).join('');
-  const cand=(R.cands||[]).map(c=>{const z=c.se>0?c.diff/c.se:0;return `<div class="thr"><span>${esc(c.label)}</span><b style="color:${c.diff>0&&z>=2?'var(--ok)':'var(--sub)'}">${c.diff>=0?'+':''}${(c.diff*100).toFixed(1)}% <small class="note">±${(c.se*196).toFixed(1)}</small></b></div>`;}).join('');
-  const pooled=(R.pooled||[]).filter(c=>c.diff>0).slice(0,4).map(c=>{const sure=c.diff-1.96*c.se>0;return `<div class="thr"><span>${esc(c.label)} <small class="note">${c.nights}晩・${c.n}戦</small></span><b style="color:${sure?'var(--ok)':'var(--sub)'}">+${(c.diff*100).toFixed(1)}% <small class="note">±${(c.se*196).toFixed(1)}</small>${sure?' <span class="bd se">続けて良い</span>':''}</b></div>`;}).join('');
+  const cand=(R.cands||[]).map(c=>{const z=c.se>0?c.diff/c.se:0;return `<div class="thr"><span>${esc(c.label)}</span><b style="color:${c.diff>0&&z>=(R.zGood||1.96)?'var(--ok)':'var(--sub)'}">${c.diff>=0?'+':''}${(c.diff*100).toFixed(1)}% <small class="note">±${(c.se*196).toFixed(1)}</small></b></div>`;}).join('');
+  const pooled=(R.pooled||[]).filter(c=>c.diff>0).slice(0,4).map(c=>{const sure=c.diff-(R.zPooled||1.96)*c.se>0;return `<div class="thr"><span>${esc(c.label)} <small class="note">${c.nights}晩・${c.n}戦</small></span><b style="color:${sure?'var(--ok)':'var(--sub)'}">+${(c.diff*100).toFixed(1)}% <small class="note">±${(c.se*196).toFixed(1)}</small>${sure?' <span class="bd se">続けて良い</span>':''}</b></div>`;}).join('');
   return `<div class="box"><h3>夜の自己対戦(${esc(R.date||'')}・${R.games||0}戦)</h3>
    <p style="margin:0 0 6px;font-size:15px">よく使われる相手のパーティとの勝率 <b style="font-size:20px">${pc(R.win)}</b></p>${hist?`<p class="note">移り変わり: ${hist}</p>`:''}
    ${R.rec?`<p class="note">実際に当たった相手(戦績の${R.rec.teams}パーティ)との勝率 <b>${pc(R.rec.win)}</b>(${R.rec.n}戦)</p>`:''}
    ${R.pickModel?`<p class="note">アプリの選出(選出の勝率モデル)で選んだときの勝率 <b>${pc(R.pickModel.win)}</b></p>`:''}
-   ${pooled?`<h4>これまでの夜を合わせると</h4>${pooled}<p class="note">同じ変更を2晩以上試したものを合わせた差です。「続けて良い」は、95%の幅でもプラスのもの。</p>`:''}
+   ${pooled?`<h4>これまでの夜を合わせると</h4>${pooled}<p class="note">同じ変更を2晩以上試したものを合わせた差です。「続けて良い」は、いくつも比べたぶん線を上げても(${(R.zPooled||1.96).toFixed(1)}標準誤差)プラスのもの。</p>`:''}
    ${mons}${th?`<h4>苦手な相手(3つ以上のパーティで40戦以上)</h4><div class="chips">${th}</div>`:''}
-   ${cand?`<h4>1か所だけ変えたときの勝率の差</h4>${cand}<p class="note">±は95%の幅。プラスでも幅が大きいものは、たまたまかもしれません。実際に変えるかは、役割と合わせて決めてください。</p>`:''}</div>`;
+   ${cand?`<h4>1か所だけ変えたときの勝率の差</h4>${cand}<p class="note">±は95%の幅。緑は、いくつも比べたぶん線を上げても(${(R.zGood||1.96).toFixed(1)}標準誤差)プラスのもの。プラスでも幅が大きいものは、たまたまかもしれません。実際に変えるかは、役割と合わせて決めてください。</p>`:''}</div>`;
 }
 function partyAnalysis(){
   const T=S.team;
@@ -1818,7 +1826,13 @@ function makeRecord(B,result,auto){
     op:opShown(B).map(m=>({s:m.base||m.species,mega:m.mega?m.species:null,hp:r2(m.hp),moves:m.moves.slice(),item:m.item||null,ability:m.ability||null})),
     kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40)};
 }
-function saveRecord(result,auto){const B=S.battle;const r=makeRecord(B,result,auto);B.recId=r.id;B.recDeleted=false;S.records=(S.records||[]).filter(x=>x.id!==r.id).concat(r).slice(-300);return r;}
+function saveRecord(result,auto){const B=S.battle;const r=makeRecord(B,result,auto);B.recId=r.id;B.recDeleted=false;S.records=(S.records||[]).filter(x=>x.id!==r.id).concat(r).slice(-300);askPersist();return r;}
+// 戦績はこの端末の中だけにあるので、ブラウザに「消さないで」と頼む(空き容量が少ないときに、ブラウザが勝手に消さないように)
+function askPersist(){try{if(navigator.storage&&navigator.storage.persist&&!S.persistAsked){S.persistAsked=true;navigator.storage.persist().then(ok=>{S.persisted=!!ok;save();}).catch(()=>{});}}catch(e){}}
+// 書き出していない戦績が10戦以上たまったら、控えを書き出すように知らせる
+function backupNote(){const n=(S.records||[]).length,last=S.backupAt||0,since=(S.records||[]).filter(r=>String(r.at||'')>(S.backupAtIso||'')).length;
+  if(n<10||since<10)return '';
+  return `<p class="warn">書き出していない戦績が${since}戦あります。戦績はこの端末の中だけにあるので、ブラウザのデータを消すと消えます。「夜の分析用に書き出す」で控えをとっておくと安心です。</p>`;}
 const RES_JA={win:'勝ち',lose:'負け',draw:'引き分け'};
 function renderResult(B){
   const r=(S.records||[]).find(x=>x.id===B.recId),res=B.over,w=res==='win';
@@ -1866,7 +1880,7 @@ function recordsBox(){
     <div class="row" style="justify-content:space-between"><b style="font-size:22px">${pctTxt(rate)}</b><span class="note" style="margin:0">${n}戦 ${w}勝${n-w}敗 ・ 目標 ${pctTxt(GOAL)}</span></div>${bar}
     <p class="note" style="margin:4px 0">最近${last.length}戦: ${pctTxt(W(last)/last.length)}${follow!=null?` ・ おすすめ1位を選んだ割合 ${pctTxt(follow)}(${dec.length}回)`:''}</p>
     ${tbl('先発ごとの勝率',lead)}${tbl('選出したポケモンごとの勝率',mine)}${tbl('相手が出してきたポケモン(勝率が低い順・3戦以上)',tough)}
-    ${trendBox(R)}
+    ${trendBox(R)}${backupNote()}
     <h4>最近の対戦</h4>${recent}
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="exportrec">記録を書き出す</button><button class="btn sm" data-act="exportrecgh">夜の分析用に書き出す</button><button class="btn sm" data-act="importrec">取り込む</button><button class="btn sm" data-act="clearrec">全部消す</button></div>
     <p class="note">記録はこの端末にだけ保存されます。「書き出す」でコピーしたものを貼れば、Claude と一緒に分析できます。「夜の分析用に書き出す」でダウンロードしたファイルを GitHub の pipeline/records に置くと、実際に当たった相手で、夜の自己対戦・パーティの分析・選出の学習をします。「取り込む」で、ほかの端末で書き出した記録をまとめられます。</p></div>`;
@@ -1886,6 +1900,7 @@ function exportRecordsGH(){
   if(!recs.length){toast('相手の6匹が入っている記録がまだありません',3000);return;}
   const txt=JSON.stringify({app:'champions-support',kind:'records',exported:d.toISOString(),format:(D.meta||{}).formatName||'',records:recs});
   try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=`records-${ymd}.json`;document.body.appendChild(a);a.click();a.remove();
+    S.backupAtIso=new Date().toISOString();save();rerender();
     toast(`${recs.length}戦の記録をダウンロードしました。GitHub の pipeline/records に置いてください`,4000);}catch(e){toast('書き出せませんでした',3000);}
 }
 // ほかの端末で書き出した戦績を取り込む(同じ対戦は1つにまとめる)
