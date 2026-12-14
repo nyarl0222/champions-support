@@ -322,10 +322,13 @@ async function main() {
   for (const c of report.stage1.concat(report.stage2)) if (c.n && c.se > 0 && (!tonight[c.key] || c.n > tonight[c.key].n)) tonight[c.key] = c;
   for (const [k, c] of Object.entries(tonight)) vh[k] = (vh[k] || []).filter(x => x.date !== report.date).concat([{date: report.date, diff: c.diff, se: c.se, n: c.n}]).slice(-10);
   report.variantHistory = vh;
+  // 比べた数に合わせた「はっきり」の線(両側5%を比べた数で割る)
+  report.zGood = +zFor(Math.max(1, report.stage2.length)).toFixed(3);
   report.pooled = Object.entries(vh).filter(([k, L]) => L.length >= 2 && variants[k]).map(([k, L]) => {
     const W = L.reduce((a, x) => a + 1 / (x.se * x.se), 0), d = L.reduce((a, x) => a + x.diff / (x.se * x.se), 0) / W;
     return {key: k, label: variants[k].label, kind: variants[k].kind, nights: L.length, n: L.reduce((a, x) => a + x.n, 0), diff: +d.toFixed(4), se: +(1 / Math.sqrt(W)).toFixed(4)};
   }).sort((a, b) => b.diff / b.se - a.diff / a.se);
+  report.zPooled = +zFor(Math.max(1, report.pooled.length)).toFixed(3);
   fs.writeFileSync(out + '.json', JSON.stringify(report, null, 1));
   fs.writeFileSync(out + '.md', toMarkdown(report, D, mine));
   console.log(`保存: ${out}.md(${report.seconds}秒)`);
@@ -389,15 +392,18 @@ function toMarkdown(R, D, mine) {
   L.push(`## まとめ`, '', `- 勝率: **${pc(S.win)}**(誤差 ±${pc(1.96 * Math.sqrt(S.win * (1 - S.win) / Math.max(1, S.n)))})`, `- 1試合の平均ターン数: ${S.turns.toFixed(1)}`);
   if ((R.history || []).length > 1) L.push(`- これまでの勝率: ${R.history.map(h => `${h.date.slice(5, 10)} ${pc(h.win)}`).join(' → ')}`);
   L.push('');
-  const good = (R.stage2 || []).filter(c => c.diff - 1.96 * c.se > 0).sort((a, b) => b.diff - a.diff);
-  const maybe = (R.stage2 || []).filter(c => c.diff > 0 && c.diff - 1.96 * c.se <= 0).sort((a, b) => b.diff - a.diff);
+  // いくつも比べると、たまたま良く見えるものが出るので、比べた数(m)に合わせて「はっきり」の線を上げる(ボンフェローニ)
+  const zG = R.zGood || 1.96;
+  const good = (R.stage2 || []).filter(c => c.diff - zG * c.se > 0).sort((a, b) => b.diff - a.diff);
+  const maybe = (R.stage2 || []).filter(c => c.diff > 0 && c.diff - zG * c.se <= 0).sort((a, b) => b.diff - a.diff);
   if (S.rec) L.push(`- 実際に当たった相手(戦績の ${S.rec.teams} パーティ)との勝率: **${pc(S.rec.win)}**(${S.rec.n}戦)`);
   if (S.pickModel) L.push(`- アプリの選出(選出の勝率モデル)で選んだときの勝率: **${pc(S.pickModel.win)}**(この分析の選び方との差 ${(S.pickModel.diff * 100).toFixed(1)} ±${(1.96 * S.pickModel.se * 100).toFixed(1)}ポイント・${S.pickModel.n}戦)`);
   if (S.rec || S.pickModel) L.push('');
   const pooled = (R.pooled || []).filter(c => c.diff > 0).slice(0, 6);
   if (pooled.length) {
     L.push(`## これまでの夜を合わせると`, '', '同じ変更を2晩以上試したものは、晩ごとの結果を合わせています(誤差の小さい晩ほど重く)。', '');
-    for (const c of pooled) L.push(`- ${c.diff - 1.96 * c.se > 0 ? '**' + c.label + '**' : c.label}: ${c.diff >= 0 ? '+' : ''}${(c.diff * 100).toFixed(1)}ポイント(±${(1.96 * c.se * 100).toFixed(1)}、${c.nights}晩・${c.n}戦)${c.diff - 1.96 * c.se > 0 ? ' ← 続けて良い' : ''}`);
+    const zP = R.zPooled || 1.96;
+    for (const c of pooled) L.push(`- ${c.diff - zP * c.se > 0 ? '**' + c.label + '**' : c.label}: ${c.diff >= 0 ? '+' : ''}${(c.diff * 100).toFixed(1)}ポイント(±${(1.96 * c.se * 100).toFixed(1)}、${c.nights}晩・${c.n}戦)${c.diff - zP * c.se > 0 ? ' ← 続けて良い' : ''}`);
     L.push('');
   }
   L.push(`## 改善点の候補`, '');
@@ -429,8 +435,18 @@ function toMarkdown(R, D, mine) {
   L.push('', `得意な相手: ${opp.slice(-5).reverse().map(o => `${sn(o.s)} ${pc(o.w)}`).join('、')}`, '');
   L.push(`## 試した変更(1段目: 同じ相手・同じ乱数で ${R.stage1.length} 個)`, '', '| 変更 | 勝率の差 | 試合数 |', '| --- | --- | --- |');
   for (const c of R.stage1) L.push(c.n ? `| ${c.label} | ${c.diff >= 0 ? '+' : ''}${(c.diff * 100).toFixed(1)} ±${(1.96 * c.se * 100).toFixed(1)} | ${c.n} |` : `| ${c.label} | 時間切れで試せず | 0 |`);
-  L.push('', '勝率の差は「同じ相手・同じ乱数で、今のパーティより何ポイント勝ったか」。± は95%の幅。1段目で良かったものを、別の組み合わせでもう一度確かめた結果が「改善点の候補」です。');
+  L.push('', '勝率の差は「同じ相手・同じ乱数で、今のパーティより何ポイント勝ったか」。± は95%の幅。1段目で良かったものを、別の組み合わせでもう一度確かめた結果が「改善点の候補」です。いくつも比べるとたまたま良く見えるものが出るので、「はっきり」「続けて良い」は、比べた数に合わせて線を上げています(' + `確かめ ${(R.zGood || 1.96).toFixed(2)}・積み上げ ${(R.zPooled || 1.96).toFixed(2)} 標準誤差` + ')。');
   return L.join('\n') + '\n';
+}
+
+// 標準正規分布で、両側 5%/m になる線(m: 比べた数)
+function zFor(m) {
+  const cdf = x => { const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
+    const q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x >= 0 ? 1 - q : q; };
+  const target = 1 - 0.05 / (2 * m);
+  let lo = 0, hi = 8;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (cdf(mid) < target) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

@@ -7,12 +7,29 @@ const CACHE = 'champions-support-' + BUILD;
 const FILES = ['./', 'index.html', 'engine.js', 'calc.js', 'infer.js', 'calcfeat.js', 'explain.js', 'analysis.js', 'rules.js', 'data.json', 'models.json',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
-self.addEventListener('install', e => {
-  // HTTPのキャッシュを通さず、必ず新しいものを取る
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => fetch(new Request(f, {cache: 'reload'})).then(res => {
+// 公開のたびに、ファイルごとの中身の番号(files.json)も公開する。前の版と中身が同じファイルは、
+// 前の版で保存したものを使い回す(models.json は約6MBあるので、変わっていない日は取り直さない)
+async function install() {
+  const c = await caches.open(CACHE);
+  let man = null, oldMan = null, old = null;
+  try { const r = await fetch(new Request('files.json', {cache: 'reload'})); if (r.ok) { man = await r.clone().json(); await c.put('files.json', r); } } catch (err) { man = null; }
+  try {
+    const ks = (await caches.keys()).filter(k => k.startsWith('champions-support-') && k !== CACHE && k !== 'champions-support-fonts');
+    for (const k of ks) { const o = await caches.open(k), m = await o.match('files.json'); if (m) { old = o; oldMan = await m.json(); break; } }
+  } catch (err) { old = null; }
+  await Promise.all(FILES.map(async f => {
+    if (man && oldMan && old && man[f] && man[f] === oldMan[f]) {
+      const hit = await old.match(f);
+      if (hit) return c.put(f, hit);
+    }
+    // サーバーに新しいかを確かめてから取る(変わっていなければ、ブラウザが持っている分を使うので、初めての日も2回取らない)
+    const res = await fetch(new Request(f, {cache: 'no-cache'}));
     if (!res.ok) throw new Error(f + ' ' + res.status);
     return c.put(f, res);
-  })))).then(() => self.skipWaiting()));
+  }));
+}
+self.addEventListener('install', e => {
+  e.waitUntil(install().then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('champions-support') && k !== CACHE).map(k => caches.delete(k))))

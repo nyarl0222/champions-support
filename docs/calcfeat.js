@@ -649,7 +649,34 @@
       return [...out.entries()];
     };
     // seq: 1回目, 2回目, ... の技(最後の技をくり返す)。返り値: [P(t回目で倒す)](t=1..T)
-    const turns = (X, Y, seq, isMe) => {
+    // 1ターンごとに、Y が自分で受ける(またはY が回復する)HP: 反動・吸収(相手に与えた分から)、いのちのたま、
+    // 接触したときの相手の特性(さめはだ・てつのトゲ)と持ち物(ゴツゴツメット)、たべのこし、やけど・どく、すなあらし
+    const ab = X => (X.spec.ability || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const meanDealt = (X, Y, mid, isMe) => { const r = this.K.rolls(X.spec, Y.spec, mid, false, F, isMe); return r ? Math.min(Y.cur, (r.min + r.max) / 2) : 0; };
+    const chipOf = (Y, ymid, Z, isMeY) => {
+      const m = D.moves[ymid], fx = (m && m.fx) || {}, mx = Y.mx;
+      let c = 0;
+      if (m && m.cat !== 'Status') {
+        const dealt = meanDealt(Y, Z, ymid, isMeY);
+        if (fx.recoil && ab(Y) !== 'rockhead' && ab(Y) !== 'magicguard') c += fx.recoil * dealt;
+        if (fx.drain) c -= fx.drain * dealt;
+        if (Y.spec.item === 'lifeorb' && ab(Y) !== 'magicguard') c += mx / 10;
+        if (fx.contact && ab(Y) !== 'magicguard' && Y.spec.item !== 'protectivepads') {
+          if (ab(Z) === 'roughskin' || ab(Z) === 'ironbarbs') c += mx / 8;
+          if (Z.spec.item === 'rockyhelmet') c += mx / 6;
+        }
+      }
+      if (Y.spec.item === 'leftovers') c -= mx / 16;
+      const st = Y.spec.status || '';
+      if (ab(Y) !== 'magicguard') {
+        if (st === 'brn') c += mx / 16;
+        if (st === 'psn' || st === 'tox') c += mx / 8;
+        const ty = (D.species[Y.spec.species] || {}).types || [];
+        if (F.weather === 'sand' && !ty.some(t => t === 'Rock' || t === 'Ground' || t === 'Steel')) c += mx / 16;
+      }
+      return Math.round(c);
+    };
+    const turns = (X, Y, seq, isMe, chip) => {
       const per = []; let bo = Object.assign({}, X.spec.boosts || {});
       for (let k = 0; k < 3; k++) {
         const mid = seq[Math.min(k, seq.length - 1)], m = D.moves[mid];
@@ -666,6 +693,12 @@
           if (u.acc < 1) nx.set(h, (nx.get(h) || 0) + p * (1 - u.acc));
           for (const [v, q] of u.d) { const w = p * u.acc * q; if (v >= h) ko += w; else nx.set(h - v, (nx.get(h - v) || 0) + w); }
         }
+        // ターンの終わりの、Y 自身の反動などの分
+        if (chip) {
+          const nx2 = new Map();
+          for (const [h, p] of nx) { const h2 = Math.min(Y.mx, h - chip); if (h2 <= 0) ko += p; else nx2.set(h2, (nx2.get(h2) || 0) + p); }
+          res.push(ko); cur = nx2; continue;
+        }
         res.push(ko); cur = nx;
       }
       return res;
@@ -681,16 +714,24 @@
     const myDmg = scn.cands.filter(c => c.kind === 'move' && D.moves[c.id] && D.moves[c.id].cat !== 'Status').map(c => c.id);
     const meanPct = mid => { const r = this.K.rolls(A.spec, O.spec, mid, false, F, true); return r ? (r.min + r.max) / 2 * ((D.moves[mid].acc >= 101 || !D.moves[mid].acc) ? 1 : D.moves[mid].acc / 100) : 0; };
     const alt = myDmg.filter(x => !FT.has(x)).sort((a, b) => meanPct(b) - meanPct(a))[0] || null;
-    const tbOf = {}; for (const b of opMoves) tbOf[b] = turns(O, A, [b], false);
-    const taOf = {}; for (const a of myDmg) taOf[a] = turns(A, O, FT.has(a) && alt ? [a, alt] : [a], true);
+    // 倒すまでのターン数は、お互いの技の組み合わせごと(反動などは、自分の技で自分が受けるので)
+    const memo = new Map();
+    const tPair = (a, b) => {
+      const k = a + '|' + b; if (memo.has(k)) return memo.get(k);
+      const aseq = a && FT.has(a) && alt ? [a, alt] : [a];
+      const ta = a ? turns(A, O, aseq, true, chipOf(O, b, A, false)) : null;
+      const tb = turns(O, A, [b], false, a ? chipOf(A, a, O, true) : chipOf(A, alt || myDmg[0], O, true));
+      const v = {ta, tb}; memo.set(k, v); return v;
+    };
+    const taOfB = (a, b) => tPair(a, b).ta;
     const pOrder = (pa, pb) => { const f = this.order(A, O, F, meConds, opConds, pa, pb); return f === 0.5 ? 0.5 : f; };
     const vs = (a, b) => {
       const ma = D.moves[a], mb = D.moves[b];
-      let tb = tbOf[b];
+      let tb = tPair(a, b).tb;
       if (a === 'fakeout') tb = shift(tb); // ねこだまし(必ず先に動く)でひるむ1ターン
       // 1回目のあとは、ふつうの技の順番(であいがしらのあとは別の技)
       const pa = FT.has(a) && alt ? (D.moves[alt].pri || 0) : (ma.pri || 0);
-      return win(taOf[a], tb, pOrder(pa, mb.pri || 0));
+      return win(taOfB(a, b), tb, pOrder(pa, mb.pri || 0));
     };
     const p = scn.cands.map(c => {
       if (c.kind !== 'move') return NaN;
@@ -702,7 +743,7 @@
         else {
           // 変化技: 1ターン休んでから、いちばんよい攻撃技(まもるは、相手も1ターン休む)
           v = 0;
-          for (const a of myDmg) if (!FT.has(a)) { const mb = D.moves[b]; const tb = m.protect ? shift(tbOf[b]) : tbOf[b]; v = Math.max(v, win(shift(taOf[a]), tb, pOrder(D.moves[a].pri || 0, mb.pri || 0))); }
+          for (const a of myDmg) if (!FT.has(a)) { const mb = D.moves[b], pr = tPair(a, b); const tb = m.protect ? shift(pr.tb) : pr.tb; v = Math.max(v, win(shift(pr.ta), tb, pOrder(D.moves[a].pri || 0, mb.pri || 0))); }
           if (m.protect) v -= 0.03;
         }
         if (v < worst) worst = v;
