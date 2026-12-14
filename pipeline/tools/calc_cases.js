@@ -99,5 +99,22 @@ if (has('primarina', 'clefable', 'moonblast')) {
   const a = CF.endgame(scn(null)), b = CF.endgame(scn('sandstorm'));
   ok(a && b && Math.abs(b.p[0] - a.p[0]) > 0.005, '最後の1匹どうしで、すなあらしのダメージを入れる');
 }
+// 吸収技(攻撃しながら回復する技)
+if (has('drainpunch', 'lucario')) {
+  const X = mon(S('lucario')), Xb = mon(S('lucario', {item: 'bigroot'})), Xs = mon(S('lucario', {item: 'shellbell'}));
+  const Y = mon(S('garchomp')), Yo = mon(S('garchomp', {ability: 'liquidooze'}));
+  ok(Math.abs(CF.healOf(X, Y, 'drainpunch', 100) - 50) < 1e-9, '吸収は与えたダメージの半分');
+  ok(Math.abs(CF.healOf(Xb, Y, 'drainpunch', 100) - 65) < 1e-9, 'おおきなねっこは1.3倍');
+  ok(CF.healOf(X, Yo, 'drainpunch', 100) < 0, 'ヘドロえきなら逆にダメージ');
+  ok(Math.abs(CF.healOf(Xs, Y, 'closecombat', 80) - 10) < 1e-9, 'かいがらのすずは与えたダメージの1/8');
+  const Xh = mon(Object.assign(S('lucario'), {vol: ['healblock']}));
+  ok(CF.healOf(Xh, Y, 'drainpunch', 100) === 0, 'かいふくふうじのあいだは回復しない');
+  // 回復の上限は行動順で変わる: 満タンで先に動けば回復しない、後なら受けた分まで回復する
+  const full = CF.selfFx(X, Y, 'drainpunch', 1, 40, 30, 0, 100, 40), late = CF.selfFx(X, Y, 'drainpunch', 0, 40, 30, 0, 100, 40);
+  ok(full <= 1e-9 && late > 5, '吸収の回復の上限は行動順どおり');
+  // かいふくふうじのあいだは、吸収技を候補に入れない
+  const lm = CF.likelyMoves({species: 'lucario', moves: ['drainpunch', 'machpunch'], vol: ['healblock']});
+  ok(!lm.includes('drainpunch') && lm.includes('machpunch'), 'かいふくふうじのあいだは吸収技が出せない');
+}
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

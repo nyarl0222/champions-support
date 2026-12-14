@@ -286,7 +286,7 @@ const SLN={hp:'HP',atk:'こうげき',def:'ぼうぎょ',spa:'とくこう',spd:
 const WE={sunnyday:'はれ',raindance:'あめ',sandstorm:'すなあらし',snowscape:'ゆき'};
 const TE={electricterrain:'エレキフィールド',grassyterrain:'グラスフィールド',mistyterrain:'ミストフィールド',psychicterrain:'サイコフィールド'};
 const CO={stealthrock:'ステルスロック',spikes:'まきびし',toxicspikes:'どくびし',stickyweb:'ねばねばネット',reflect:'リフレクター',lightscreen:'ひかりのかべ',auroraveil:'オーロラベール',tailwind:'おいかぜ'};
-const VO={substitute:'みがわり',confusion:'こんらん',leechseed:'やどりぎ',taunt:'ちょうはつ',encore:'アンコール',yawn:'あくび',partiallytrapped:'バインド',trapped:'にげられない',octolock:'たこがため',saltcure:'しおづけ',curse:'のろい',aquaring:'アクアリング',ingrain:'ねをはる',flashfire:'もらいび'};
+const VO={substitute:'みがわり',confusion:'こんらん',leechseed:'やどりぎ',taunt:'ちょうはつ',encore:'アンコール',yawn:'あくび',partiallytrapped:'バインド',trapped:'にげられない',octolock:'たこがため',saltcure:'しおづけ',curse:'のろい',aquaring:'アクアリング',ingrain:'ねをはる',flashfire:'もらいび',healblock:'かいふくふうじ'};
 // 対戦中のタイプ(へんげんじざい・みずびたしなどで変わったら、そのタイプ)
 const typesNowHtml=m=>m.typesNow?m.typesNow.map(t=>t==='???'?'<span class="t" style="background:#888">なし</span>':tchip(t)).join(' ')+' <small class="tchg">変化</small>':types(m.species);
 // 状態異常・状態変化・能力変化の短い表示
@@ -359,6 +359,8 @@ const hpCol=h=>h>.5?'var(--ok)':h>.2?'var(--mid)':'var(--low)';
 const natLabel=id=>{const n=D.natures[id];if(!n)return '';const a=n.plus&&n.plus!==n.minus?`(${SL[n.plus]}↑${SL[n.minus]}↓)`:'(補正なし)';return n.ja+a;};
 const usageOf=id=>sp(id)&&D.usage?D.usage[sp(id).base]:null;
 const pctTxt=x=>Math.round(x*100)+'%';
+// Showdownの丸め(0.5ちょうどは切り捨て)
+const pkr=x=>x%1>0.5?Math.ceil(x):Math.floor(x);
 
 // ---------- 自分のポケモンの能力 ----------
 const myItem=m=>m&&m.itemNow!==undefined?m.itemNow:(S.team[m.slot]||{}).item||null;
@@ -644,7 +646,7 @@ function scenarioNow(lim,forced,switchIdx){
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
   // 相手の、これから出てきうるポケモン(見えている控え + まだ見えていない数。3匹選出)
   const shown=opShown(B),rest={seen:shown.filter(m=>m!==op&&m.hp>0).map(m=>m.species),unseen:Math.max(0,BRING-shown.length)};
-  return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o,rest},cands,forced,cv:(D.look||{}).cv||2};
+  return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o,rest},cands,forced,cv:(D.look||{}).cv||3};
 }
 // 相手の行動の予測: 上位勢をまねたモデルを、相手の立場で動かす
 function oppPredict(){
@@ -674,7 +676,7 @@ function oppPredict(){
       itemUnknown:!!myItem(me),proteanUsed:!!me.proteanUsed,vol:(me.vol||[]).slice()};
     const f=fieldNow();
     const scn={field:{weather:f.weather,terrain:f.terrain,trickroom:f.trickroom,meConds:f.opConds,opConds:f.meConds},me:{active:oM(op,true),bench:benchIdx.map(i=>oM(B.op.mons[i],false))},op:{active:myM},
-      cands:moves.map(id=>({kind:'move',id})).concat(benchIdx.map((_,j)=>({kind:'switch',b:j}))),forced:false,cv:(D.look||{}).cv||2};
+      cands:moves.map(id=>({kind:'move',id})).concat(benchIdx.map((_,j)=>({kind:'switch',b:j}))),forced:false,cv:(D.look||{}).cv||3};
     let extra=null;try{const c=CF.features(scn);extra=c.cands.map(x=>Object.assign({},c.state,x));}catch(e){}
     const res=E.rankActions(st2,{forced:false,moves,switches:bench},extra);
     if(!res.length)return null;
@@ -795,9 +797,17 @@ function renderRecs(){
             // 吸収(回復する攻撃技)・反動・バインド
             const fx=RU.fx(r.id),myMx=maxHPOf(S.team[me.slot],me.species),opMx=opMaxEst(op),myCur=Math.round(me.hp*myMx);
             const hpOf=pct=>Math.min(pct,hpP)/100*opMx;
-            if(fx.drain){const ooze=knownAbility('op',op)==='liquidooze',big=myItem(me)==='bigroot'?1.3:1,h=x=>Math.max(1,Math.round(hpOf(x)*fx.drain*big));
-              if(ooze)o.meta.push(`ヘドロえきで <b>−${h(rg.lo)}〜${h(rg.hi)}</b>`);
-              else{const miss=myMx-myCur,lo=Math.min(miss,h(rg.lo)),hi=Math.min(miss,h(rg.hi));o.meta.push(miss<=0?'回復 なし(HPが満タン)':`回復 <b>+${lo===hi?lo:lo+'〜'+hi}</b>`);if(miss>0)o.badges.push(bd('回復'));}}
+            // 吸収技・かいがらのすず: 与えたダメージから回復(吸収は四捨五入、おおきなねっこはそのあと1.3倍。ヘドロえきなら逆にダメージ)
+            const sbell=myItem(me)==='shellbell';
+            if(fx.drain||sbell){const ooze=fx.drain&&knownAbility('op',op)==='liquidooze',big=myItem(me)==='bigroot',hb=(me.vol||[]).includes('healblock');
+              const dr=x=>{if(!fx.drain)return 0;let a=Math.max(1,Math.round(hpOf(x)*fx.drain));if(big)a=pkr(a*5324/4096);return a;},sbv=x=>sbell?Math.max(1,Math.floor(hpOf(x)/8)):0;
+              const tag=fx.drain?'回復':'かいがらのすず';
+              if(hb)o.meta.push('かいふくふうじで回復しない');
+              else if(ooze){o.meta.push(`ヘドロえきで <b>−${dr(rg.lo)}〜${dr(rg.hi)}</b>`);if(sbell)o.meta.push(`かいがらのすず +${sbv(rg.lo)}〜${sbv(rg.hi)}`);}
+              else{const miss=myMx-myCur,l0=dr(rg.lo)+sbv(rg.lo),h0=dr(rg.hi)+sbv(rg.hi),lo=Math.min(miss,l0),hi=Math.min(miss,h0);
+                // 回復はHPが減った分まで。相手より後に動いて攻撃を受けていれば、受けた分だけ多く回復できる
+                const late=!(r.cf&&r.cf.cf_first===1)&&h0>hi?`(後に動いて攻撃を受けていれば 最大 +${h0})`:'';
+                o.meta.push(miss<=0?`${tag} なし(HPが満タン)${late}`:`${tag} <b>+${lo===hi?lo:lo+'〜'+hi}</b>${late}`);if(fx.drain&&(miss>0||late))o.badges.push(bd('回復'));}}
             if(fx.recoil&&knownAbility('me',me)!=='rockhead'&&knownAbility('me',me)!=='magicguard'){const h=x=>Math.max(1,Math.round(hpOf(x)*fx.recoil));o.meta.push(`反動 −${h(rg.lo)}〜${h(rg.hi)}`);}
             if(m.vol==='partiallytrapped'&&!(op.vol||[]).includes('partiallytrapped'))o.meta.push(`バインド: 4〜5ターン 毎ターン${myItem(me)==='bindingband'?'1/6':'1/8'}・交代できなくする${RU.types(op).includes('Ghost')?'(ゴーストは交代できる)':''}`);
             if((n.includes('sash')||n.includes('sturdy'))&&rg.lo>=hpP)o.badges.push(bd(n.includes('sash')?'タスキなら耐える':'がんじょうなら耐える','warn'));}
@@ -1009,9 +1019,11 @@ function threatList(){
     const sash=me.hp>=1&&(myItem(me)==='focussash'||spec.ability==='sturdy');
     let tag=rg[0]>=cur?'<span class="badge">確定で倒される</span>':rg[1]>=cur?'<span class="badge">倒されるかも</span>':'';
     if(tag&&sash)tag+=' <span class="badge g">'+(t.item==='focussash'?'タスキ':'がんじょう')+'で耐える</span>';
-    // 相手の吸収技: 相手の回復(HPの%)。ヘドロえきなどは考えない
-    const fx=RU.fx(id),opMx=opMaxEst(op),dr=fx.drain?[rg[0],rg[1]].map(x=>Math.min(Math.round(Math.min(x,cur)*fx.drain/opMx*100),Math.round((1-op.hp)*100))):null;
-    const extra=dr&&dr[1]>0?` <small>相手が回復 +${dr[0]===dr[1]?dr[1]:dr[0]+'〜'+dr[1]}%</small>`:'';
+    // 相手の吸収技: 相手の回復(HPの%。回復は相手のHPが減った分まで)。おおきなねっこ(分かっていれば)は1.3倍、こちらがヘドロえきなら相手がダメージ
+    const fx=RU.fx(id),opMx=opMaxEst(op),ooze=knownAbility('me',me)==='liquidooze',big=op.item==='bigroot'&&!op.itemGone;
+    const amt=x=>{let a=Math.max(1,Math.round(Math.min(x,cur)*fx.drain));if(big)a=pkr(a*5324/4096);return Math.round(a/opMx*100);};
+    const dr=fx.drain&&!(op.vol||[]).includes('healblock')?[rg[0],rg[1]].map(x=>ooze?amt(x):Math.min(amt(x),Math.round((1-op.hp)*100))):null;
+    const extra=dr&&dr[1]>0?` <small>${ooze?'相手がヘドロえきで −':'相手が回復 +'}${dr[0]===dr[1]?dr[1]:dr[0]+'〜'+dr[1]}%</small>`:'';
     return `<div class="thr"><span>${esc(mvn(id))} ${tag}${extra}</span><b>${rg[0]}〜${rg[1]}(${Math.floor(rg[0]/mx*100)}〜${Math.ceil(rg[1]/mx*100)}%)</b></div>`;}).join('');
   return rows?`<h4>相手の技で受けるダメージ${lock?'(こだわり中)':''}</h4>${rows}`:'';
 }

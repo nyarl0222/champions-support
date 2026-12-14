@@ -221,6 +221,7 @@
     if (m.itemUnknown && !m.itemGone && !m.item) spec.itemUnknown = true;
     if (m.unburden || (m.itemGone && spec.ability === 'unburden')) spec.unburden = true;
     if (m.toxN) spec.toxN = m.toxN;
+    if ((m.vol || []).includes('healblock')) spec.healBlock = true;
     spec.curHP = Math.max(1, Math.round((m.hp == null ? 1 : m.hp) * mx));
     return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx))};
   };
@@ -238,6 +239,8 @@
     if (m.locked && D.moves[m.locked]) return dmg(m.locked) ? [m.locked] : [];
     // blocked: 今は使えない技(であいがしらは出てすぐだけ、など。アプリが技の条件から決める)
     const bl = new Set(m.blocked || []);
+    // かいふくふうじ(サイコノイズ)のあいだは、回復する技(吸収技も)が出せない
+    if ((m.vol || []).includes('healblock')) for (const [id, mv] of Object.entries(D.moves)) if ((mv.flags || []).includes('heal')) bl.add(id);
     const out = (m.moves || []).filter(x => dmg(x) && !bl.has(x));
     const s = D.species[m.species], u = D.usage && s ? D.usage[s.base] : null;
     if ((m.moves || []).length >= 4) return out;
@@ -477,8 +480,37 @@
   };
 
   // 計算の版(scn.cv): 1 = 前の版、2 = 命中・急所・まひ(チャンピオンズは1/8で動けない)・タスキ/がんじょう・優先度(グラススライダーなど)・
-  // 接触したときのダメージ(ゴツゴツメット・さめはだ)も入れる(自己対戦で比べて決める。なければ 2)
-  const cvOf = scn => (scn && scn.cv) || 2;
+  // 接触したときのダメージ(ゴツゴツメット・さめはだ)も入れる(自己対戦で比べて決める。なければ 3)
+  // 3 = 2 に加えて、吸収技・かいがらのすずの回復を行動順どおりに(先に動けば受ける前のHPまで、後なら受けたあとのHPまで)、
+  //   ねっこ(1.3倍)・ヘドロえき(逆にダメージ)・かいふくふうじも入れ、2ターン目の見込みにも、回復・反動・いのちのたまのあとのHPを入れる
+  const cvOf = scn => (scn && scn.cv) || 3;
+  // 攻撃したあとに自分で回復する量(実数。吸収技とかいがらのすず)。dealt: 相手に与えたダメージ(実数)。マイナスはヘドロえきのダメージ
+  P.healOf = function (X, Y, mid, dealt) {
+    const m = this.D.moves[mid]; if (!m || m.cat === 'Status' || !(dealt > 0) || X.spec.healBlock) return 0;
+    const fx = m.fx || {}, aab = this.K.abilityId(X.spec);
+    let h = 0;
+    if (fx.drain) {
+      const a = dealt * fx.drain * (X.spec.item === 'bigroot' ? 1.3 : 1);
+      h += this.K.abilityId(Y.spec) === 'liquidooze' ? (aab === 'magicguard' ? 0 : -a) : a;
+    }
+    if (X.spec.item === 'shellbell') h += dealt / 8;
+    return h;
+  };
+  // 攻撃した側のHPの増減(最大HPの%)。pf: 先に動く見込み、dmg: 相手に与えるダメージ(%、動けたとき)、hit: 相手から受けるダメージ(%)、
+  // kFoe: 後に動くとき、動く前に倒される見込み、hp: 今のHP(%)、dealt: 与えるダメージの期待値(%、行動順と倒されるのを入れたもの)
+  P.selfFx = function (X, Y, mid, pf, dmg, hit, kFoe, hp, dealt) {
+    const m = this.D.moves[mid]; if (!m || m.cat === 'Status') return 0;
+    const fx = m.fx || {}, ab = this.K.abilityId(X.spec), mg = ab === 'magicguard';
+    const H = this.healOf(X, Y, mid, dmg / 100 * Y.mx) / X.mx * 100;
+    // 回復は今のHPまで: 先に動けば満タンまでの分、後に動けば受けたあとの分まで
+    const cap = c => (H < 0 ? H : Math.min(H, Math.max(0, c)));
+    let x = pf * cap(100 - hp) + (1 - pf) * (1 - kFoe) * cap(100 - hp + hit);
+    const hpDealt = dealt / 100 * Y.mx;
+    if (fx.recoil && !mg && ab !== 'rockhead') x -= hpDealt * fx.recoil / X.mx * 100;
+    if (X.spec.item === 'lifeorb' && dealt > 0 && !mg) x -= 10;
+    if (dmg > 0 && dealt > 0) x -= this.contactChip(X, Y, mid) * Math.min(1, dealt / dmg);
+    return x;
+  };
   // X の技 mid で Y に与えるダメージ(Y の今のHPまで)の期待値 d と、倒す割合 k(HPは実数)
   // yCur: Y の今のHP(なければ Y.cur)
   P.strike = function (X, Y, mid, F, isMe, v2, yCur) {
@@ -562,7 +594,9 @@
           return x;
         };
         const fxA = m.fx || {}, fxB = bm.fx || {};
-        const selfA = side(fxA, myDealt, A.mx, O.mx, myHp, opDealt, A.spec.item, m.cat, A, O, c.id, dA), selfB = side(fxB, opDealt, O.mx, A.mx, opHp, myDealt, O.spec.item, bm.cat, O, A, bmid, dB);
+        const v3 = cvOf(scn) >= 3;
+        const selfA = v3 ? this.selfFx(A, O, c.id, pFirst, dA, dB, kB, myHp, myDealt) : side(fxA, myDealt, A.mx, O.mx, myHp, opDealt, A.spec.item, m.cat, A, O, c.id, dA);
+        const selfB = v3 ? this.selfFx(O, A, bmid, 1 - pFirst, dB, dA, kA, opHp, opDealt) : side(fxB, opDealt, O.mx, A.mx, opHp, myDealt, O.spec.item, bm.cat, O, A, bmid, dB);
         const trapA = m.vol === 'partiallytrapped' && !(op.vol || []).includes('partiallytrapped') && dA > 0 ? (A.spec.item === 'bindingband' ? 100 / 6 : 12.5) * (1 - myKo) : 0;
         v += pbi * (myDealt - opDealt + KO * (myKo - opKo) + selfA - selfB + trapA);
         det.per[i].push({move: bmid, p: pbi, first: pFirst, dealt: myDealt, taken: opDealt, ko: myKo, koed: opKo, self: selfA, opSelf: selfB, trap: trapA});
@@ -582,7 +616,7 @@
   //   つるぎのまいなどの積み技、りゅうせいぐんなどの能力ダウンは、次のターンの能力に入れる /
   //   とんぼがえり・クイックターン・ボルトチェンジは、控えのいちばん有利なポケモンに引いて次のターンを戦う
   P.lookahead2 = function (scn, tau, opt) {
-    const v2 = !!(opt && opt.v >= 2), c2 = cvOf(scn) >= 2;
+    const v2 = !!(opt && opt.v >= 2), c2 = cvOf(scn) >= 2, c3 = cvOf(scn) >= 3;
     const out = scn.cands.map(() => 0);
     const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
     if (!this.ok(op)) return out;
@@ -614,7 +648,9 @@
           if (m && m.cat !== 'Status') { const xa = this.strike(X, O, mid, F, true, c2, oCur); if (xa.r) { dA = Math.min(oHp, xa.d / O.mx * 100); kA = xa.k; } }
           const myDealt = pF * dA + (1 - pF) * (1 - kB) * dA, opDealt = (1 - pF) * dB + pF * (1 - kA) * dB;
           const myKo = pF * kA + (1 - pF) * (1 - kB) * kA, opKo = (1 - pF) * kB + pF * (1 - kA) * kB;
-          v += pb[bi] * (myDealt - opDealt + KO * (myKo - opKo));
+          // v3: 吸収技などの回復・反動・いのちのたま・接触のダメージ
+          const fxv = c3 ? (mid ? this.selfFx(X, O, mid, pF, dA, dB, kB, xHp, myDealt) : 0) - this.selfFx(O, X, b, 1 - pF, dB, dA, kA, oHp, opDealt) : 0;
+          v += pb[bi] * (myDealt - opDealt + KO * (myKo - opKo) + fxv);
         });
         if (v > best) best = v;
       }
@@ -667,8 +703,16 @@
         const myKo = pF * kA + (1 - pF) * (1 - kB) * kA, opKo = (1 - pF) * kB + pF * (1 - kA) * kB;
         const p = pbNow[bi];
         both += p * (1 - myKo) * (1 - opKo);
-        myLeft += p * Math.max(1, A.cur - ((1 - pF) * dB + pF * (1 - kA) * dB));
-        opLeft += p * Math.max(1, O.cur - (pF * dA + (1 - pF) * (1 - kB) * dA));
+        const lostA = (1 - pF) * dB + pF * (1 - kA) * dB, lostO = pF * dA + (1 - pF) * (1 - kB) * dA;
+        // v3: このターンの吸収技などの回復・反動のあとのHPで、次のターンを戦う
+        let gainA = 0, gainO = 0;
+        if (c3) {
+          const pc = (x, X) => x / X.mx * 100;
+          gainA = this.selfFx(A, O, c.id, pF, pc(dA, O), pc(dB, A), kB, pc(A.cur, A), pc(lostO, O)) / 100 * A.mx;
+          gainO = this.selfFx(O, A, bmid, 1 - pF, pc(dB, A), pc(dA, O), kA, pc(O.cur, O), pc(lostA, A)) / 100 * O.mx;
+        }
+        myLeft += p * Math.max(1, Math.min(A.mx, A.cur - lostA + gainA));
+        opLeft += p * Math.max(1, Math.min(O.mx, O.cur - lostO + gainO));
         pAct += p * (pF + (1 - pF) * (1 - kB)); pFirstAvg += p * pF; koSum += p * myKo;
       });
       if (!v2) { out[i] = both * duel(A, (me.moves || []).filter(x => this.D.moves[x]), myLeft, opLeft); return; }
@@ -741,7 +785,7 @@
     if (!me || !op) return null;
     const A = this.spec(me), O = this.spec(op), opMoves = this.likelyMoves(op);
     if (!opMoves.length) return null;
-    const T = 8, meConds = F.meConds || {}, opConds = F.opConds || {}, c2 = cvOf(scn) >= 2;
+    const T = 8, meConds = F.meConds || {}, opConds = F.opConds || {}, c2 = cvOf(scn) >= 2, c3 = cvOf(scn) >= 3;
     // ダメージの分布(急所の割合は技・特性・持ち物から。v1 は 1/24、連続技は最小と最大の半々)
     const dmgDist = (r, rc, pc) => {
       const out = new Map(), add = (v, q) => out.set(v, (out.get(v) || 0) + q);
@@ -758,6 +802,21 @@
     const ab = X => this.K.abilityId(X.spec) || '';
     const meanDealt = (X, Y, mid, isMe) => { const r = this.K.rolls(X.spec, Y.spec, mid, false, F, isMe); return r ? Math.min(Y.cur, c2 ? meanOf(r) : (r.min + r.max) / 2) : 0; };
     const SAND_OK = new Set(['overcoat', 'sandveil', 'sandrush', 'sandforce', 'magicguard']);
+    // v3: 自分の技で起きる分(吸収・かいがらのすず・反動・いのちのたま・接触)は、技が当たった割合をかけて、ターンの終わりの分と分けて返す
+    //   {mv: [...], end: [...]}。mv は、先に動けば相手の攻撃を受ける前、後なら受けたあとに入る(吸収の回復が上限で消えないように)
+    const chipOf3 = (Y, ymid, Z, isMeY) => {
+      const m = D.moves[ymid], fx = (m && m.fx) || {}, mx = Y.mx, mg = ab(Y) === 'magicguard';
+      let c = 0;
+      if (m && m.cat !== 'Status') {
+        const acc = this.accOf(Y, Z, ymid, F) * (Y.spec.status === 'par' ? 7 / 8 : 1), dealt = meanDealt(Y, Z, ymid, isMeY);
+        c -= acc * this.healOf(Y, Z, ymid, dealt);
+        if (fx.recoil && ab(Y) !== 'rockhead' && !mg) c += acc * fx.recoil * dealt;
+        if (Y.spec.item === 'lifeorb' && !mg) c += acc * mx / 10;
+        if (!mg) c += acc * this.contactChip(Y, Z, ymid) / 100 * mx;
+      }
+      const end = chipOf(Y, null, Z, isMeY);
+      return {mv: Array.from({length: T}, () => Math.round(c)), end};
+    };
     const chipOf = (Y, ymid, Z, isMeY) => {
       const m = D.moves[ymid], fx = (m && m.fx) || {}, mx = Y.mx;
       let c = 0;
@@ -772,7 +831,8 @@
           if (Z.spec.item === 'rockyhelmet') c += mx / 6;
         }
       }
-      if (Y.spec.item === 'leftovers') c -= mx / 16;
+      const hb = c3 && Y.spec.healBlock;
+      if (Y.spec.item === 'leftovers' && !hb) c -= mx / 16;
       const st = Y.spec.status || '';
       if (!c2) {
         if (ab(Y) !== 'magicguard') {
@@ -781,14 +841,14 @@
         }
         const v = Math.round(c); return Array.from({length: T}, () => v);
       }
-      if (Y.spec.item === 'blacksludge') c += tyY.includes('Poison') ? -mx / 16 : (ab(Y) === 'magicguard' ? 0 : mx / 8);
-      if (F.terrain === 'grassyterrain' && this.grounded(Y, F)) c -= mx / 16;
+      if (Y.spec.item === 'blacksludge') c += tyY.includes('Poison') ? (hb ? 0 : -mx / 16) : (ab(Y) === 'magicguard' ? 0 : mx / 8);
+      if (F.terrain === 'grassyterrain' && this.grounded(Y, F) && !hb) c -= mx / 16;
       const mg = ab(Y) === 'magicguard';
       if (!mg && (F.weather === 'sandstorm' || F.weather === 'sand') && !tyY.some(t => t === 'Rock' || t === 'Ground' || t === 'Steel') && !SAND_OK.has(ab(Y)) && Y.spec.item !== 'safetygoggles') c += mx / 16;
       const out = [];
       for (let t = 0; t < T; t++) {
         let x = c;
-        if (ab(Y) === 'poisonheal' && (st === 'psn' || st === 'tox')) x -= mx / 8;
+        if (ab(Y) === 'poisonheal' && (st === 'psn' || st === 'tox')) x -= hb ? 0 : mx / 8;
         else if (!mg) {
           if (st === 'brn') x += mx / 16;
           if (st === 'psn') x += mx / 8;
@@ -798,7 +858,9 @@
       }
       return out;
     };
-    const turns = (X, Y, seq, isMe, chip) => {
+    // chip: 1ターンごとの Y の増減(配列)か、v3 の {mv, end}。yFirst: Y が先に動く(自分の技の分を、X の攻撃の前に入れる)
+    const turns = (X, Y, seq, isMe, chip, yFirst) => {
+      const cm = chip && chip.mv ? chip : null;
       const per = []; let bo = Object.assign({}, X.spec.boosts || {});
       for (let k = 0; k < 3; k++) {
         const mid = seq[Math.min(k, seq.length - 1)], m = D.moves[mid];
@@ -810,13 +872,22 @@
         if (m.selfBoost) for (const [st, x] of Object.entries(m.selfBoost)) bo[st] = Math.max(-6, Math.min(6, (bo[st] || 0) + x));
       }
       let cur = new Map([[Y.cur, 1]]); const res = [];
+      // HPの増減を入れる(0以下は倒れた分に足す。回復は最大HPまで)
+      const apply = (mp, d, out) => { let k = 0; for (const [h, p] of mp) { const h2 = Math.min(Y.mx, h - d); if (h2 <= 0) k += p; else out.set(h2, (out.get(h2) || 0) + p); } return k; };
       for (let t = 0; t < T; t++) {
         const u = per[Math.min(t, per.length - 1)], nx = new Map(); let ko = 0;
+        if (cm && yFirst && cm.mv[t]) { const pre = new Map(); ko += apply(cur, cm.mv[t], pre); cur = pre; }
         for (const [h, p] of cur) {
           if (u.acc < 1) nx.set(h, (nx.get(h) || 0) + p * (1 - u.acc));
           // きあいのタスキ・がんじょう: 満タンからの1回は1残る
           const keep = u.sv && h >= Y.mx;
           for (const [v, q] of u.d) { const w = p * u.acc * q; if (v >= h && !keep) ko += w; else { const h2 = v >= h ? 1 : h - v; nx.set(h2, (nx.get(h2) || 0) + w); } }
+        }
+        if (cm) {
+          let m1 = nx;
+          if (!yFirst && cm.mv[t]) { const post = new Map(); ko += apply(nx, cm.mv[t], post); m1 = post; }
+          if (cm.end[t]) { const e2 = new Map(); ko += apply(m1, cm.end[t], e2); m1 = e2; }
+          res.push(ko); cur = m1; continue;
         }
         // ターンの終わりの、Y 自身の反動などの分
         const ct = chip ? chip[t] : 0;
@@ -849,6 +920,24 @@
       const tb = turns(O, A, [b], false, a ? chipOf(A, a, O, true) : chipOf(A, alt || myDmg[0], O, true));
       const v = {ta, tb}; memo.set(k, v); return v;
     };
+    // v3: 行動順で、自分の技の分(吸収の回復など)が入る時が変わるので、自分が先(F)と後(S)の両方を作る
+    const tPair3 = (a, b) => {
+      const k = '3|' + a + '|' + b; if (memo.has(k)) return memo.get(k);
+      const aseq = a && FT.has(a) && alt ? [a, alt] : [a];
+      const cO = chipOf3(O, b, A, false), cA = chipOf3(A, a || alt || myDmg[0], O, true);
+      const v = {taF: a ? turns(A, O, aseq, true, cO, false) : null, taS: a ? turns(A, O, aseq, true, cO, true) : null,
+        tbF: turns(O, A, [b], false, cA, true), tbS: turns(O, A, [b], false, cA, false)};
+      memo.set(k, v); return v;
+    };
+    const win3 = (x, pF, sa, sb) => {
+      const f = y => (sa ? shift(y) : y), g = y => (sb ? shift(y) : y);
+      const one = (ta, tb, first) => {
+        let s = 0, cb = 0;
+        for (let t = 0; t < T; t++) { if (first) { s += ta[t] * (1 - cb); cb += tb[t]; } else { cb += tb[t]; s += ta[t] * (1 - cb); } }
+        return s + 0.5 * (1 - ta.reduce((a, b) => a + b, 0)) * (1 - tb.reduce((a, b) => a + b, 0));
+      };
+      return pF * one(f(x.taF), g(x.tbF), true) + (1 - pF) * one(f(x.taS), g(x.tbS), false);
+    };
     const taOfB = (a, b) => tPair(a, b).ta;
     const pOrder = (pa, pb) => { const f = this.order(A, O, F, meConds, opConds, pa, pb); return f === 0.5 ? 0.5 : f; };
     const pr = (X, mid) => c2 ? this.prioOf(X, mid, F) : (D.moves[mid].pri || 0);
@@ -857,6 +946,7 @@
       if (a === 'fakeout') tb = shift(tb); // ねこだまし(必ず先に動く)でひるむ1ターン
       // 1回目のあとは、ふつうの技の順番(であいがしらのあとは別の技)
       const pa = FT.has(a) && alt ? pr(A, alt) : pr(A, a);
+      if (c3) return win3(tPair3(a, b), pOrder(pa, pr(O, b)), false, a === 'fakeout');
       return win(taOfB(a, b), tb, pOrder(pa, pr(O, b)));
     };
     const p = scn.cands.map(c => {
@@ -869,7 +959,10 @@
         else {
           // 変化技: 1ターン休んでから、いちばんよい攻撃技(まもるは、相手も1ターン休む)
           v = 0;
-          for (const a of myDmg) if (!FT.has(a)) { const tp = tPair(a, b); const tb = m.protect ? shift(tp.tb) : tp.tb; v = Math.max(v, win(shift(tp.ta), tb, pOrder(pr(A, a), pr(O, b)))); }
+          for (const a of myDmg) if (!FT.has(a)) {
+            if (c3) { v = Math.max(v, win3(tPair3(a, b), pOrder(pr(A, a), pr(O, b)), true, !!m.protect)); continue; }
+            const tp = tPair(a, b); const tb = m.protect ? shift(tp.tb) : tp.tb; v = Math.max(v, win(shift(tp.ta), tb, pOrder(pr(A, a), pr(O, b))));
+          }
           if (m.protect) v -= 0.03;
         }
         if (v < worst) worst = v;

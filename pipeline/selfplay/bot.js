@@ -151,7 +151,7 @@ class Bot {
     const opSeen = [...O.mons.values()].filter(m => m.seen);
     const opRest = {seen: opSeen.filter(m => m !== om && !m.fainted).map(m => m.species), unseen: Math.max(0, 3 - opSeen.length)};
     const scn = {field: {weather: bs.weather, terrain: bs.terrain, trickroom: bs.trickroom, gravity: !!bs.gravity, meConds: Object.assign({}, S.conds), opConds: Object.assign({}, O.conds)},
-      cv: this.pol.cv || 2,
+      cv: this.pol.cv || 3,
       me: {active: mine(active, true), bench: switches.map(m => mine(m, false))},
       op: {active: {species: om.species, hp: om.hp, status: om.status, vol: [...om.vol], boosts: Object.assign({}, om.boosts), moves: om.moves.slice(), item: opIt,
         abilityNow: null, typesNow: om.types ? om.types.slice() : null, alliesDown: [...O.mons.values()].filter(m => m.fainted).length, itemGone: !!om.item_gone, ability: om.ability || null,

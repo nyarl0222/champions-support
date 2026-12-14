@@ -39,6 +39,8 @@ def mon_scn(m, side=None, foe=False):
         d["proteanUsed"] = True
     if "flashfire" in m.vol:
         d["flashFire"] = True
+    if m.vol:
+        d["vol"] = sorted(m.vol)  # かいふくふうじ・バインドなど(計算で使う)
     if foe and not m.item and not getattr(m, "item_gone", False):
         d["itemUnknown"] = True
     if side is not None:
