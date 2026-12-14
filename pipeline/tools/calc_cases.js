@@ -116,5 +116,28 @@ if (has('drainpunch', 'lucario')) {
   const lm = CF.likelyMoves({species: 'lucario', moves: ['drainpunch', 'machpunch'], vol: ['healblock']});
   ok(!lm.includes('drainpunch') && lm.includes('machpunch'), 'かいふくふうじのあいだは吸収技が出せない');
 }
+// 吸収技の量からの型の推定: 与えたダメージ(HPの実数)・相手の最大HPが分かり、正しい型は外さない
+if (has('drainpunch', 'garchomp', 'gigadrain')) {
+  const me = S('lucario'), field = {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}};
+  const hpRange = obs => { const sm = K.summarize(K.infer({species: 'garchomp'}, obs)); return sm.ok && sm.stats.hp ? [sm.stats.hp.min, sm.stats.hp.max] : null; };
+  for (const hp of [4, 28]) {
+    const tr = S('garchomp', {nature: 'serious', sp: {hp}}), mx = K.maxHP('garchomp', hp), x = R(me, tr, 'drainpunch').list[6];
+    const heal = Math.max(1, Math.round(x * 0.5)); let lo = 999, hi = 0;
+    for (let d = 1; d < 500; d++) if (Math.max(1, Math.round(d * 0.5)) === heal) { lo = Math.min(lo, d); hi = Math.max(hi, d); }
+    const o = {kind: 'def', move: 'drainpunch', crit: false, before: 100, after: Math.round((mx - x) / mx * 1000) / 10, tol: 1, me, opSpecies: 'garchomp', opBoosts: {}, opStatus: '', field};
+    const a = hpRange([o]), b = hpRange([Object.assign({}, o, {dHP: [lo, hi]})]);
+    ok(a && b && b[0] <= hp && hp <= b[1] && b[1] - b[0] < a[1] - a[0], `自分の吸収技の回復量で、相手のHPの振り方が絞れる(HP ${hp}: ${a} → ${b})`);
+    // 倒したとき: 与えたダメージ = 残っていたHP
+    const rem = Math.round(mx * 0.3), heal2 = Math.max(1, Math.round(rem * 0.5)); let l2 = 999, h2 = 0;
+    for (let d = 1; d < 500; d++) if (Math.max(1, Math.round(d * 0.5)) === heal2) { l2 = Math.min(l2, d); h2 = Math.max(h2, d); }
+    const ko = Object.assign({}, o, {before: Math.round(rem / mx * 1000) / 10, after: 0, dHP: [l2, h2]});
+    const c = hpRange([ko]);
+    ok(c && c[0] <= hp && hp <= c[1] && c[1] - c[0] < 32, `倒したときの吸収の量で、残りHPから最大HPが絞れる(HP ${hp}: ${c})`);
+    // 相手の吸収技: こちらが受けたダメージの半分を回復 → 相手のHPの%の変化から最大HP
+    const amt = 60, hpo = {kind: 'hp', move: 'gigadrain', amt: [amt, amt], amtAlt: null, pct: Math.round(amt / mx * 1000) / 10, tol: 1, me, opSpecies: 'garchomp', opBoosts: {}, opStatus: '', field};
+    const d = hpRange([hpo]);
+    ok(d && d[0] <= hp && hp <= d[1] && d[1] - d[0] < 32, `相手の吸収技の回復の%で、最大HPが絞れる(HP ${hp}: ${d})`);
+  }
+}
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

@@ -195,7 +195,20 @@
 
   // ---- 1件の記録が、ある仮説と合うか ----
   // obs.kind: 'def'(自分の攻撃→相手) / 'off'(相手の攻撃→自分) / 'spe'(行動順)
-  P.obsStat = function (o) { return o.kind === 'def' ? this.defStat(o.move) : o.kind === 'off' ? this.offStat(o.move) : 'spe'; };
+  P.obsStat = function (o) { return o.kind === 'def' ? this.defStat(o.move) : o.kind === 'off' ? this.offStat(o.move) : o.kind === 'hp' ? null : 'spe'; };
+  // 相手の吸収技・反動技の量(HPの実数。こちらが受けたダメージから決まる)と、相手のHPの%の変化から、最大HPを確かめる
+  // amt: 量の範囲(回復は+、反動は−)、amtAlt: おおきなねっこを持っていたときの量、full: 満タンまで回復した、ko: 反動で倒れた
+  P.hpObsOk = function (opp, o, hp) {
+    const mx = this.maxHP(this.obsSpecies(opp, o), hp), t = o.tol || 1;
+    const fits = a => {
+      if (!a) return false;
+      const lo = a[0] / mx * 100, hi = a[1] / mx * 100;
+      if (o.full) return hi >= o.pct - t;
+      if (o.ko) return lo <= o.pct + t;
+      return hi >= o.pct - t && lo <= o.pct + t;
+    };
+    return fits(o.amt) || fits(o.amtAlt);
+  };
   // 記録したときの相手の姿(メガシンカの前か後か)。メガシンカした姿の特性は決まっている
   P.obsSpecies = function (opp, o) { return o.opSpecies && this.D.species[o.opSpecies] ? o.opSpecies : opp.species; };
   P.oppSpec = function (opp, o, nat, item, ab, sp) {
@@ -256,6 +269,7 @@
   P.itemEffect = function (item, o) {
     const m = this.D.moves[o.move] || {};
     if (o.kind === 'spe') return item === 'choicescarf' || item === 'ironball' ? item : '_none';
+    if (o.kind === 'hp') return '_none'; // 最大HPの記録は持ち物に関係しない(おおきなねっこは量の候補に入れてある)
     if (o.kind === 'def') {
       if (item === 'assaultvest' && m.cat === 'Special') return item;
       if (item === 'airballoon' && m.type === 'Ground') return item;
@@ -320,10 +334,23 @@
       if (!r) return true;
       // tol: 入れたHPの幅(%が見えるなら1、バーの目分量なら3)
       const tol = o.tol || 1, mx = this.maxHP(this.obsSpecies(opp, o), hp), lo = o.before - o.after - tol, hi = o.before - o.after + tol;
-      if (o.after <= 0 || o.endured) return r.max / mx * 100 >= o.before - tol;
-      if (!r.exact) return r.max / mx * 100 >= lo && r.min / mx * 100 <= hi;
-      return r.list.some(x => { const p = x / mx * 100; return p >= lo && p <= hi; });
+      // dHP: 自分の吸収技・反動技の量から分かった、与えたダメージ(HPの実数)の範囲
+      const dl = o.dHP ? o.dHP[0] : 0, dh = o.dHP ? o.dHP[1] : Infinity;
+      if (o.after <= 0 || o.endured) {
+        if (!o.dHP) return r.max / mx * 100 >= o.before - tol;
+        // 倒した(耐えた)ときに与えたダメージは、残っていたHP(耐えたら1少ない)。残っていたHPが、%の表示と合うか
+        const e = o.endured ? 1 : 0, remLo = Math.max(dl + e, Math.ceil((o.before - tol) / 100 * mx)), remHi = Math.min(dh + e, Math.floor((o.before + tol) / 100 * mx));
+        return remLo <= remHi && r.max >= remLo - e;
+      }
+      const okX = x => { const p = x / mx * 100; return p >= lo && p <= hi && x >= dl && x <= dh; };
+      if (!r.exact) {
+        if (r.dist) return r.dist.some(([x]) => okX(x));
+        return r.max / mx * 100 >= lo && r.min / mx * 100 <= hi && r.max >= dl && r.min <= dh;
+      }
+      return r.list.some(okX);
     };
+    // 最大HPの記録(相手の吸収技・反動技から)に合うHPの振り方
+    const hpObs = obs.filter(o => o.kind === 'hp'), hpFit = hp => hpObs.every(o => this.hpObsOk(opp, o, hp));
     // 関係する能力への効果が同じ性格はまとめる
     const sigSeen = new Map();
     for (const nc of this.natClasses) {
@@ -348,6 +375,7 @@
         const rl = {};
         for (const d of defStats) rl[d] = allowed[d].map(v => ({v, rs: byStat[d].filter(o => o.kind === 'def').map(o => [o, defRolls(o, d, nc, item, ab, v)])}));
         for (const hp of RANGE) {
+          if (!hpFit(hp)) continue;
           let fine = true, tot = hp + others; const ad = {};
           for (const d of defStats) {
             ad[d] = rl[d].filter(x => x.rs.every(([o, r]) => defOk(o, r, hp))).map(x => x.v);
@@ -361,6 +389,9 @@
         }
         if (!hpOk.length) continue;
         for (const d of defStats) allowed[d] = [...dU[d]].sort((a, b) => a - b);
+      } else if (hpObs.length) {
+        hpOk = RANGE.filter(hp => hpFit(hp) && hp + others <= SP_TOTAL);
+        if (!hpOk.length) continue;
       } else if (others > SP_TOTAL) continue;
       combos.push({nat: nc, item, ab, hp: hpOk, sp: allowed, pairs});
     }

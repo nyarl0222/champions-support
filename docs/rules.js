@@ -538,6 +538,21 @@
     const ab = this.ab(side, m);
     return {k: it, d: HEAL_BERRY[it](mx) * (ab === 'ripen' ? 2 : 1)};
   };
+  // 与えたダメージ(実数)で量が決まる、自分のHPの変化: 吸収(おおきなねっこは1.3倍)・ヘドロえき・反動・かいがらのすず。
+  // [{k, of: 与えたダメージ => 量(回復は+、ダメージは−)}]。o.item で持ち物を仮に決められる(相手の持ち物が分からないとき)
+  P.dealtFx = function (side, m, mid, o) {
+    o = o || {};
+    const fx = this.fx(mid), mv = this.mv(mid), out = [];
+    if (!mv || mv.cat === 'Status') return out;
+    const ab = this.ab(side, m), it = o.item !== undefined ? o.item : this.item(side, m), mg = ab === 'magicguard';
+    if (fx.drain) {
+      const amt = d => { let a = Math.max(1, Math.round(d * fx.drain)); if (it === 'bigroot') a = pokeRound(a * 5324 / 4096); return a; };
+      if (o.foe && this.ab(o.foeSide, o.foe) === 'liquidooze') { if (!mg) out.push({k: 'liquidooze', of: d => -amt(d)}); } else out.push({k: 'drain', of: amt});
+    }
+    if (fx.recoil && ab !== 'rockhead' && !mg) out.push({k: 'recoil', of: d => -Math.max(1, Math.round(d * fx.recoil))});
+    if (it === 'shellbell') out.push({k: 'shellbell', of: d => Math.max(1, fl(d / 8))});
+    return out;
+  };
   // 技を出したあとの、自分のHPの変化。o: {hit, dealt(与えたダメージ, 相手のHP), mx(自分の最大HP), foe, foeSide, B}
   // かいふくふうじのあいだは回復しない(吸収技・回復技はそもそも出せない。かいがらのすずなど)
   P.selfHP = function (side, m, mid, o) {
@@ -558,15 +573,19 @@
         if (fab === 'roughskin' || fab === 'ironbarbs') ev.push({k: fab, d: -Math.max(1, fl(mx / 8))});
         if (fit === 'rockyhelmet') ev.push({k: 'rockyhelmet', d: -Math.max(1, fl(mx / 6))});
       }
-      if (fx.drain && dealt > 0) {
-        // 与えたダメージ × 吸収の割合(四捨五入)。おおきなねっこは、そのあと1.3倍(Showdownと同じ丸め)
-        let amt = Math.max(1, Math.round(dealt * fx.drain));
-        if (it === 'bigroot') amt = pokeRound(amt * 5324 / 4096);
-        // ヘドロえき: 吸い取ると逆にダメージ
-        if (o.foe && this.ab(o.foeSide, o.foe) === 'liquidooze') { if (!mg) ev.push({k: 'liquidooze', d: -amt}); } else ev.push({k: 'drain', d: amt});
+      // 与えたダメージで量が決まるもの(吸収・ヘドロえき・反動・かいがらのすず)。
+      // 与えたダメージ(相手の最大HPが分からないとき)や、自分の最大HP(相手の側のとき)がはっきりしないなら、量の幅 w(半分の幅)を付ける
+      if (dealt > 0) for (const f of this.dealtFx(side, m, mid, o)) {
+        const e = {k: f.k, d: f.of(dealt), dfx: true};
+        if (o.dealtLo != null || o.mxLo != null) {
+          const dl = o.dealtLo != null ? Math.max(1, Math.floor(o.dealtLo)) : dealt, dh = o.dealtHi != null ? Math.max(dl, Math.ceil(o.dealtHi)) : dealt;
+          const sc = [mx / (o.mxHi || mx), mx / (o.mxLo || mx)], v = [];
+          for (const a of [f.of(dl), f.of(dh)]) for (const k of sc) v.push(a * k);
+          const lo = Math.min(...v), hi = Math.max(...v);
+          if (hi - lo > 0.01) { e.d = (lo + hi) / 2; e.w = (hi - lo) / 2; }
+        }
+        ev.push(e);
       }
-      if (fx.recoil && dealt > 0 && ab !== 'rockhead' && !mg) ev.push({k: 'recoil', d: -Math.max(1, Math.round(dealt * fx.recoil))});
-      if (it === 'shellbell' && dealt > 0) ev.push({k: 'shellbell', d: Math.max(1, fl(dealt / 8))});
       if (it === 'lifeorb' && !mg && !(ab === 'sheerforce' && (fx.sec || []).length)) ev.push({k: 'lifeorb', d: -Math.max(1, fl(mx / 10))});
     }
     if (fx.mindblown && !mg) ev.push({k: 'mindblown', d: -Math.ceil(mx / 2)});
