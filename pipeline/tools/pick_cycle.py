@@ -9,14 +9,11 @@ import datetime
 import glob
 import json
 import os
-import shutil
-import subprocess
 import sys
 
 
-def run(cmd, timeout=None):
-    print("$", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, timeout=timeout)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import run  # noqa: E402
 
 
 def main():

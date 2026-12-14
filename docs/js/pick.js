@@ -110,20 +110,6 @@ function recordsForPick(){
     ${simSame.length?`<div class="thr"><span>そのうち、この3匹を選んだ対戦</span><b>${wl(simSame)}</b></div>`:''}
     ${sim.length?`<p class="note">似た相手のときの選出: ${[...new Set(sim.map(brought))].slice(0,3).map(k=>{const L=sim.filter(x=>brought(x)===k);return esc(k.split(',').map(nm).join('・'))+' '+wl(L);}).join(' / ')}</p>`:''}</div>`;
 }
-// 相手の先発の予想と、こちらの先発との相性(選出の画面に出す)
-function leadAdvice(){
-  if(!LASTPICK||!S.pick||S.pick.lead==null)return '';
-  try{
-    const r=oppPickResult();if(!r)return '';
-    const j=r.leadIdx,opSid=LASTPICK.op[j],M=X.pvMatrix(LASTPICK),me=S.pick.lead,c=M.M[me][j];
-    const best=S.pick.sel.slice().sort((a,b)=>(M.M[b][j].off.d-M.M[b][j].def.d)-(M.M[a][j].off.d-M.M[a][j].def.d))[0];
-    const f=c.first===1?'先に動ける':c.first===0?'相手が先':'同じ速さ';
-    return `<div class="box"><h3 style="margin:0 0 4px">相手の先発の予想</h3><div class="who" style="margin:0"><span class="nm" style="font-size:18px">${esc(nm(opSid))}</span><span>${types(M.op[j].f.species)}</span></div>
-      <p class="note">先発らしさ ${pctTxt(r.lead[j])}${M.op[j].f.species!==opSid?`・${esc(nm(M.op[j].f.species))}にメガシンカする見込み`:''}</p>
-      <p style="margin:4px 0;font-size:14px">あなたの先発 <b>${esc(nm(S.team[me].species))}</b>: 与える最大 <b>${Math.round(c.off.d)}%</b>・受ける最大 <b>${Math.round(c.def.d)}%</b>・${f}</p>
-      ${best!==me?`<p class="note">選んだ3匹のうち、この相手にいちばん強いのは<b>${esc(nm(S.team[best].species))}</b>です(与える最大${Math.round(M.M[best][j].off.d)}%・受ける最大${Math.round(M.M[best][j].def.d)}%)。</p>`:'<p class="note">選んだ3匹のうち、この相手にはいまの先発がいちばん強いです。</p>'}</div>`;
-  }catch(e){console.warn('lead',e);return '';}
-}
 // 相手の立場で選出のモデルを動かす(相手からは、こちらの種族だけが見える)
 function oppPickResult(){
   const op=S.opp6.filter(Boolean);if(!op.length)return null;

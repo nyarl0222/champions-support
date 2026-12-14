@@ -17,16 +17,14 @@ import datetime
 import glob
 import json
 import os
-import shutil
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rl_cycle import champion_spec, paired, run  # noqa: E402
+from common import JST, champion_spec, run  # noqa: E402
+from rl_cycle import paired  # noqa: E402
 import featsig  # noqa: E402
 
-JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
 def main():

@@ -20,55 +20,23 @@ import glob
 import json
 import os
 import shutil
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import featsig  # noqa: E402
 
-JST = datetime.timezone(datetime.timedelta(hours=9))
-
-
-def run(cmd, timeout=None):
-    print("$", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, timeout=timeout)
+from common import JST, champion_spec, run, selfplay  # noqa: E402,F401
 
 
 def arena(args, a, b, games, minutes, seed, out):
-    cmd = ["node", "selfplay/run.js", "arena", "--app", args.app, "--ps", args.ps, "--games", str(games), "--a", json.dumps(a), "--b", json.dumps(b),
-           "--seed", str(seed), "--minutes", f"{minutes:.2f}", "--out", out, "--teams", args.teams]
-    if args.replays:
-        cmd += ["--replays", args.replays]
-    if args.workers:
-        cmd += ["--workers", str(args.workers)]
-    run(cmd, timeout=int(minutes * 60) + 900)
-    return json.load(open(out, encoding="utf-8"))
-
-
-def champion_spec(state):
-    """今の方針(status/rl の勝率モデルと、行動の差のモデル)。重みが0なら使わない"""
-    rl_path, q_path, adv_path = os.path.join(state, "rl.json"), os.path.join(state, "q.json"), os.path.join(state, "adv.json")
-    rl = json.load(open(rl_path, encoding="utf-8")) if os.path.exists(rl_path) else {}
-    w = rl.get("w", 0) or 0
-    spec = {"q": q_path, "qw": w} if os.path.exists(q_path) and w > 0 else {"q": None}
-    if os.path.exists(adv_path):
-        aw = json.load(open(adv_path, encoding="utf-8")).get("w", 0) or 0
-        if aw > 0:
-            spec.update(adv=adv_path, aw=aw)
-    return spec
+    """A と B を直接戦わせる(run.js arena)"""
+    return selfplay("arena", args, a, b, games, minutes, seed, out)
 
 
 def paired(args, cands, b, games, minutes, seed, out):
     """同じパーティ・同じ乱数・同じ相手(今の方針)で、候補ごとに B(今の方針)との勝ち負けの差を見る(run.js paired)"""
-    cmd = ["node", "selfplay/run.js", "paired", "--app", args.app, "--ps", args.ps, "--games", str(games), "--a", json.dumps(cands), "--b", json.dumps(b),
-           "--seed", str(seed), "--minutes", f"{minutes:.2f}", "--out", out, "--teams", args.teams]
-    if args.replays:
-        cmd += ["--replays", args.replays]
-    if args.workers:
-        cmd += ["--workers", str(args.workers)]
-    run(cmd, timeout=int(minutes * 60) + 900)
-    return json.load(open(out, encoding="utf-8"))
+    return selfplay("paired", args, cands, b, games, minutes, seed, out)
 
 
 def prune(buffer, max_rows):

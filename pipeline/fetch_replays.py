@@ -25,7 +25,7 @@ def get_json(url, tries=3):
             req = urllib.request.Request(url, headers=UA)
             with urllib.request.urlopen(req, timeout=20) as r:
                 return json.loads(r.read().decode("utf-8"))
-        except Exception as e:  # 一時的なエラーは少し待って再試行
+        except Exception:  # 一時的なエラーは少し待って再試行
             if i == tries - 1:
                 raise
             time.sleep(2 + i * 3)
