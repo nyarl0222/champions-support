@@ -295,6 +295,58 @@
     const rows = res.map((r, i) => Object.assign({}, r.row, {look: look && Number.isFinite(look[i]) ? look[i] : NaN}));
     return this.predict('q', rows, rl.cols).map(z => ({p: 1 / (1 + Math.exp(-z)), term: (rl.w || 0) * z}));
   };
+  // ---- おすすめの点数(アプリの画面と自己対戦のボットで同じ計算にする) ----
+  // 点数 = 上位勢まね(rankActions) + 1ターン先の試算 × lw + 2ターン目の見込み × w2 + ふいうちの失敗・設置技 × tw
+  //        + 最後の1匹どうしの勝率(we) + 自己対戦の勝率モデル + 行動の差のモデル
+  // o: {CF: calcfeat.js, scn: 正確なダメージ計算に渡す場面(または、呼ぶたびに場面を作る関数), extra: 候補ごとの追加の特徴量,
+  //     w: {lw, w2, l2v, tw, we, tau}, pFail: ふいうちが失敗する見込み(なければ calcfeat の決まり),
+  //     all: 重みが0の項目も計算する(画面に内訳を出すとき), detail: 1ターン先の試算の内訳も返す, warn: 計算に失敗したときに呼ぶ}
+  // 返り値: {res: 候補(rankActions の並び。score と内訳 look/lookTerm/look2/look2Term/tac/tacTerm/egP/egTerm/winP/winTerm/adv/advTerm),
+  //          look: 1ターン先の試算, det: その内訳(detail のとき), egChanged: 最後の1匹どうしの勝率で、いちばん点の高い行動が変わったか}
+  P.scoreActions = function (st, cands, o) {
+    const CF = o.CF, w = o.w || {}, tau = w.tau || 30, all = !!o.all, warn = o.warn || (() => {});
+    const scnOf = typeof o.scn === 'function' ? o.scn : () => o.scn;
+    const res = this.rankActions(st, cands, o.extra);
+    // 1ターン先の試算(相手の技の選び方を見込んだ、1ターン後のHP差の期待値)
+    let look = null, det = null;
+    try { if (o.detail) { det = CF.lookahead(scnOf(), tau, true); look = det.values; } else look = CF.lookahead(scnOf(), tau, false); } catch (e) { warn('lookahead', e); }
+    const lw = w.lw || 0;
+    res.forEach((r, i) => { r.look = look ? look[i] : null; r.lookTerm = look && lw ? lw * look[i] / 100 : 0; r.score += r.lookTerm; });
+    // 2ターン目の見込み(交代先が次のターンに有利か)
+    if (w.w2) {
+      let look2 = null;
+      try { look2 = CF.lookahead2(scnOf(), tau, {v: w.l2v || 1}); } catch (e) { warn('lookahead2', e); }
+      if (look2) res.forEach((r, i) => { r.look2 = look2[i]; r.look2Term = w.w2 * look2[i] / 100; r.score += r.look2Term; });
+    }
+    // ふいうちの失敗・設置技の価値(tw)と、最後の1匹どうしの勝率(we)。画面に出すときは重みが0でも見込みを出す
+    const scn = (all || w.tw || w.we) ? scnOf() : null;
+    if (all || w.tw) {
+      try {
+        const tc = CF.tactics(scn, o.pFail != null ? {pFail: o.pFail} : undefined), tw = w.tw || 0;
+        res.forEach((r, i) => { r.tac = tc.why[i]; r.tacTerm = tw * tc.values[i] / 100; r.score += r.tacTerm; });
+      } catch (e) { warn('tactics', e); }
+    }
+    let egChanged = false;
+    if (all || w.we) {
+      try {
+        const eg = CF.endgame(scn);
+        if (eg) {
+          const terms = CF.endgameTerms(eg, w.we || 0), best = () => res.reduce((b, r, i) => (r.score > res[b].score ? i : b), 0), before = res.length ? best() : -1;
+          res.forEach((r, i) => { r.egP = eg.p[i]; r.egTerm = terms ? terms[i] : 0; r.score += r.egTerm; });
+          egChanged = res.length > 0 && before !== best();
+        }
+      } catch (e) { warn('endgame', e); }
+    }
+    // 自己対戦で学んだ勝率モデル(重みが0の夜は使わない)
+    let wt = null;
+    try { wt = this.winTerms(res, look); } catch (e) { warn('winTerms', e); }
+    if (wt) res.forEach((r, i) => { r.winP = wt[i].p; if (this.d.rl && this.d.rl.w > 0) { r.winTerm = wt[i].term; r.score += r.winTerm; } });
+    // 行動の差のモデル(候補ごとに最後まで打って測った勝ちやすさの差を学んだもの)
+    let at = null;
+    try { at = this.advTerms(res, look); } catch (e) { warn('advTerms', e); }
+    if (at) res.forEach((r, i) => { r.adv = at[i].adv; r.advTerm = at[i].term; r.score += r.advTerm; });
+    return {res, look, det, egChanged};
+  };
   // 行動の差のモデル(ロールアウト: 同じ場面から行動ごとに最後まで打って、勝ちやすさの差を測ったものを学んだもの)。
   // 返り値: 候補ごとの {adv: 勝率の差の見込み(候補の平均との差), term: 点数に足す分(adv.w 倍)}。モデルがなければ null
   P.advTerms = function (res, look) {

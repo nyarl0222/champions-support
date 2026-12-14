@@ -186,31 +186,19 @@ function renderRecs(){
   const swIdx=cands.switches.map(m=>st.me.mons.indexOf(m));
   let extra=null,cfs=null;
   try{cfs=CF.features(scenarioNow(lim,forced,swIdx));extra=cfs.cands.map(c=>Object.assign({},cfs.state,c));}catch(e){console.warn('calcfeat',e);extra=null;}
-  let res=E.rankActions(st,cands,extra);
-  // 1ターン先の試算(相手の技の選び方を見込んだ、1ターン後のHP差の期待値)を足す
-  let look=null,det=null;
-  try{det=CF.lookahead(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30,true);look=det.values;}catch(e){console.warn('lookahead',e);}
-  const lw=(D.look||{}).w||0;
-  res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;r.look=look?look[i]:null;r.lookTerm=look&&lw?lw*look[i]/100:0;r.score+=r.lookTerm;});
-  // 2ターン目の見込み(交代先が次のターンに有利か。ひんしのあとは、出てすぐの1ターンを戦ったときの見込み)
-  const w2=(D.look||{}).w2||0;let look2=null;
-  if(w2){try{look2=CF.lookahead2(scenarioNow(lim,forced,swIdx),(D.look||{}).tau||30,{v:(D.look||{}).l2v||1});}catch(e){console.warn('lookahead2',e);}}
-  if(look2)res.forEach((r,i)=>{r.look2=look2[i];r.look2Term=w2*look2[i]/100;r.score+=r.look2Term;});
-  // 自己対戦で学んだ勝率モデル(毎晩、今の方針に勝ち越したときだけ入れ替わる)
-  // ふいうちの失敗・設置技の価値と、最後の1匹どうしの勝率(重みが0でも、見込みとして表示する)
+  // 点数(上位勢まね + 1ターン先の試算 + 2ターン目の見込み + ふいうち・設置技 + 最後の1匹どうし + 勝率モデル + 行動の差。engine.js の scoreActions。自己対戦のボットと同じ計算)
   const scn0=scenarioNow(lim,forced,swIdx);
-  try{let pFail=null;if(lim.moves.some(x=>x==='suckerpunch')){const pr=oppPredict();if(pr)pFail=pr.pSwitch+pr.list.filter(x=>x.kind==='move'&&D.moves[x.id]&&D.moves[x.id].cat==='Status').reduce((a,x)=>a+x.p,0);}
-    const tc=CF.tactics(scn0,{pFail}),tw=(D.look||{}).wt||0;res.forEach((r,i)=>{r.tac=tc.why[i];r.tacTerm=tw*tc.values[i]/100;r.score+=r.tacTerm;});}catch(e){console.warn('tactics',e);}
-  try{const eg=CF.endgame(scn0);if(eg){const terms=CF.endgameTerms(eg,(D.look||{}).we||0);res.forEach((r,i)=>{r.egP=eg.p[i];r.egTerm=terms?terms[i]:0;r.score+=r.egTerm;});}}catch(e){console.warn('endgame',e);}
+  let pFail=null;
+  try{if(lim.moves.some(x=>x==='suckerpunch')){const pr=oppPredict();if(pr)pFail=pr.pSwitch+pr.list.filter(x=>x.kind==='move'&&D.moves[x.id]&&D.moves[x.id].cat==='Status').reduce((a,x)=>a+x.p,0);}}catch(e){console.warn('tactics',e);}
+  const lk=D.look||{};
+  const sc=E.scoreActions(st,cands,{CF,extra,scn:()=>scenarioNow(lim,forced,swIdx),w:{lw:lk.w||0,w2:lk.w2||0,l2v:lk.l2v||1,tw:lk.wt||0,we:lk.we||0,tau:lk.tau||30},pFail,all:true,detail:true,warn:(k,e)=>console.warn(k,e)});
+  let res=sc.res;const look=sc.look,det=sc.det;
+  res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;});
+  // 勝率モデルの重みが0の夜(毎晩の自己対戦で「使わない方が勝てる」と決めたとき)は、勝率の見込みも出さない
+  if(!(D.rl&&D.rl.w>0))res.forEach(r=>{delete r.winP;});
   // 一撃で倒せる確率(相手の型の見込みの、いちばん多い振り方で)
   let koA=null,koO=null;try{koA=CF.spec(CF.form(scn0.me.active));koO=CF.spec(CF.form(scn0.op.active));}catch(e){}
   res.forEach(r=>{if(r.kind!=='move'||!koA||!koO)return;const m=D.moves[r.id];if(!m||m.cat==='Status')return;try{const h=CF.hit(koA,koO,r.id,scn0.field,true);if(h)r.koP=h.ko;}catch(e){}});
-  let wt=null;try{wt=E.winTerms(res,look);}catch(e){console.warn('winTerms',e);}
-  // 勝率モデルの重みが0の夜(毎晩の自己対戦で「使わない方が勝てる」と決めたとき)は、勝率の見込みも出さない
-  if(wt&&D.rl&&D.rl.w>0)res.forEach((r,i)=>{r.winP=wt[i].p;r.winTerm=wt[i].term;r.score+=r.winTerm;});
-  // 行動の差のモデル(候補ごとに最後まで打って測った勝ちやすさの差を学んだもの)
-  let at=null;try{at=E.advTerms?E.advTerms(res,look):null;}catch(e){console.warn('advTerms',e);}
-  if(at)res.forEach((r,i)=>{r.adv=at[i].adv;r.advTerm=at[i].term;r.score+=r.advTerm;});
   if(!res.length){$('recs').innerHTML='<h2>おすすめ</h2><p class="note">選べる行動がありません。</p>';return;}
   const mx=Math.max(...res.map(r=>r.score));
   const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);

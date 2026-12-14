@@ -161,31 +161,18 @@ class Bot {
         canMega: !om.mega && !O.used_mega, blocked: [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}, rest: opRest},
       cands: cands.moves.map(id => ({kind: 'move', id})).concat(switches.map((_, b) => ({kind: 'switch', b}))), forced};
 
-    let pick, res = null, look = null, wt = null;
+    let pick, res = null, look = null;
     if (nCand === 1) pick = {i: 0, p: 1};
     else {
       let extra = null;
       try { const c = CF.features(scn); extra = c.cands.map(x => Object.assign({}, c.state, x)); } catch (e) { extra = null; }
-      res = E.rankActions(st, cands, extra);
-      try { look = CF.lookahead(scn, this.pol.tau, false); } catch (e) { look = null; }
-      res.forEach((r, i) => { r.look = look ? look[i] : NaN; if (look && this.pol.lw) r.score += this.pol.lw * look[i] / 100; });
-      // 2ターン目の見込み(交代先が次のターンに有利か)
-      if (this.pol.l2w) { let c2 = null; try { c2 = CF.lookahead2(scn, this.pol.tau, {v: this.pol.l2v}); } catch (e) { c2 = null; } if (c2) res.forEach((r, i) => { r.score += this.pol.l2w * c2[i] / 100; }); }
-      // ふいうちの失敗・設置技の価値(tw)と、最後の1匹どうしの勝率(we)
-      if (this.pol.tw) { let tc = null; try { tc = CF.tactics(scn); } catch (e) { tc = null; } if (tc) res.forEach((r, i) => { r.score += this.pol.tw * tc.values[i] / 100; }); }
-      if (this.pol.we) {
-        let eg = null; try { eg = CF.endgameTerms(CF.endgame(scn), this.pol.we); } catch (e) { eg = null; }
-        if (eg) {
-          const am = () => res.reduce((b, r, i) => (r.score > res[b].score ? i : b), 0), before = am();
-          res.forEach((r, i) => { r.score += eg[i]; });
-          // 調べるとき(SP_DIAG=ファイル): 最後の1匹どうしの勝率で、いちばん点の高い行動が変わったか
-          if (process.env.SP_DIAG) require('fs').appendFileSync(process.env.SP_DIAG, `eg ${before !== am() ? 1 : 0}\n`);
-        }
-      }
-      wt = E.winTerms(res, look);
-      if (wt) res.forEach((r, i) => { r.score += wt[i].term; r.q = wt[i].p; });
-      const at = E.advTerms ? E.advTerms(res, look) : null;
-      if (at) res.forEach((r, i) => { r.score += at[i].term; });
+      // 点数はアプリと同じ計算(docs/engine.js の scoreActions)。重みが0の項目は計算しない
+      const pol = this.pol;
+      const sc = E.scoreActions(st, cands, {CF, scn, extra, w: {lw: pol.lw, w2: pol.l2w, l2v: pol.l2v, tw: pol.tw, we: pol.we, tau: pol.tau}});
+      res = sc.res; look = sc.look;
+      res.forEach(r => { if (r.look == null) r.look = NaN; if (r.winP != null) r.q = r.winP; });
+      // 調べるとき(SP_DIAG=ファイル): 最後の1匹どうしの勝率で、いちばん点の高い行動が変わったか
+      if (pol.we && process.env.SP_DIAG && sc.res.some(r => r.egTerm != null)) require('fs').appendFileSync(process.env.SP_DIAG, `eg ${sc.egChanged ? 1 : 0}\n`);
       pick = softmaxPick(res.map(r => r.score), this.temp, this.eps, this.rng);
       if (this.record && this.cols) {
         const r = res[pick.i], row = Object.assign({}, r.row, {look: r.look});
