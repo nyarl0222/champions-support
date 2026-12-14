@@ -43,8 +43,10 @@ function inferBox(m){
   const obs=(m.obs||[]).map((o,i)=>{let t;
     if(o.kind==='def')t=`自分の${esc(mvn(o.move))}: 相手 ${o.before}% → ${o.after}%`;
     else if(o.kind==='off')t=`相手の${esc(mvn(o.move))}: 自分 ${o.before} → ${o.after}`;
+    else if(o.kind==='hp')t=`相手の${esc(mvn(o.move))}の${o.amt[0]>0?'回復':'反動'}: 相手のHP ${o.pct>0?'+':''}${o.pct}%(最大HPが分かる)`;
     else t=o.first==='op'?'相手が先に動いた':'自分が先に動いた';
     if(o.crit)t+='(急所)';if(o.opItem&&o.opItem!=='_none')t+=`(${esc(itn(o.opItem))})`;if(o.endured)t+='(耐えた)';
+    if(o.dHP)t+=`(回復・反動の量から ${o.dHP[0]}${o.dHP[1]>=9999?'以上':o.dHP[1]!==o.dHP[0]?'〜'+o.dHP[1]:''} ダメージ)`;
     if(inf0&&inf0.dropped===i)t=`<s>${t}</s> <b class="warn" style="font-size:12px">ほかの記録と合わないので使っていません</b>`;
     return `<div class="obs"><span>${t}</span><button class="btn sm" data-act="delobs" data-i="${i}" aria-label="この記録を消す">消す</button></div>`;}).join('');
   let body='<p class="note">「これにした」のあとにターンの結果を入れるか、下のボタンで記録すると、性格・能力ポイント・持ち物を絞り込みます。</p>';

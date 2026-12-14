@@ -11,6 +11,8 @@ const HPK={lifeorb:'いのちのたま',recoil:'反動',drain:'吸収',rockyhelm
 const hpkName=k=>HPK[k]||(D.moves[k]?mvn(k):D.abilityJa[k]?abName(k):k);
 const HEAL_BERRIES=new Set(['sitrusberry','oranberry']);
 function opMaxEst(m){const rep=oppRepSet(m,inferOf(m))||CF.stdSet(m.species);return K.maxHP(m.species,(rep.sp||{}).hp||0);}
+// 相手の最大HPがとりうる範囲(型の推定でHPが絞れていればその範囲、なければ無振り〜HP特化)
+function opMaxRange(m){let lo=0,hi=32;const inf=inferOf(m);if(inf&&inf.combos.length){const sm=K.summarize(inf);if(sm.ok&&sm.stats.hp){lo=sm.stats.hp.min;hi=sm.stats.hp.max;}}return[K.maxHP(m.species,lo),K.maxHP(m.species,hi)];}
 const hpMx=(side,m)=>side==='me'?maxHPOf(S.team[m.slot],m.species):opMaxEst(m);
 // HPを入れてもらう側: 技を受けたポケモン(交代・とんぼがえりで入れ替わったら、技を受けたほう)
 function turnTargets(c){
@@ -76,7 +78,11 @@ function simTurn(c,A){
       if(draft&&o.item)applyOpItem(draft,foe,o.item,mid);
       berryCheck(fh);
       if(ko){const t3=RU.onKO(side,m,B,who);if(t3.length)addLog(t3.join('、'));}}
-    RU.selfHP(side,m,mid,{hit,dealt:hr?hr.dealt:0,mx:hs(side,m).mx,foe,foeSide:fs,B}).forEach(e=>ev(side,m,e));
+    // 吸収・反動・かいがらのすず: 相手の最大HPがはっきりしないと、量にも幅が出る(自分の技: 与えたダメージの幅、相手の技: 相手の最大HPの幅)
+    const so={hit,dealt:hr?hr.dealt:0,mx:hs(side,m).mx,foe,foeSide:fs,B};
+    if(hr&&side==='me'){const fr=opMaxRange(foe),fm=hs(fs,foe).mx;so.dealtLo=hr.dealt*fr[0]/fm;so.dealtHi=hr.dealt*fr[1]/fm;}
+    if(side==='op'){const mr=opMaxRange(m);so.mxLo=mr[0];so.mxHi=mr[1];}
+    RU.selfHP(side,m,mid,so).forEach(e=>ev(side,m,Object.assign(e,{by:mid})));
     const nh=mv.multihit>1&&mv.multihit<5?mv.multihit:1;
     const res=applyMove(side,mid,{hit,ko,chances:o.ch,continueLock:o.cont,charged,hits:nh});res.hit=hit;return res;
   };
@@ -116,6 +122,43 @@ function simTurn(c,A){
 // 状態を写したもので試しにたどる(本物の状態は変えない)
 function dryTurn(c,A){const real=S.battle,lt=LOGT;S.battle=JSON.parse(JSON.stringify(real));DRY=true;
   try{return simTurn(c,A);}catch(e){console.warn('turn sim',e);return null;}finally{S.battle=real;DRY=false;LOGT=lt;}}
+// 吸収技・反動技・かいがらのすずの量から分かること。{dHP: 自分の技で与えたダメージ(HPの実数)の範囲, hpObs: 相手の最大HPの記録}
+//  ・自分の技: 自分のHPは正確なので、このターンに相手の攻撃を受けていなければ、回復(反動)の量 → 与えたダメージが分かる
+//  ・相手の技: こちらが受けたダメージは正確なので、このターンに相手がこちらの攻撃を受けていなければ、相手の回復(反動)の%から最大HPが分かる
+function drainInfo(c,R,sol){
+  const out={},B=S.battle,me=B.me.mons[R.T.me.idx],op=B.op.mons[R.T.op.idx];
+  const only=(T,mid)=>{const ev=T.pre.concat(T.post),fx=ev.filter(e=>e.dfx&&e.by===mid);
+    return fx.length&&!T.hit&&!T.ate&&ev.every(e=>!e.unknown&&!e.maybe&&(fx.includes(e)||!e.w))?{ev,fx}:null;};
+  // 自分の技
+  if(c.myKind==='move'&&c.myMove&&R.myRes&&R.myRes.hit&&me&&me===B.me.mons[B.me.active]){
+    const x=only(R.T.me,c.myMove),op0=B.op.mons[R.T.op.idx];
+    if(x&&op0){
+      const fns=RU.dealtFx('me',me,c.myMove,{foe:op0,foeSide:'op'}),T=R.T.me,end=sol.F.me,tol=PREF.hpTol==='exact'?0.5:1.5,lim=K.maxHP(op0.species,32);
+      const fit=[];
+      for(let d=1;d<=lim;d++){const ev=T.pre.map(e=>{if(!x.fx.includes(e))return e;const f=fns.find(q=>q.k===e.k);return f?Object.assign({},e,{d:f.of(d)}):e;});
+        if(Math.abs(RU.runHP(T.start,ev,T.mx,null).hp-end)<=tol)fit.push(d);}
+      if(fit.length&&fit.length<lim)out.dHP=[fit[0],fit[fit.length-1]>=lim?9999:fit[fit.length-1]];
+    }
+  }
+  // 相手の技
+  if(c.opAct&&!c.opAct.startsWith('__')&&R.opRes&&R.opRes.hit&&op&&sol.sv.me&&!sol.sv.me.unknown){
+    const x=only(R.T.op,c.opAct),s=sol.sv.me;
+    // ほかに入ったHPの変化(たべのこし・どくなど、相手の最大HPに比例するもの)は%で引く(端数の分だけ、許すずれを広げる)
+    const other=x?x.ev.filter(e=>!x.fx.includes(e)):[],mxE=R.T.op.mx;
+    if(x&&other.every(e=>e.set==null&&e.d)){
+      const lost=[Math.max(1,s.before-s.hi),Math.max(1,s.before-s.lo)],sum=(fns,d)=>fns.reduce((a,f)=>a+f.of(d),0);
+      const fns=RU.dealtFx('op',op,c.opAct,{foe:me,foeSide:'me'}),A=[sum(fns,Math.round(lost[0])),sum(fns,Math.round(lost[1]))].sort((a,b)=>a-b);
+      // 持ち物が分からなければ、おおきなねっこも考える
+      let alt=null;if(!op.item&&!op.itemGone&&RU.fx(c.opAct).drain){const f2=RU.dealtFx('op',op,c.opAct,{foe:me,foeSide:'me',item:'bigroot'});alt=[sum(f2,Math.round(lost[0])),sum(f2,Math.round(lost[1]))].sort((a,b)=>a-b);}
+      const ob=c.vals.ob,oa=c.vals.oa;
+      if(ob>=0&&oa>=0&&A[1]!==0){
+        const oth=other.reduce((a,e)=>a+e.d,0)/mxE*100;
+        const o=snapshot('hp',{move:c.opAct,amt:A,amtAlt:alt,pct:Math.round((oa-ob-oth)*10)/10,full:oa>=100,ko:oa<=0});o.opIdx=R.T.op.idx;o.tol+=other.length*100/mxE;
+        if(Math.abs(o.pct)>0||o.full||o.ko)out.hpObs=o;}
+    }
+  }
+  return out;
+}
 // 技を受けた直後のHPを、入れた今のHPから逆算する(反動・吸収は与えたダメージで変わるので、数回くり返す)
 function solveTurn(c){
   c.trapBranch=Object.assign({},c.trapChip||{});
@@ -352,15 +395,21 @@ function saveTurn(){
     if(v.ma!==v.mb)addLog(`自分の${nm(meT.species)}: ${v.mb} → ${v.ma}${v.ma<=0?'(たおされた)':''}`);
     for(const h of R.H){const e=hpEvText(h.pre.concat(h.post),h.mx,h.side==='op');if(e)addLog(`${h.side==='me'?'自分':'相手'}の${nm(B[h.side].mons[h.idx].species)}(自動): ${e}`);}
     // 型の推定の記録: 逆算した「技を受けた直後のHP」で入れる。幅が大きい・量の分からない効果があるときは入れない
+    // 吸収技・反動技・かいがらのすずで、相手の最大HPと、与えたダメージ(HPの実数)が分かるとき
+    const dx=drainInfo(c,R,sol);
     for(const d of R.obs){
       const side=d.kind==='def'?'op':'me',s=sol.sv[side];
       if(!s||s.unknown||s.hi-s.lo>0.15*s.mx||(sol.F[side]<=0&&s.hi>0.5))continue;
+      // 量に幅がある効果(相手の最大HPで量が変わる吸収・反動など)の分だけ、許すずれを広げる(前は見込みの量で決めていて、正しい型を外すことがあった)
+      const T=R.T[side],W=T.pre.concat(T.post).reduce((a,e)=>a+(e.w||0),0);
       const half=(s.hi-s.lo)/2;
-      if(d.kind==='def'){d.before=Math.round(d.before/s.mx*1000)/10;d.after=Math.round(s.a/s.mx*1000)/10;if(half)d.tol=(d.tol||1)+half/s.mx*100;}
-      else{d.before=Math.round(d.before);d.after=Math.round(s.a);d.me.curHP=d.before;if(half)d.tolHP=(d.tolHP||1)+Math.ceil(half);
+      if(d.kind==='def'){d.before=Math.round(d.before/s.mx*1000)/10;d.after=Math.round(s.a/s.mx*1000)/10;if(half||W)d.tol=(d.tol||1)+(half+W)/s.mx*100;
+        if(dx.dHP&&d.move===c.myMove)d.dHP=dx.dHP;}
+      else{d.before=Math.round(d.before);d.after=Math.round(s.a);d.me.curHP=d.before;if(half||W)d.tolHP=(d.tolHP||1)+Math.ceil(half+W);
         const t=S.team[meT.slot];if(d.after===1&&d.before===mx&&(t.item==='focussash'||d.me.ability==='sturdy'))d.endured=true;}
       const o=B.op.mons[d.opIdx];delete d.opIdx;if(o)o.obs.push(d);
     }
+    if(dx.hpObs){const o=B.op.mons[dx.hpObs.opIdx];delete dx.hpObs.opIdx;if(o)o.obs.push(dx.hpObs);}
   }finally{LOGT=null;}
   const bench=B.me.mons.some((m,i)=>i!==B.me.active&&m.hp>0);
   if(R.myRes.pivot&&!R.myPivoted&&myActive().hp>0&&bench)B.pivot={move:c.myMove};

@@ -175,4 +175,6 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const id=layers[l
 window.addEventListener('hashchange',show);
 
 // 動作確認用(端末の中の状態を読むだけ)
-window.__app={get S(){return S;},get LAST(){return LAST;},rerender:()=>rerender()};
+window.__app={get S(){return S;},get LAST(){return LAST;},rerender:()=>rerender(),
+  // 画面の自動テスト用(tools/ui_smoke.py など)
+  T:{get K(){return K;},get CF(){return CF;},sp,slotSpec,fieldNow,maxHPOf,inferOf,opMaxRange}};
