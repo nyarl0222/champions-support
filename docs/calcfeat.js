@@ -82,6 +82,8 @@
       if (!item && !s.mega && !k.mega) {
         if (m.notChoice) w *= Math.max(0.02, 1 - share(k, CH));
         if (m.notAV) w *= Math.max(0.02, 1 - share(k, AV));
+        // 対戦の様子から、持っていないと分かった持ち物(いのちのたま・たべのこし・ふうせん・ゴツゴツメットなど)
+        if (m.notItems && m.notItems.length) w *= Math.max(0.02, 1 - share(k, new Set(m.notItems)));
       }
       // 使っていない、よく使われる技(その型で6割以上): 技を使った回数が多いほど、持っていない見込みが上がる
       if (m.acts >= 2 && moves.length < 4) {

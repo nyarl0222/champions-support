@@ -378,3 +378,5 @@ button.bd::after,button.conf::after{content:"";position:absolute;left:-4px;right
 .mdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
 /* ダブルタップでの拡大を止めて、押してすぐ反応させる */
 button,a,.chip,[data-act]{touch-action:manipulation}
+.tl{font:inherit;color:inherit;background:none;border:0;padding:0;text-decoration:underline dotted;text-underline-offset:3px;cursor:help;position:relative}
+.tl::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:40px;transform:translateY(-50%)}

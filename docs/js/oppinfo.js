@@ -84,7 +84,7 @@ function setBox(m){
   const top=post.filter((x,i)=>i===0||x.p>=0.05).slice(0,3);
   const card=(x,i)=>{const k=x.set;
     // 使い方から持っていないと分かった持ち物(違う技を続けて使った → こだわりではない、など)は消し線
-    const gone=it=>(m.notChoice&&CHOICE.has(it))||(m.notAV&&it==='assaultvest');
+    const gone=it=>(m.notChoice&&CHOICE.has(it))||(m.notAV&&it==='assaultvest')||(m.notItems||[]).includes(it);
     const items=k.nItem?k.items.slice(0,3).map(([it,c])=>gone(it)?`<s>${esc(itn(it))} ${pctTxt(c/k.nItem)}</s>`:`${esc(itn(it))} ${pctTxt(c/k.nItem)}`).join(' / '):'まだ見えていない';
     const spr=(k.spreads||[]).slice(0,2).map(([nat,v,c])=>{const N=D.natures[nat];return `${esc(N?N.ja:nat)} ${['H','A','B','C','D','S'].map((l,j)=>v[j]?l+v[j]:'').filter(Boolean).join(' ')} ${pctTxt(c/k.n)}`;}).join(' / ');
     const mv=k.moves.map(([id,c])=>{const f=c/k.n;if(!D.moves[id])return '';if(seen.has(id))return `<span class="chip on">✓ ${esc(mvn(id))}</span>`;
@@ -100,7 +100,7 @@ function setBox(m){
   const src=s0==='ingame'?`${esc(usageSrcTxt())}のバトルデータ(メガシンカの割合は、メガストーンを持たせている割合)`
     :s0==='stats'?`Showdownの全プレイヤーの使用率(${esc(usageSrcTxt0(D.usageSource&&D.usageSource.fallback||D.usageSource))}・${tot}匹分)`
     :`対戦の記録${tot}匹分の「同じポケモンが持っていた持ち物と使った技」の組み合わせ`;
-  if(m.notChoice)why.push('こだわりではない');if(m.notAV)why.push('チョッキではない');if((m.obs||[]).some(o=>o.kind==='spe'))why.push('行動順');if(!m.mega&&megaUsed('op'))why.push('相手がほかのポケモンでメガシンカ済み');
+  if(m.notChoice)why.push('こだわりではない');if(m.notAV)why.push('チョッキではない');if((m.notItems||[]).length)why.push((m.notItems||[]).filter(k=>k!=='blacksludge').map(itn).join('・')+'ではない');if((m.obs||[]).some(o=>o.kind==='spe'))why.push('行動順');if(!m.mega&&megaUsed('op'))why.push('相手がほかのポケモンでメガシンカ済み');
   return `<h4>型の見込み</h4>${cards}${setExtras(m,post)}<p class="note">${src}から${why.length?`、${why.join('・')}で絞り込んでいます`:'の割合です'}。✓は使ってきた技、数字はその型で使われていた割合。タップすると「使ってきた技」に入ります。</p>`;
 }
 // 型の見込みの追加の表示: 特性の見込み・自分より先に動く見込み・見込みの移り変わり・自分の対戦で見たもの
@@ -122,6 +122,7 @@ function setExtras(m,post){
     if(ev.ability)add(abName(ev.ability),x=>{x.ability=ev.ability;});
     if(ev.notChoice)add('こだわりではない',x=>{x.notChoice=true;});
     if(ev.notAV)add('チョッキではない',x=>{x.notAV=true;});
+    if((ev.notItems||[]).length)add(ev.notItems.filter(k=>k!=='blacksludge').map(itn).join('・')+'ではない',x=>{x.notItems=ev.notItems;});
     if(ev.speObs.length)add('行動順',x=>{x.speObs=ev.speObs;});
     if(ev.acts>=2)add(`技を${ev.acts}回使った`,x=>{x.acts=ev.acts;});
     if(ev.sideMega)add('ほかでメガシンカ済み',x=>{x.sideMega=true;});

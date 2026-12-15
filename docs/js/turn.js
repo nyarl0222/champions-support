@@ -365,7 +365,7 @@ function openTurnForm(ctx){
   $('fmT').textContent=`ターン${B.turn-1}の結果`;
   // このターンに自分がしたこと(フォームの上に出す)
   const myTxt=ctx.myKind==='move'?`${esc(nm(me.species))}の <b>${esc(mvn(ctx.myMove))}</b>`:ctx.myKind==='switch'?`<b>${esc(nm(me.species))}</b> に交代`:'反動で動けない';
-  $('fmB').innerHTML=`<div class="frm tf">
+  $('fmB').innerHTML=`<div class="frm tf">${S.guideTurn?'':'<p class="info" style="margin-top:0">番号の順に押すだけです。HPは、ゲームの画面に出ている相手の%と、自分の数字を入れます(わからなければ、そのままでも記録できます)。 <button class="chip" data-act="guideturn">わかった</button></p>'}
    <div class="tctx"><span class="note" style="margin:0">自分</span><span>${myTxt}</span><span class="note" style="margin:0">→ 相手はどうした?</span></div>
    ${ctx.charged?`<p class="info" style="margin:0"><b>${esc(mvn(ctx.myMove))}は溜めのターン</b>(ダメージは次のターン)</p>`:''}
    ${formCtx.canMega?`<div class="q"><b><span class="step">1</span>相手はメガシンカした?</b><div class="chips" id="tMegaC"></div></div>`:''}
@@ -428,7 +428,7 @@ function saveTurn(){
   pushHist();
   B.pendingMove=null;
   c.vals=v;c.myCrit=!!($('tMC')&&$('tMC').checked);c.opCrit=!!($('tOC')&&$('tOC').checked);c.itemTip=$('tItem')?$('tItem').value:'';
-  const sol=solveTurn(c);if(!sol){undo();return err('計算できませんでした。入力を見直してください');}
+  const sol=solveTurn(c);if(!sol){undo();return err('計算できませんでした。「はじめ」と終わりのHPの数字(はじめより増えすぎていないか、0〜100%か)と、相手の行動を見直してください');}
   c.berryMode={me:sol.sv.me?sol.sv.me.ate:undefined,op:sol.sv.op?sol.sv.op.ate:undefined};
   const t0=B.turn-1;LOGT=t0;
   let R;
@@ -464,6 +464,27 @@ function saveTurn(){
   const bench=B.me.mons.some((m,i)=>i!==B.me.active&&m.hp>0);
   if(R.myRes.pivot&&!R.myPivoted&&myActive().hp>0&&bench)B.pivot={move:c.myMove};
   else if(R.forcedMe&&myActive().hp>0&&bench)B.pivot={forced:true,move:c.opAct};
+  // 相手の行動の予想(1位)が当たったか(戦績の「相手の予想が当たった割合」に使う)
+  try{const PL=LAST&&LAST.oppPred&&LAST.oppPred.list,pr=PL&&PL[0],same=x=>x.kind==='move'?x.id===c.opAct:x.kind==='switch'?c.opAct==='__switch':false;
+    if(pr&&c.opAct&&op0){const hit=same(pr);B.predAct=[(B.predAct||[0,0])[0]+(hit?1:0),(B.predAct||[0,0])[1]+1];
+      // 予想の上位3つに入っていなかった行動は「流れ」に残す(相手の癖を見返せるように)
+      if(!PL.slice(0,3).some(same)&&D.moves[c.opAct])addLog(`相手の${mvn(c.opAct)}は 予想の上位3つの外でした`);}}catch(e){}
+  // 持っていないと分かる持ち物(相手): HPの動きから決める。はっきり言えるときだけ
+  try{const o=op0;if(o&&o.hp>0&&!o.item&&!o.itemGone){const no=new Set(o.notItems||[]),opMv=c.opAct&&D.moves[c.opAct],myMv=c.myKind==='move'&&D.moves[c.myMove];
+    const sab=new Set(sp(o.species).ab),kab=knownAbility('op',o),may=a=>kab?kab===a:sab.has(a),still=oppActive()===o;
+    // いのちのたま: 攻撃技を当てたのに、こちらの攻撃を受けずにHPが減っていない(吸収技・マジックガード・ちからずくの見込みは除く)
+    if(still&&opMv&&opMv.cat!=='Status'&&R.hitMe&&!R.hitOp&&!(opMv.drain||(opMv.fx||{}).drain)&&!may('magicguard')&&!may('sheerforce')&&o.hp>=opH0-0.004)no.add('lifeorb');
+    // たべのこし・くろいヘドロ: 攻撃を受けず、HPが減っていたのに増えていない(天気・状態異常・やどりぎなどで減る分がないとき)
+    if(still&&!R.hitOp&&opH0<0.995&&o.hp<=opH0+0.004&&!o.status&&B.weather!=='sandstorm'&&B.terrain!=='grassyterrain'&&!(o.vol||[]).some(v=>['leechseed','partiallytrapped','curse','saltcure'].includes(v))&&!(opMv&&opMv.cat!=='Status')&&!(opMv&&(opMv.heal||(opMv.flags||[]).includes('heal')))){no.add('leftovers');no.add('blacksludge');}
+    // ふうせん: じめん技が当たった
+    if(myMv&&myMv.type==='Ground'&&R.hitOp)no.add('airballoon');
+    // おんみつマント: 自分の技の追加効果が起きた(相手に向けたもの)
+    if(myMv&&R.hitOp&&(c.myCh||[]).length&&!may('shielddust'))no.add('covertcloak');
+    // じゃくてんほけん: 抜群の技を受けて倒れず、じゃくてんほけんと入れなかった(発動すると画面に出る)
+    if(myMv&&myMv.cat!=='Status'&&R.hitOp&&o.hp>0&&c.itemTip!=='weaknesspolicy'&&RU.eff(myMv.type,RU.types(o))>=2&&!(o.vol||[]).includes('substitute'))no.add('weaknesspolicy');
+    // ゴツゴツメット: 接触技を当てたのに、自分のHPが減っていない
+    const meN=myActive();if(myMv&&(myMv.flags||[]).includes('contact')&&R.hitOp&&meN===me0&&meN.hp>0&&meN.hp>=meH0-1e-9)no.add('rockyhelmet');
+    if(no.size)o.notItems=[...no];}}catch(e){console.warn('notItems',e);}
   // ききかいひ・にげごし: HPが半分以下になったら(倒れていなければ)引っ込む
   const EE={emergencyexit:'ききかいひ',wimpout:'にげごし'};let opExit=null;
   {const m=myActive(),ab=m&&knownAbility('me',m);if(!B.pivot&&m===me0&&EE[ab]&&m.hp>0&&m.hp<=0.5&&meH0>0.5&&bench)B.pivot={forced:true,ee:EE[ab]};

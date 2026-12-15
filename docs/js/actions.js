@@ -49,8 +49,10 @@ document.addEventListener('click',ev=>{
   else if(act==='nomega'){B.noMega=!B.noMega;rerender();}
   else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:SMOOTH(),block:'start'});}}
   else if(act==='settings')openSettings();
+  else if(act==='guidebattle'){S.guideBattle=true;save();rerender();}
+  else if(act==='guideturn'){S.guideTurn=true;save();drawTurnForm();}
   else if(act==='errclear'){S.errLog=[];save();openSettings();}
-  else if(act==='guideagain'){S.guideDone=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
+  else if(act==='guideagain'){S.guideDone=false;S.guideBattle=false;S.guideTurn=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
   else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);}
   else if(act==='qfill'){const t=$(el.dataset.t);if(t){t.value=el.dataset.v;t.dispatchEvent(new Event('input',{bubbles:true}));}}
   else if(act==='bulk')openBulk();

@@ -72,7 +72,7 @@ const usageSrcTxt=()=>{const u=D.usageSource||{};
   if(u.kind!=='stats')return '対戦の記録';const L=String(u.format||'').replace(/^gen9championsbssreg/,'');return `${u.month||''} Reg ${L.slice(0,1).toUpperCase()}-${L.slice(1).toUpperCase()}${u.battles?`・${Number(u.battles).toLocaleString()}戦`:''}`;};
 // 相手の型の見込み(全プレイヤーの使用率の統計か、対戦の記録から。見えた技・持ち物で絞る)
 const oppEvidence=m=>({species:m.species,item:m.item,itemGone:m.itemGone,moves:m.moves||[],ability:m.ability,canMega:!m.mega&&!megaUsed('op'),
-  notChoice:!!m.notChoice,notAV:!!m.notAV,acts:m.acts||0,sideMega:!m.mega&&megaUsed('op'),speObs:(m.obs||[]).filter(o=>o.kind==='spe'&&o.me),boosts:m.boosts,status:m.status,abilityNow:m.abilityNow});
+  notChoice:!!m.notChoice,notAV:!!m.notAV,notItems:m.notItems||[],acts:m.acts||0,sideMega:!m.mega&&megaUsed('op'),speObs:(m.obs||[]).filter(o=>o.kind==='spe'&&o.me),boosts:m.boosts,status:m.status,abilityNow:m.abilityNow});
 const oppSetGuess=m=>m?CF.setPosterior(oppEvidence(m)):null;
 // 計算に使う相手の型: 記録(ダメージ・行動順)からの絞り込みがあればそれ、なければ型の見込みのいちばん高い型(5割以上)の、いちばん多い振り方
 function oppRepSet(m,inf){const r=CF.repSet(m.species,inf);if(r)return r;let g=null;try{g=CF.guessSet(oppEvidence(m));}catch(e){}return g?{nature:g.nature,sp:g.sp,item:null,ability:null,guess:true}:null;}

@@ -1,5 +1,7 @@
 // 対戦のおすすめの表示(上の対面の表示・おすすめの候補と内訳)
 // (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
+// 押すと説明が出る言葉(「くわしい数字」などの見出し)
+const tl=t=>`<button class="tl" data-act="term" data-q="${esc(t)}">${esc(t)}</button>`;
 const bd=(t,c)=>{const q=String(t).replace(/<[^>]+>/g,'');return X&&X.term&&X.term(q)?`<button class="bd ${c||''}" data-act="term" data-q="${esc(q)}">${t}</button>`:`<span class="bd ${c||''}">${t}</span>`;};
 // 場の状態(天気・フィールド・トリックルーム・壁・設置技)と、残りのターン
 function fieldTags(){
@@ -146,11 +148,11 @@ function renderRecs(){
     if(r.tac&&r.tac.kind==='hazard')o.key.push(`これから出てくる相手${r.tac.n}匹に 合計 約<b>${Math.round(r.tac.v/0.7)}%</b>`);
     if(r.egP!=null&&Number.isFinite(r.egP))o.key.push(`最後の1匹どうしの勝率 <b>${Math.round(r.egP*100)}%</b>`);
     // 点数の内訳(プラスほど、その行動のあとの形が良い見込み)。上位勢まねのモデルだけで選んだときの割合も出す
-    if(r.baseP!=null)o.more.push(`上位勢なら選ぶ割合 <b>${pctTxt(r.baseP)}</b>`);
-    if(r.look!=null&&Number.isFinite(r.look))o.more.push(`1ターン先の形勢 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
-    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.more.push(`2ターン先の形勢 <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
-    if(r.winP!=null&&Number.isFinite(r.winP))o.more.push(`自己対戦での勝率 <b>${Math.round(r.winP*100)}%</b>`);
-    if(r.adv!=null&&Number.isFinite(r.adv)&&Math.abs(r.adv)>=0.01)o.more.push(`最後まで打った試しでの差 <b>${r.adv>=0?'+':''}${Math.round(r.adv*100)}%</b>`);
+    if(r.baseP!=null)o.more.push(`${tl('上位勢なら選ぶ割合')} <b>${pctTxt(r.baseP)}</b>`);
+    if(r.look!=null&&Number.isFinite(r.look))o.more.push(`${tl('1ターン先の形勢')} <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
+    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.more.push(`${tl('2ターン先の形勢')} <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
+    if(r.winP!=null&&Number.isFinite(r.winP))o.more.push(`${tl('自己対戦での勝率')} <b>${Math.round(r.winP*100)}%</b>`);
+    if(r.adv!=null&&Number.isFinite(r.adv)&&Math.abs(r.adv)>=0.01)o.more.push(`${tl('最後まで打った試しでの差')} <b>${r.adv>=0?'+':''}${Math.round(r.adv*100)}%</b>`);
     return o;
   });
   const useBtn=(r,cls,label)=>`<button class="btn ${cls}" data-act="use" data-k="${r.kind}" data-id="${r.kind==='move'?esc(r.id):r.mi}">${label}</button>`;
@@ -185,6 +187,8 @@ function renderRecs(){
   if(B.intimAsk&&B.intimAsk===op.species&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}の特性は「いかく」だった?<div class="chips" style="margin-top:6px"><button class="chip" data-act="intim" data-v="1">いかくされた(こうげき−1)</button><button class="chip" data-act="intim" data-v="0">されていない</button></div></div>`);
   if(draftOk()&&!S.turnDraft.saved&&!S.turnDraft.dismissed&&formKind!=='turn')banners.push(`<div class="banner">ターン${S.turnDraft.turn-1}の結果が入れかけです<div class="chips" style="margin-top:6px"><button class="chip" data-act="reform">続きから入れる</button><button class="chip" data-act="draftdel">入れないでおく</button></div></div>`);
   if(inf&&inf.combos&&!inf.combos.length)banners.push('<div class="banner">記録に合う相手の型が見つかりません。「相手」の「型の推定」から、入れまちがいの記録を消してください(それまでは型が分からない前提で計算します)。</div>');
+  // はじめての対戦: 使い方を1回だけ出す
+  if(!S.guideBattle&&!B.sample)banners.push(`<div class="info"><b>使い方:</b> いちばん上の「次の行動」がおすすめです。ゲームで行動したら「これにした」を押し、ターンの結果(相手の行動と、ターンの終わりのHP)を入れてください。入れるほど相手の型が絞れて、計算が正確になります。<div class="chips" style="margin-top:6px"><button class="chip" data-act="guidebattle">わかった</button></div></div>`);
   // おみとおし: 出たときに相手の持ち物が見える(画面に出た持ち物を入れると、計算と型の推定に使う)
   if(knownAbility('me',me)==='frisk'&&!op.item&&!op.itemGone&&me.turns_in<=1)banners.push(`<div class="banner">おみとおしで相手の持ち物が見えたら、「相手」の「状態・持ち物・特性を直す」で入れてください<div class="chips" style="margin-top:6px"><button class="chip" data-act="panel" data-k="op" data-scroll="1">相手の欄を開く</button></div></div>`);
   if(pw.length)banners.push(`<div class="banner">相手の先制技に注意: ${pw.map(x=>`${esc(mvn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(残りHP ${Math.round(me.hp*mxHP)})</div>`);

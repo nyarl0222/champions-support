@@ -20,7 +20,9 @@ function renderParty(){
    <label class="f">役割のメモ(夜の分析で変えない理由など)<textarea data-note="${i}" rows="2" style="width:100%;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 8px;font:inherit;font-size:14px">${esc(t.note||'')}</textarea></label>
    <div><span class="note" style="margin:0">夜の分析で変えないもの(タップで切り替え)</span><div class="chips" style="margin-top:4px">${[t.item].concat(t.moves).filter(Boolean).map(k=>{const on=(t.fix||[]).includes(k);return `<button class="chip ${on?'on':''}" data-act="tfix" data-i="${i}" data-k="${k}">${on?'固定 ':''}${esc(D.moves[k]?mvn(k):itn(k))}</button>`;}).join('')}</div></div>
    ${partyIssues(i)}</div>`;};
-  $('v-party').innerHTML=`<div class="sec"><h2>自分のパーティ</h2></div><p class="note" style="margin-top:0">カードを押すと、技・性格・持ち物・能力ポイントを変えられます(この端末に保存されます)。実数値はメガシンカ後の姿です。</p>
+  // 見本のパーティのままなら、自分のパーティの入れ方を知らせる
+  const isSample=(()=>{try{const a=sampleTeam().map(t=>t.species).join(),b=S.team.map(t=>t.species).join();return a===b;}catch(e){return false;}})();
+  $('v-party').innerHTML=`<div class="sec"><h2>自分のパーティ</h2></div>${isSample?'<p class="info"><b>いまは見本のパーティです。</b>下の「パーティの管理」→「読み込む」に、ゲームやShowdownのパーティの文(Showdown形式)を貼ると、まとめて入ります。1匹ずつなら、カードを押して変えられます。</p>':''}<p class="note" style="margin-top:0">カードを押すと、技・性格・持ち物・能力ポイントを変えられます(この端末に保存されます)。実数値はメガシンカ後の姿です。</p>
   ${partyIssues(null)}
   <div class="cards">${S.team.map(card).join('')}</div>
   <details class="box" data-keep="pmanage" ${kopen('pmanage')}><summary>パーティの管理 <small class="note" style="margin:0">読み込み・書き出し・保存</small></summary>
