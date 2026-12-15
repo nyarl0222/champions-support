@@ -214,7 +214,7 @@ function drawTurnForm(){
   const showFirst=c.myKind==='move'&&!c.myNoAct&&c.opAct&&!c.opAct.startsWith('__');
   $('tFirstQ').hidden=!showFirst;
   if(showFirst){const auto=turnFirstAuto(c);if(!c.firstManual)c.first=auto;
-    $('tFirstC').innerHTML=`<button class="chip ${on(c.first,'me')}" data-act="tfirst" data-v="me">自分</button><button class="chip ${on(c.first,'op')}" data-act="tfirst" data-v="op">相手</button>${auto&&!c.firstManual?'<span class="note" style="margin:0">素早さ・優先度から決まっています</span>':''}`;}
+    $('tFirstC').innerHTML=`<button class="chip ${on(c.first,'me')}" data-act="tfirst" data-v="me">自分が先</button><button class="chip ${on(c.first,'op')}" data-act="tfirst" data-v="op">相手が先</button>${auto&&!c.firstManual?'<span class="note" style="margin:0">素早さ・優先度から決まっています</span>':''}`;}
   // HPを入れる相手(技を受けた側)。変わったら「前」と「今」を入れ直す
   const tg=turnTargets(c);
   if(c.hpFor!==tg.op){c.hpFor=tg.op;const ob=Math.round(tg.op.hp*100);$('tOB').value=ob;$('tOA').value=ob;$('tOR').value=ob;c.touched.op=false;}
@@ -322,21 +322,25 @@ function openTurnForm(ctx){
     myCh:[],opCh:[],myMiss:false,opMiss:false,myCont:false,opCont:false,myNoAct:!!sleepy,rev:{item:null,ab:null},berry:{me:false,op:false},trapChip:{},trapBranch:{},touched:{op:false,me:false}});
   const myCur=Math.round(me.hp*mx),myDmg=ctx.myKind==='move'&&!ctx.charged&&D.moves[ctx.myMove]&&D.moves[ctx.myMove].cat!=='Status';
   $('fmT').textContent=`ターン${B.turn-1}の結果`;
+  // このターンに自分がしたこと(フォームの上に出す)
+  const myTxt=ctx.myKind==='move'?`${esc(nm(me.species))}の <b>${esc(mvn(ctx.myMove))}</b>`:ctx.myKind==='switch'?`<b>${esc(nm(me.species))}</b> に交代`:'反動で動けない';
   $('fmB').innerHTML=`<div class="frm tf">
-   ${ctx.charged?`<p class="note" style="margin:0"><b>${esc(mvn(ctx.myMove))}は溜めのターン</b>(ダメージは次のターン)</p>`:''}
-   ${formCtx.canMega?`<div class="q"><b>相手はメガシンカした?</b><div class="chips" id="tMegaC"></div></div>`:''}
-   <div class="q"><b>相手の行動</b><div class="chips" id="tActC"></div><div class="chips" id="tSwC" hidden></div></div>
+   <div class="tctx"><span class="note" style="margin:0">自分</span><span>${myTxt}</span><span class="note" style="margin:0">→ 相手はどうした?</span></div>
+   ${ctx.charged?`<p class="info" style="margin:0"><b>${esc(mvn(ctx.myMove))}は溜めのターン</b>(ダメージは次のターン)</p>`:''}
+   ${formCtx.canMega?`<div class="q"><b><span class="step">1</span>相手はメガシンカした?</b><div class="chips" id="tMegaC"></div></div>`:''}
+   <div class="q"><b><span class="step">${formCtx.canMega?2:1}</span>相手の行動</b><div class="chips" id="tActC"></div><div class="chips" id="tSwC" hidden></div></div>
    <div class="q" id="tForceQ" hidden><b>入れ替わって出てきた相手</b><div class="chips" id="tForceC"></div></div>
    <div class="q" id="tFirstQ" hidden><b>先に動いたのは</b><div class="chips" id="tFirstC"></div></div>
    <div class="q" id="tPvQ" hidden><b>${esc(mvn(ctx.myMove||''))}のあとの自分の交代先</b><div class="chips" id="tPvC"></div></div>
-   <div class="q"><div class="qh"><b>相手のHP(今)</b><span class="note" id="tOName"></span>
-    <span class="note">前 <input type="number" inputmode="numeric" class="mini-in" id="tOB" min="1" max="100" aria-label="相手のHP(ターンのはじめ)">%</span></div><div class="hp"><input type="range" id="tOR" min="0" max="100" step="1" aria-label="相手のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tOA" min="0" max="100" aria-label="相手のHP %">%</span></div><div class="chips qk" id="tOQ"></div><p class="note tpv" id="tOP"></p></div>
-   <div class="q"><div class="qh"><b>自分のHP(今)</b><span class="note" id="tMName"></span><span class="note">前 <input type="number" inputmode="numeric" class="mini-in" id="tMB" value="${myCur}" min="1" max="${mx}" aria-label="自分のHP(ターンのはじめ)"><span id="tMX">/${mx}</span></span></div>
-    <div class="hp"><input type="range" id="tMR" min="0" max="${mx}" step="1" value="${myCur}" aria-label="自分のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tMA" min="0" max="${mx}" value="${myCur}" aria-label="自分のHP"><span id="tMX2">/${mx}</span></span></div><div class="chips qk" id="tMQ"></div><p class="note tpv" id="tMP"></p></div>
-   <div class="q" id="tFxQ" hidden><b>起きたこと(押したものを入れます)</b><div class="chips" id="tFxC"></div></div>
+   <div class="q"><b><span class="step">${formCtx.canMega?3:2}</span>ターンの終わりのHP</b>
+   <div class="hpq"><div class="qh"><span><b>相手</b> <span class="note" id="tOName"></span></span>
+    <span class="note">はじめ <input type="number" inputmode="numeric" class="mini-in" id="tOB" min="1" max="100" aria-label="相手のHP(ターンのはじめ)">%</span></div><div class="hp"><input type="range" id="tOR" min="0" max="100" step="1" aria-label="相手のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tOA" min="0" max="100" aria-label="相手のHP %">%</span></div><div class="chips qk" id="tOQ"></div><p class="note tpv" id="tOP"></p></div>
+   <div class="hpq"><div class="qh"><span><b>自分</b> <span class="note" id="tMName"></span></span><span class="note">はじめ <input type="number" inputmode="numeric" class="mini-in" id="tMB" value="${myCur}" min="1" max="${mx}" aria-label="自分のHP(ターンのはじめ)"><span id="tMX">/${mx}</span></span></div>
+    <div class="hp"><input type="range" id="tMR" min="0" max="${mx}" step="1" value="${myCur}" aria-label="自分のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tMA" min="0" max="${mx}" value="${myCur}" aria-label="自分のHP"><span id="tMX2">/${mx}</span></span></div><div class="chips qk" id="tMQ"></div><p class="note tpv" id="tMP"></p></div></div>
+   <div class="q" id="tFxQ" hidden><b>起きたこと(あれば押す)</b><div class="chips" id="tFxC"></div></div>
    <div class="q" id="tRevQ" hidden><b>見えた持ち物・特性</b><div class="chips" id="tRevC"></div></div>
-   <details><summary>急所・持ち物</summary>${myDmg?'<label class="ck"><input type="checkbox" id="tMC">自分の技が急所に当たった</label>':''}<label class="ck"><input type="checkbox" id="tOC">相手の技が急所に当たった</label>${myDmg?opItemSelect('tItem',ctx.myMove):''}</details>
-   <p class="note" style="margin:0">HPはターンの終わりの、今の画面の数字を入れます。反動・いのちのたま・たべのこし・天気・どくなどは、自動で戻して「技を受けた直後」を出します。能力変化・状態異常・設置技なども、技の効果から自動で入れます。</p>
+   <details><summary>急所・持ち物(あれば)</summary>${myDmg?'<label class="ck"><input type="checkbox" id="tMC">自分の技が急所に当たった</label>':''}<label class="ck"><input type="checkbox" id="tOC">相手の技が急所に当たった</label>${myDmg?opItemSelect('tItem',ctx.myMove):''}</details>
+   <details><summary>HPの入れ方</summary><p class="note" style="margin-top:0">HPはターンの終わりの、今の画面の数字を入れます。反動・いのちのたま・たべのこし・天気・どくなどは自動で戻して「技を受けた直後」を出します。能力変化・状態異常・設置技なども、技の効果から自動で入れます。</p></details>
    <p class="warn" id="fErr"></p>
    <div class="two tfa"><button class="btn" data-act="fclose">入れない</button><button class="btn pri" data-act="tsave">記録する</button></div></div>`;
   drawTurnForm();

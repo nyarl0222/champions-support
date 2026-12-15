@@ -71,7 +71,7 @@ function inferBox(m){
       body=`${repTxt?`<p style="margin:4px 0 8px">計算に使っている型: <b>${repTxt}</b></p>`:''}${lines}<div class="infr"><span>持ち物</span><b>${items.join(' / ')}</b></div>${ab}<p class="note">記録に合う型の範囲です。「特化」は32振り+性格で上昇、「準特化」は32振りで補正なし。計算には、この中で標準にいちばん近い型を使っています。</p>`;
     }
   }
-  return `<h4>能力の絞り込み${m.obs&&m.obs.length?`(記録 ${m.obs.length}件)`:''}</h4>${body}
+  return `<h4>ダメージから分かった能力${m.obs&&m.obs.length?`(記録 ${m.obs.length}件)`:''}</h4>${body}
    <div class="chips" style="margin:6px 0"><button class="chip" data-act="rec" data-k="def">自分の攻撃を記録</button><button class="chip" data-act="rec" data-k="off">相手の攻撃を記録</button><button class="chip" data-act="rec" data-k="spe">行動順を記録</button></div>${obs}`;
 }
 // 相手の型の見込み: 型(メガ・物理・特殊…)ごとに、どれくらいありそうか、持ち物・技・振り方(全プレイヤーの使用率の統計か、対戦の記録から)
@@ -98,7 +98,7 @@ function setBox(m){
     :s0==='stats'?`Showdownの全プレイヤーの使用率(${esc(usageSrcTxt0(D.usageSource&&D.usageSource.fallback||D.usageSource))}・${tot}匹分)`
     :`対戦の記録${tot}匹分の「同じポケモンが持っていた持ち物と使った技」の組み合わせ`;
   if(m.notChoice)why.push('こだわりではない');if(m.notAV)why.push('チョッキではない');if((m.obs||[]).some(o=>o.kind==='spe'))why.push('行動順');if(!m.mega&&megaUsed('op'))why.push('相手がほかのポケモンでメガシンカ済み');
-  return `<h4>この型っぽい</h4>${cards}${setExtras(m,post)}<p class="note">${src}から${why.length?`、${why.join('・')}で絞り込んでいます`:'の割合です'}。✓は使ってきた技、数字はその型で使われていた割合。タップすると「使ってきた技」に入ります。</p>`;
+  return `<h4>型の見込み</h4>${cards}${setExtras(m,post)}<p class="note">${src}から${why.length?`、${why.join('・')}で絞り込んでいます`:'の割合です'}。✓は使ってきた技、数字はその型で使われていた割合。タップすると「使ってきた技」に入ります。</p>`;
 }
 // 型の見込みの追加の表示: 特性の見込み・自分より先に動く見込み・見込みの移り変わり・自分の対戦で見たもの
 function setExtras(m,post){

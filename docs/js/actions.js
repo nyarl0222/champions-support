@@ -10,7 +10,7 @@ document.addEventListener('click',ev=>{
   const act=el.dataset.act,i=+el.dataset.i,B=S.battle;
   if(act==='opp')openOppSlot(i);
   else if(act==='oppclear'){S.opp6=Array(6).fill(null);S.sampleOpp=false;S.pick=null;rerender();}
-  else if(act==='psel'){const p=S.pick;p.auto=false;if(p.sel.includes(i))p.sel=p.sel.filter(x=>x!==i);else if(p.sel.length<3)p.sel.push(i);if(!p.sel.includes(p.lead))p.lead=p.sel[0];rerender();}
+  else if(act==='psel'){const p=S.pick;if(!p.sel.includes(i)&&p.sel.length>=3){toast('もう3匹選んでいます。入れ替えるときは、先に1匹外してください',2500);return;}p.auto=false;if(p.sel.includes(i))p.sel=p.sel.filter(x=>x!==i);else p.sel.push(i);if(!p.sel.includes(p.lead))p.lead=p.sel[0];buzz();rerender();}
   else if(act==='plead'){S.pick.lead=i;S.pick.auto=false;rerender();}
   else if(act==='start'){startBattle(false);S.hist=[];save();location.hash='#battle';}
   else if(act==='newgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';}
@@ -134,6 +134,9 @@ function importNotes(txt){
   if(typeof j.oneMega==='boolean')S.oneMega=j.oneMega;
   return n||'このパーティのポケモンのメモがありませんでした';
 }
+// 開いた・閉じた折りたたみを覚えておく(描き直しても同じ見た目にする)。最初から開いているものは、閉じたことを '-名前' で覚える
+document.addEventListener('toggle',ev=>{const d=ev.target;if(!d||!d.dataset||!d.dataset.keep)return;const k=d.dataset.keep;
+  if(d.open){KEEP.add(k);KEEP.delete('-'+k);}else{KEEP.delete(k);KEEP.add('-'+k);}},true);
 // 分析の表は、開いたときに計算する(開いたものは、描き直しても開いたまま)
 const AN_OPEN=new Set();
 document.addEventListener('toggle',ev=>{const d=ev.target;if(!d||!d.dataset||!d.dataset.an)return;const k=d.dataset.an;
@@ -171,6 +174,8 @@ document.addEventListener('input',ev=>{
   const twin=document.querySelector(ds.hp?`[data-hpn="${side}"]`:`[data-hp="${side}"]`);if(twin)twin.value=v;
   renderRecs();save();
 });
+// 押せる箱(パーティのカードなど)は、Enter・スペースでも押せるようにする
+document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('[role="button"][data-act]')){ev.preventDefault();ev.target.click();}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const id=layers[layers.length-1];if(id==='sheet')closeSheet();else if(id==='form')closeForm();else if(id)closeLayer(id);}});
 window.addEventListener('hashchange',show);
 

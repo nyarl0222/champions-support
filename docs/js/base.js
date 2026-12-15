@@ -34,6 +34,9 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const kata=s=>String(s||'').replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).toLowerCase();
 const toId=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 let D,E,K,CF,X,RU,AN,S,LAST=null,LASTPICK=null;
+// 描き直しても開いたままにする折りたたみ(<details data-keep="名前">)。開いているものの名前
+const KEEP=new Set();
+const kopen=(k,dflt)=>(KEEP.has(k)||(dflt&&!KEEP.has('-'+k)))?'open':'';
 
 // ---------- 読み込み(進み具合を表示) ----------
 async function getJSON(url,label){

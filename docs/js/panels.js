@@ -22,48 +22,51 @@ function sideBox(side){
     if(isOp&&a.notAV&&!a.item)known.push('とつげきチョッキではない(変化技を使った)');
     if(a.hitN)known.push(`攻撃を受けた回数 ${a.hitN}回(ふんどのこぶしの威力 ${Math.min(350,50+50*a.hitN)})`);
     if(a.lastFailed)known.push('前のターンの技は失敗(じだんだ・やけっぱちは威力2倍)');
+    const fixSum=[isOp?`持ち物 ${a.item?esc(itn(a.item))+(a.itemGone?'(使用済み)':''):'不明'}`:'',isOp?`特性 ${a.ability?esc(abName(a.ability)):'不明'}`:'',a.status?ST[a.status]:'',anyBoost?'能力変化あり':''].filter(Boolean).join('・');
     body=`<div class="who"><span class="nm">${esc(nm(a.species))}</span><span>${typesNowHtml(a)}</span></div>${tags.length?`<p class="note" style="margin:2px 0">${esc(tags.join('・'))}</p>`:''}${known.map(k=>`<p class="note" style="margin:2px 0">${esc(k)}</p>`).join('')}${megaLine}${megaToggle?`<div class="chips" style="margin-top:6px">${megaToggle}</div>`:''}
     <div class="hpbar"><i id="hpb-${side}" style="width:${a.hp*100}%;background:${hpCol(a.hp)}"></i></div>
     <div class="hp"><input type="range" min="0" max="${mx}" step="1" value="${cur}" data-hp="${side}" aria-label="HP"><span class="hpn"><input type="number" inputmode="numeric" min="0" max="${mx}" value="${cur}" data-hpn="${side}" aria-label="HPを数字で入れる">${isOp?'%':'/'+mx}</span></div>
+    ${isOp?`${lock}<h4>使ってきた技</h4><div class="chips">${a.moves.map(m=>`<button class="chip" data-act="unmove" data-id="${esc(m)}" aria-label="${esc(mvn(m))}を外す">${esc(mvn(m))} <small>×</small></button>`).join('')}<button class="chip" data-act="addmove">＋ 技を追加</button></div>${setBox(a)}${inferBox(a)}`:threatList()}
+    <details class="fix" data-keep="fix-${side}" ${kopen('fix-'+side)}><summary>状態・持ち物・特性を直す${fixSum?` <small>${fixSum}</small>`:''}</summary>
+    <p class="note" style="margin-top:0">ふつうはターンの結果から自動で入ります。違っていたときだけ直してください。</p>
     <div class="grid2"><label class="f">状態異常<select data-sel="status" data-s="${side}"><option value="">なし</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${a.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
     ${megaOpts.length?`<label class="f">メガシンカ<select data-sel="mega" data-s="${side}"><option value="">していない</option>${megaOpts.map(k=>`<option value="${k}" ${a.species===k?'selected':''}>${esc(nm(k))}</option>`).join('')}</select></label>`:''}
     ${isOp?`<label class="f">特性(分かれば)<select data-sel="ability" data-s="op"><option value="">不明</option>${[...new Set(sp(a.species).ab)].map(x=>`<option value="${x}" ${a.ability===x?'selected':''}>${esc(D.abilityJa[x]||x)}</option>`).join('')}</select></label>
     <label class="f">持ち物(分かれば)<button class="pickbtn" data-act="oitem">${a.item?esc(itn(a.item))+(a.itemGone?'(使用済み)':''):'不明'}</button></label>`:`<label class="f">持ち物<span class="pickbtn" style="border-style:dashed">${esc(itn(myItem))}</span></label>`}</div>
     ${isOp&&a.item&&isConsumable(a.item)?`<label class="ck"><input type="checkbox" data-sel="gone" ${a.itemGone?'checked':''}>持ち物はもう使った・なくなった</label>`:''}
-    <details ${anyBoost?'open':''}><summary>能力変化${anyBoost?'':'(なし)'}</summary><div class="grid2">${Object.keys(BO).map(k=>stepper(side,k,a.boosts[k]||0)).join('')}</div></details>
-    ${isOp?`${lock}<h4>使ってきた技</h4><div class="chips">${a.moves.map(m=>`<button class="chip" data-act="unmove" data-id="${esc(m)}">${esc(mvn(m))} <small>×</small></button>`).join('')}<button class="chip" data-act="addmove">＋ 技を追加</button></div>${setBox(a)}${inferBox(a)}`:threatList()}
-    <details><summary>状態変化</summary><div class="chips">${Object.entries(VO).map(([k,v])=>`<button class="chip ${a.vol.includes(k)?'on':''}" data-act="vol" data-s="${side}" data-k="${k}">${v}</button>`).join('')}</div></details>`;
-  }else body='<p class="note">場に出ているポケモンをタップ</p>';
+    <h4>能力変化</h4><div class="grid2" style="margin-top:0">${Object.keys(BO).map(k=>stepper(side,k,a.boosts[k]||0)).join('')}</div>
+    <h4>状態変化</h4><div class="chips">${Object.entries(VO).map(([k,v])=>`<button class="chip ${a.vol.includes(k)?'on':''}" data-act="vol" data-s="${side}" data-k="${k}">${v}</button>`).join('')}</div></details>`;
+  }else body='<p class="note">場に出ているポケモンを押してください</p>';
   const faint=isOp&&a&&a.hp<=0;
-  return `<div class="box" id="box-${side}">${faint?'<p class="warn" style="margin-top:0">次に出てきた相手をタップしてください</p>':''}<div class="chips ${faint?'pulse':''}">${chips}</div>${body}</div>`;
+  return `<div class="box panel" id="box-${side}">${faint?'<p class="warn" style="margin-top:0">次に出てきた相手を押してください</p>':''}<div class="lab">場に出ている${isOp?'相手':'自分'}(押すと入れ替え)</div><div class="chips ${faint?'pulse':''}">${chips}</div>${body}</div>`;
 }
 function fieldBox(){
   const B=S.battle;
   const cond=side=>Object.entries(CO).map(([k,v])=>{const n=B[side].conds[k]||0;return `<button class="chip ${n?'on':''}" data-act="cond" data-s="${side}" data-k="${k}">${v}${k==='spikes'&&n?' ×'+n:''}</button>`;}).join('');
-  return `<div class="box"><div class="grid2" style="margin-top:0"><label class="f">天気<select data-sel="weather"><option value="">なし</option>${Object.entries(WE).map(([k,v])=>`<option value="${k}" ${B.weather===k?'selected':''}>${v}</option>`).join('')}</select></label>
+  return `<div class="box panel"><div class="grid2" style="margin-top:0"><label class="f">天気<select data-sel="weather"><option value="">なし</option>${Object.entries(WE).map(([k,v])=>`<option value="${k}" ${B.weather===k?'selected':''}>${v}</option>`).join('')}</select></label>
    <label class="f">フィールド<select data-sel="terrain"><option value="">なし</option>${Object.entries(TE).map(([k,v])=>`<option value="${k}" ${B.terrain===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
    <div class="chips" style="margin-top:8px"><button class="chip ${B.trickroom?'on':''}" data-act="tr">トリックルーム</button></div>
    <h4>自分の側(壁・設置技)</h4><div class="chips">${cond('me')}</div>
    <h4>相手の側(壁・設置技)</h4><div class="chips">${cond('op')}</div>
-   <h4>ターン</h4><div class="row"><button class="btn sm" data-act="turn" data-d="-1" aria-label="ターンを戻す">−</button><b>ターン ${B.turn}</b><button class="btn sm" data-act="turn" data-d="1" aria-label="ターンを進める">＋</button><span style="flex:1"></span><button class="btn sm" data-act="newgame">新しい対戦</button></div></div>`;
+   <h4>ターン</h4><div class="row"><button class="btn sm" data-act="turn" data-d="-1" aria-label="ターンを戻す">−</button><b>ターン ${B.turn}</b><button class="btn sm" data-act="turn" data-d="1" aria-label="ターンを進める">＋</button><span style="flex:1"></span><button class="btn sm" data-act="newgame">この対戦をやめて新しく始める</button></div></div>`;
 }
 // LOGT: ターンの結果を入れている間は、そのターンの番号で残す
 let LOGT=null;
 function addLog(text){const B=S.battle;if(!B)return;B.log=(B.log||[]).concat({t:LOGT!=null?LOGT:B.turn,s:text}).slice(-120);}
 function logBox(){
   const L=(S.battle.log||[]);
-  if(!L.length)return '<div class="box"><p class="note">「これにした」とターンの結果を入れると、ここに対戦の流れが残ります。</p></div>';
+  if(!L.length)return '<div class="box panel"><p class="note">「これにした」とターンの結果を入れると、ここに対戦の流れが残ります。</p></div>';
   let h='',cur=null;
   for(const x of L.slice().reverse()){if(x.t!==cur){cur=x.t;h+=`<div class="lt">ターン ${x.t}</div>`;}h+=`<div>${esc(x.s)}</div>`;}
-  return `<div class="box"><div class="log">${h}</div></div>`;
+  return `<div class="box panel"><div class="log">${h}</div></div>`;
 }
 function renderBattle(){
   const B=S.battle;
   if(!B){$('bctl').innerHTML='';renderRecs();return;}
   // 終わった対戦は、この対戦の流れ(記録)だけ出す
-  if(B.over||battleOver(B)){$('bctl').innerHTML=(B.log||[]).length?`<h3 style="margin:14px 0 0;font-size:15px;color:var(--sub)">この対戦の流れ</h3>${logBox()}`:'';renderRecs();return;}
+  if(B.over||battleOver(B)){$('bctl').innerHTML=(B.log||[]).length?`<h2>この対戦の流れ</h2>${logBox()}`:'';renderRecs();return;}
   S.ui=S.ui||{};const tab=S.ui.panel||'op';
-  const tabs=[['op','相手'],['me','自分'],['field','場'],['log','記録']];
+  const tabs=[['op','相手'],['me','自分'],['field','天気・場'],['log','流れ']];
   const body=tab==='op'?sideBox('op'):tab==='me'?sideBox('me'):tab==='field'?fieldBox():logBox();
   $('bctl').innerHTML=`<div class="seg" role="tablist">${tabs.map(([k,v])=>`<button role="tab" aria-selected="${k===tab}" class="${k===tab?'on':''}" data-act="panel" data-k="${k}">${v}${k==='log'&&(B.log||[]).length?` <small>${B.log.length}</small>`:''}</button>`).join('')}</div>${body}`;
   renderRecs();

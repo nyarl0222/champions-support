@@ -4,28 +4,28 @@ const bd=(t,c)=>`<span class="bd ${c||''}">${t}</span>`;
 function matchBar(L){
   const B=S.battle;if(!B)return '';
   let ord='';
-  if(L&&L.speed){const s=L.speed,tr=s.trickroom;const f=tr?(s.me<s.lo?'me':s.me>s.hi?'op':null):(s.me>s.hi?'me':s.me<s.lo?'op':null);ord=f==='me'?'<span class="ord">先手</span>':f==='op'?'<span class="ord l">後手</span>':'<span class="ord u">先手?</span>';}
+  if(L&&L.speed){const s=L.speed,tr=s.trickroom;const f=tr?(s.me<s.lo?'me':s.me>s.hi?'op':null):(s.me>s.hi?'me':s.me<s.lo?'op':null);ord=f==='me'?'<span class="ord">先に動ける</span>':f==='op'?'<span class="ord l">相手が先</span>':'<span class="ord u">速さ不明</span>';}
   const side=(x,isOp)=>{
-    if(!x)return `<div class="ms"><span class="who2">${isOp?'相手':'自分'}</span><span class="note" style="margin:0">場のポケモンを選ぶ</span></div>`;
+    if(!x)return `<div class="ms ${isOp?'op':'me'}"><span class="who2">${isOp?'相手':'自分'}</span><span class="note" style="margin:0">場のポケモンを選ぶ</span></div>`;
     const pl=isOp?oppPlan(x):myPlan(x),form=pl||x.species,mx=isOp?100:maxHPOf(S.team[x.slot],x.species);
     const pred=isOp&&L&&L.oppPred&&L.oppPred.list[0]?`<span class="mp">予想 ${esc(L.oppPred.list[0].name)} ${pctTxt(L.oppPred.list[0].p)}</span>`:'';
     const tags=stateTags(x);
-    return `<button class="ms" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1"><span class="who2">${isOp?'相手':'自分'} ${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${x.hp*100}%;background:${hpCol(x.hp)}"></i></span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(x.hp*100)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${pred}</button>`;};
-  return side(oppActive(),true)+'<b class="vs">vs</b>'+side(myActive(),false);
+    return `<button class="ms ${isOp?'op':'me'}" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1" aria-label="${isOp?'相手':'自分'}の欄を開く"><span class="who2"><span>${isOp?'相手':'自分'}</span>${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${x.hp*100}%;background:${hpCol(x.hp)}"></i></span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(x.hp*100)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${pred}</button>`;};
+  return side(oppActive(),true)+side(myActive(),false);
 }
 function renderRecs(){
   const B=S.battle;
-  if(!B){$('mbar').innerHTML='';$('recs').innerHTML='<div class="empty"><h2>対戦</h2><p class="note">「選出」で3匹を決めると始められます。</p><a class="btn pri" style="display:inline-flex;align-items:center;text-decoration:none" href="#pick">選出へ</a></div>'+recordsBox();return;}
+  if(!B){$('mbar').innerHTML='';$('recs').innerHTML='<div class="empty"><h2>対戦はまだ始まっていません</h2><p class="note">「選出」で相手の6匹を入れて、3匹を決めると始められます。</p><a class="btn pri big wide" href="#pick">選出へ</a></div>'+recordsBox();return;}
   // どちらかの3匹がすべて倒れたら終わり。結果を自動で記録する(「1つ戻す」で取り消せる)
   if(!B.over){const o=battleOver(B);if(o){B.over=o;if(o!=='draw')saveRecord(o,true);save();}}
   if(B.over){renderResult(B);return;}
   if(B.op.active==null){$('mbar').innerHTML=matchBar(null);
-    $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンをタップしてください。</p><div class="chips">${B.op.mons.map((m,i)=>`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}</button>`).join('')}</div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンを押してください。</p><div class="chips">${B.op.mons.map((m,i)=>`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}</button>`).join('')}</div></div>`;return;}
   if(B.op.mons[B.op.active].hp<=0){$('mbar').innerHTML=matchBar(null);
-    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンをタップしてください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${B.op.mons.map((m,i)=>opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`:'').join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンを押してください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${B.op.mons.map((m,i)=>opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`:'').join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
   const st=engineState(),a=st.me.active,pivot=!!B.pivot&&!a.fainted,forced=a.fainted||pivot,lim=forced?{moves:[],why:[],notes:{}}:myMoveLimits();
   if(lim.recharge){$('mbar').innerHTML=matchBar(null);
-    $('recs').innerHTML=`<div class="rhead"><h2>おすすめ</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div><div class="hero" style="--tc:var(--sub)"><div class="hn">反動で動けない</div><p class="note" style="margin:0">前のターンの${esc(mvn(myActive().last_move))}の反動で、このターンは動けません。相手の行動だけ入れてください。</p><div class="ha"><button class="btn pri big" data-act="use" data-k="recharge" data-id="">次へ(相手の行動を入れる)</button></div></div>`;return;}
+    $('recs').innerHTML=`<div class="rhead"><div class="rtl"><span class="tn">ターン ${B.turn}</span><h2>このターン</h2></div><div class="row"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div><div class="hero" style="--tc:var(--sub)"><div class="hrow"><span>次の行動</span></div><div class="hn">反動で動けない</div><p class="note" style="margin:0">前のターンの${esc(mvn(myActive().last_move))}の反動で、このターンは動けません。相手の行動だけ入れてください。</p><div class="ha"><button class="btn pri big" data-act="use" data-k="recharge" data-id="">次へ(相手の行動を入れる)</button></div></div>`;return;}
   const cs=forced?{ok:true}:canSwitchNow('me');
   if(!cs.ok)lim.why.push(`交代できない(${cs.why})`);
   const cands={forced,moves:lim.moves,switches:cs.ok?st.me.mons.filter(m=>m!==a&&!m.fainted):[]};
@@ -52,9 +52,9 @@ function renderRecs(){
   const me=myActive(),op=oppActive(),inf=inferOf(op),fld=fieldNow(),mySpec=myFormSpec(me),opLite=oppFormLite(op),myPl=myPlan(me),opPl=oppPlan(op);
   const opS=sp(opLite.species),opAb=opLite.abilityNow||(opS.mega?opS.ab[0]:op.ability),opT=(opLite.types||opS.types).filter(t=>t!=='???');
   const close=res[1]&&res[0].p-res[1].p<0.12;
-  // 候補ごとの表示
+  // 候補ごとの表示。key: いつも見せる理由(ダメージ・倒せるか・先に動けるか)、more: 点数の内訳(「くわしい数字」に畳む)
   const info=res.map((r,i)=>{
-    const o={col:'var(--sub)',name:'',badges:[],meta:[]};
+    const o={col:'var(--sub)',name:'',badges:[],key:[],more:[]};
     if(r.kind==='move'){const m=D.moves[r.id];o.col=TC[m.type]||o.col;o.name=`${esc(mvn(r.id))} ${tchip(m.type)}`;
       if(m.cat!=='Status'){
         const rg=K.rangeVsOpp(mySpec,opLite,r.id,fld,inf,bpFor('me',me,r.id,r.cf?(r.cf.cf_first===1?'first':r.cf.cf_first===0?'last':null):null)),hpP=op.hp*100,n=(rg&&rg.notes)||[];
@@ -64,7 +64,7 @@ function renderRecs(){
         else{
           if(e>=4)o.badges.push(bd('4倍','se'));else if(e>=2)o.badges.push(bd('抜群','se'));else if(e>0&&e<1)o.badges.push(bd('いまひとつ','nv'));
           if(rg&&rg.hi>0){const hl=Explainer.hitsLabel(rg.lo,rg.hi,hpP);if(hl)o.badges.push(bd(hl,/1発/.test(hl)?'ko':''));
-            o.meta.push(`相手のHP <b>${Math.floor(rg.lo)}〜${Math.ceil(rg.hi)}%</b>`);
+            o.key.push(`相手のHPを <b>${Math.floor(rg.lo)}〜${Math.ceil(rg.hi)}%</b> 削る`);
             // 吸収(回復する攻撃技)・反動・バインド
             const fx=RU.fx(r.id),myMx=maxHPOf(S.team[me.slot],me.species),opMx=opMaxEst(op),myCur=Math.round(me.hp*myMx);
             const hpOf=pct=>Math.min(pct,hpP)/100*opMx;
@@ -73,51 +73,57 @@ function renderRecs(){
             if(fx.drain||sbell){const ooze=fx.drain&&knownAbility('op',op)==='liquidooze',big=myItem(me)==='bigroot',hb=(me.vol||[]).includes('healblock');
               const dr=x=>{if(!fx.drain)return 0;let a=Math.max(1,Math.round(hpOf(x)*fx.drain));if(big)a=pkr(a*5324/4096);return a;},sbv=x=>sbell?Math.max(1,Math.floor(hpOf(x)/8)):0;
               const tag=fx.drain?'回復':'かいがらのすず';
-              if(hb)o.meta.push('かいふくふうじで回復しない');
-              else if(ooze){o.meta.push(`ヘドロえきで <b>−${dr(rg.lo)}〜${dr(rg.hi)}</b>`);if(sbell)o.meta.push(`かいがらのすず +${sbv(rg.lo)}〜${sbv(rg.hi)}`);}
+              if(hb)o.key.push('かいふくふうじで回復しない');
+              else if(ooze){o.key.push(`ヘドロえきで <b>−${dr(rg.lo)}〜${dr(rg.hi)}</b>`);if(sbell)o.key.push(`かいがらのすず +${sbv(rg.lo)}〜${sbv(rg.hi)}`);}
               else{const miss=myMx-myCur,l0=dr(rg.lo)+sbv(rg.lo),h0=dr(rg.hi)+sbv(rg.hi),lo=Math.min(miss,l0),hi=Math.min(miss,h0);
                 // 回復はHPが減った分まで。相手より後に動いて攻撃を受けていれば、受けた分だけ多く回復できる
                 const late=!(r.cf&&r.cf.cf_first===1)&&h0>hi?`(後に動いて攻撃を受けていれば 最大 +${h0})`:'';
-                o.meta.push(miss<=0?`${tag} なし(HPが満タン)${late}`:`${tag} <b>+${lo===hi?lo:lo+'〜'+hi}</b>${late}`);if(fx.drain&&(miss>0||late))o.badges.push(bd('回復'));}}
-            if(fx.recoil&&knownAbility('me',me)!=='rockhead'&&knownAbility('me',me)!=='magicguard'){const h=x=>Math.max(1,Math.round(hpOf(x)*fx.recoil));o.meta.push(`反動 −${h(rg.lo)}〜${h(rg.hi)}`);}
-            if(m.vol==='partiallytrapped'&&!(op.vol||[]).includes('partiallytrapped'))o.meta.push(`バインド: 4〜5ターン 毎ターン${myItem(me)==='bindingband'?'1/6':'1/8'}・交代できなくする${RU.types(op).includes('Ghost')?'(ゴーストは交代できる)':''}`);
+                o.key.push(miss<=0?`${tag} なし(HPが満タン)${late}`:`${tag} <b>+${lo===hi?lo:lo+'〜'+hi}</b>${late}`);if(fx.drain&&(miss>0||late))o.badges.push(bd('回復'));}}
+            if(fx.recoil&&knownAbility('me',me)!=='rockhead'&&knownAbility('me',me)!=='magicguard'){const h=x=>Math.max(1,Math.round(hpOf(x)*fx.recoil));o.key.push(`反動 −${h(rg.lo)}〜${h(rg.hi)}`);}
+            if(m.vol==='partiallytrapped'&&!(op.vol||[]).includes('partiallytrapped'))o.key.push(`バインド: 4〜5ターン 毎ターン${myItem(me)==='bindingband'?'1/6':'1/8'}・交代できなくする${RU.types(op).includes('Ghost')?'(ゴーストは交代できる)':''}`);
             if((n.includes('sash')||n.includes('sturdy'))&&rg.lo>=hpP)o.badges.push(bd(n.includes('sash')?'タスキなら耐える':'がんじょうなら耐える','warn'));}
-          else if(!rg)o.meta.push(`相手のHP 約<b>${Math.round(r.row.mv_dmg*100)}%</b>`);
+          else if(!rg)o.key.push(`相手のHPを 約<b>${Math.round(r.row.mv_dmg*100)}%</b> 削る`);
           if(n.includes('balloon'))o.badges.push(bd('ふうせんなら無効','warn'));
         }
-      }else o.meta.push('変化技');
+      }else o.key.push('変化技');
       if(m.pri>0)o.badges.push(bd('先制'));
-      if(lim.notes&&lim.notes[r.id]){o.badges.push(bd('条件つき','warn'));o.meta.push(esc(lim.notes[r.id]));}
-      if(r.cf&&r.cf.cf_first===1&&!(m.pri>0))o.meta.push('先に動ける');else if(r.cf&&r.cf.cf_first===0)o.meta.push('相手が先');else if(r.cf&&r.cf.cf_first===0.5)o.meta.push('同じ速さ');
+      if(lim.notes&&lim.notes[r.id]){o.badges.push(bd('条件つき','warn'));o.key.push(esc(lim.notes[r.id]));}
+      if(r.cf&&r.cf.cf_first===1&&!(m.pri>0))o.key.push('相手より先に動ける');else if(r.cf&&r.cf.cf_first===0)o.key.push('相手が先に動く');else if(r.cf&&r.cf.cf_first===0.5)o.key.push('相手と同じ速さ(どちらが先かは運)');
       if(r.row.mv_redundant)o.badges.push(bd('効果が薄い','nv'));
     }else{const mi=st.me.mons.indexOf(r.mon);o.name=`${forced?'':'交代 → '}${esc(nm(r.mon.species))}`;r.mi=mi;
       const c=r.cf;
       if(c&&!Number.isNaN(c.cf_sw_in)){
-        o.meta.push(`受ける 最大<b>${Math.round(c.cf_sw_in)}%</b>`,`与える 最大<b>${Math.round(c.cf_sw_out)}%</b>`,c.cf_sw_first===1?'先に動ける':c.cf_sw_first===0?'相手が先':'同じ速さ');
+        o.key.push(`出たときに受ける 最大<b>${Math.round(c.cf_sw_in)}%</b>`,`次のターンに与える 最大<b>${Math.round(c.cf_sw_out)}%</b>`,c.cf_sw_first===1?'相手より先に動ける':c.cf_sw_first===0?'相手が先に動く':'相手と同じ速さ');
         if(c.cf_sw_in_ko>=1)o.badges.push(bd('出た直後に倒される','warn'));else if(c.cf_sw_in_ko>0)o.badges.push(bd(`倒される確率 ${Math.round(c.cf_sw_in_ko*100)}%`,'warn'));
         if(c.cf_sw_out_ko>=1)o.badges.push(bd('次に倒せる','se'));
-      }else o.meta.push(`受ける 約<b>${Math.round(r.row.sw_threat_in*100)}%</b>`,`与える 約<b>${Math.round(r.row.sw_offense*100)}%</b>`);
+      }else o.key.push(`出たときに受ける 約<b>${Math.round(r.row.sw_threat_in*100)}%</b>`,`次のターンに与える 約<b>${Math.round(r.row.sw_offense*100)}%</b>`);
     }
-    if(r.look!=null&&Number.isFinite(r.look))o.meta.push(`1ターン後 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
-    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.meta.push(`次のターン <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
     // 一撃で倒せる確率: 乱数のとき(相手の振り方の幅で、倒せるかどうかが分かれるときも)
-    if(r.koP!=null&&(r.koP>0&&r.koP<1||r.range&&r.range[0]<op.hp*100&&r.range[1]>=op.hp*100))o.meta.push(`一撃で倒せる確率 <b>${Math.round(r.koP*100)}%</b>${r.koP>0&&r.koP<1?'':'(いちばん多い振り方なら)'}`);
-    if(r.tac&&r.tac.kind==='sucker')o.meta.push(`失敗する見込み <b>${Math.round(r.tac.pFail*100)}%</b>(相手が交代・変化技)`);
-    if(r.tac&&r.tac.kind==='hazard')o.meta.push(`これから出てくる相手${r.tac.n}匹に 合計 約<b>${Math.round(r.tac.v/0.7)}%</b>`);
-    if(r.egP!=null&&Number.isFinite(r.egP))o.meta.push(`最後の1匹どうしの勝率 <b>${Math.round(r.egP*100)}%</b>`);
-    if(r.winP!=null&&Number.isFinite(r.winP))o.meta.push(`自己対戦の勝率 <b>${Math.round(r.winP*100)}%</b>`);
-    if(r.adv!=null&&Number.isFinite(r.adv)&&Math.abs(r.adv)>=0.01)o.meta.push(`最後まで打った試しでの差 <b>${r.adv>=0?'+':''}${Math.round(r.adv*100)}%</b>`);
+    if(r.koP!=null&&(r.koP>0&&r.koP<1||r.range&&r.range[0]<op.hp*100&&r.range[1]>=op.hp*100))o.key.push(`一撃で倒せる確率 <b>${Math.round(r.koP*100)}%</b>${r.koP>0&&r.koP<1?'':'(いちばん多い振り方なら)'}`);
+    if(r.tac&&r.tac.kind==='sucker')o.key.push(`失敗する見込み <b>${Math.round(r.tac.pFail*100)}%</b>(相手が交代・変化技)`);
+    if(r.tac&&r.tac.kind==='hazard')o.key.push(`これから出てくる相手${r.tac.n}匹に 合計 約<b>${Math.round(r.tac.v/0.7)}%</b>`);
+    if(r.egP!=null&&Number.isFinite(r.egP))o.key.push(`最後の1匹どうしの勝率 <b>${Math.round(r.egP*100)}%</b>`);
+    // 点数の内訳(プラスほど、その行動のあとの形が良い見込み)
+    if(r.look!=null&&Number.isFinite(r.look))o.more.push(`1ターン先の形勢 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
+    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.more.push(`2ターン先の形勢 <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
+    if(r.winP!=null&&Number.isFinite(r.winP))o.more.push(`自己対戦での勝率 <b>${Math.round(r.winP*100)}%</b>`);
+    if(r.adv!=null&&Number.isFinite(r.adv)&&Math.abs(r.adv)>=0.01)o.more.push(`最後まで打った試しでの差 <b>${r.adv>=0?'+':''}${Math.round(r.adv*100)}%</b>`);
     return o;
   });
   const useBtn=(r,cls,label)=>`<button class="btn ${cls}" data-act="use" data-k="${r.kind}" data-id="${r.kind==='move'?esc(r.id):r.mi}">${label}</button>`;
   const t0=res[0],i0=info[0];
-  if(close)i0.badges.push(bd('迷いどころ','warn'));
+  // 自信の度合い: 2番目と近ければ「迷いどころ」、6割以上なら「自信あり」
+  const pc0=Math.round(t0.p*100),conf=close?`<span class="conf lo">迷いどころ ${pc0}%</span>`:t0.p>=0.6?`<span class="conf hi">自信あり ${pc0}%</span>`:`<span class="conf">おすすめ度 ${pc0}%</span>`;
   const megaChip=!forced&&S.team[me.slot].mega&&!me.mega&&!megaUsed('me')?`<button class="chip ${B.noMega?'':'on'}" data-act="nomega">${B.noMega?'メガシンカしない':'メガシンカする'}</button>`:'';
-  const hero=`<div class="hero" style="--tc:${i0.col}"><div class="hrow"><span>${forced?'次に出すなら':'おすすめ'}</span><span>おすすめ度 <b>${Math.round(t0.p*100)}%</b></span></div>
-    <div class="hn">${i0.name}</div>${i0.badges.length?`<div class="hb">${i0.badges.join('')}</div>`:''}<div class="hm">${i0.meta.map(x=>`<span>${x}</span>`).join('')}</div>
-    <div class="hm"><button class="setline" data-act="panel" data-k="op" data-scroll="1">相手の型: <b>${inf&&inf.combos.length?`記録${op.obs.length}件から推定して計算中`:inf?'記録と合わない(幅で計算中)':'まだ記録なし(無振り〜特化の幅で計算中)'}</b>${opPl?`・${esc(nm(opPl))}の見込み`:''}</button></div>
-    <div class="ha">${useBtn(t0,'pri big',forced?'これを出した':'これにした')}<button class="btn big" data-act="why" data-i="0">なぜ?</button></div>${megaChip?`<div class="chips">${megaChip}<span class="note" style="margin:0">${B.noMega?'このターンはメガシンカしない計算':'メガシンカ後の姿で計算'}</span></div>`:''}</div>`;
-  const alts=res.slice(1).map((r,j)=>{const o=info[j+1];return `<div class="alt" style="--tc:${o.col}"><div class="ak">${j+2}</div><div class="am"><div class="an">${o.name} <small>${Math.round(r.p*100)}%</small></div><div class="ab">${o.badges.join('')}${o.meta.map(x=>`<span>${x}</span>`).join('')}</div></div>${useBtn(r,'sm','これ')}<button class="why" data-act="why" data-i="${j+1}" aria-label="なぜ?">?</button></div>`;}).join('');
+  const setTxt=inf&&inf.combos.length?`記録${op.obs.length}件から推定`:inf?'記録と合わない(幅で計算)':'まだ記録なし(無振り〜特化の幅で計算)';
+  const hero=`<div class="hero" style="--tc:${i0.col}"><div class="hrow"><span>${forced?'次に出すなら':'次の行動'}</span>${conf}</div>
+    <div class="hn">${i0.name}</div>${i0.badges.length?`<div class="hb">${i0.badges.join('')}</div>`:''}${i0.key.length?`<ul class="hk">${i0.key.map(x=>`<li><span>${x}</span></li>`).join('')}</ul>`:''}
+    <div class="ha">${useBtn(t0,'pri big',forced?'これを出した':'これにした')}<button class="btn big" data-act="why" data-i="0">なぜ?</button></div>${megaChip?`<div class="hx">${megaChip}<span class="note">${B.noMega?'このターンはメガシンカしない計算':'メガシンカ後の姿で計算'}</span></div>`:''}
+    <div class="hx"><button class="setline" data-act="panel" data-k="op" data-scroll="1">相手の型: <b>${setTxt}</b>${opPl?`・${esc(nm(opPl))}の見込み`:''}</button></div>
+    ${i0.more.length?`<details class="more" data-keep="more" ${kopen('more')}><summary>くわしい数字</summary><div class="hm">${i0.more.map(x=>`<span>${x}</span>`).join('')}</div></details>`:''}</div>`;
+  const altRow=(r,j)=>{const o=info[j+1],pc=Math.round(r.p*100);return `<div class="alt" style="--tc:${o.col}"><div class="am"><div class="an"><span class="ak">${j+2}</span>${o.name}${pc>=1?` <small>${pc}%</small>`:''}</div><div class="ab">${o.badges.join('')}${o.key.map(x=>`<span>${x}</span>`).join('')}</div></div><div class="aa">${useBtn(r,'','これ')}<button class="why" data-act="why" data-i="${j+1}" aria-label="${esc(r.kind==='move'?mvn(r.id):nm(r.mon.species))}はなぜ?">?</button></div></div>`;};
+  const rest=res.slice(1),SHOW=3;
+  const alts=rest.length?`<div class="lbl">ほかの候補</div>${rest.slice(0,SHOW).map((r,j)=>altRow(r,j)).join('')}${rest.length>SHOW?`<details class="morealts" data-keep="morealts" ${kopen('morealts')}><summary>さらにほかの候補(${rest.length-SHOW})</summary>${rest.slice(SHOW).map((r,j)=>altRow(r,j+SHOW)).join('')}</details>`:''}`:'';
   // 「AIに聞く」用に、今の判断の中身を残しておく
   res.forEach(r=>{r.name=r.kind==='move'?mvn(r.id):(forced?'':'交代 → ')+nm(r.mon.species);r.key=Explainer.kata(r.kind==='move'?mvn(r.id):nm(r.mon.species));});
   const myT=S.team[me.slot],mxHP=maxHPOf(myT,me.species),bm=B.me.mons.find(m=>m!==me&&m.hp>0&&S.team[m.slot].mega);
@@ -135,7 +141,7 @@ function renderRecs(){
   if(B.intimAsk&&B.intimAsk===op.species&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}の特性は「いかく」だった?<div class="chips" style="margin-top:6px"><button class="chip" data-act="intim" data-v="1">いかくされた(こうげき−1)</button><button class="chip" data-act="intim" data-v="0">されていない</button></div></div>`);
   if(inf&&inf.combos&&!inf.combos.length)banners.push('<div class="banner">記録に合う相手の型が見つかりません。「相手」の「型の推定」から、入れまちがいの記録を消してください(それまでは型が分からない前提で計算します)。</div>');
   if(pw.length)banners.push(`<div class="banner">相手の先制技に注意: ${pw.map(x=>`${esc(mvn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(残りHP ${Math.round(me.hp*mxHP)})</div>`);
-  $('recs').innerHTML=`<div class="rhead"><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2><div class="row"><span class="tn">ターン ${B.turn}</span><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button><button class="btn sm" data-act="endgame">終える</button></div></div>${B.sample?'<p class="note">見本の場面です。「新しい対戦」か選出から始めると消えます。</p>':''}${pivot?`<p class="note"><b>${esc(B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</b></p>`:''}${lim.why.length?`<p class="note"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
-   <details class="about"><summary>このおすすめの見方</summary><p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。メガシンカできるポケモンは、技を選んだターンにメガシンカする前提で、メガシンカ後のタイプ・特性・素早さで計算します。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。「確定2発」などは、今の相手の残りHPを何回で削りきれるかです。交代先の「受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出した点数に、1ターン先の試算を足したものです。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。上の「予想」は、同じモデルを相手の立場で動かした、相手の行動の見込みです。</p></details>`;
+  $('recs').innerHTML=`<div class="rhead"><div class="rtl"><span class="tn">ターン ${B.turn}</span><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2></div><div class="row"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button><button class="btn sm" data-act="endgame">終える</button></div></div>${B.sample?'<p class="info">見本の場面です。選出から対戦を始めると消えます。</p>':''}${pivot?`<p class="banner">${esc(B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</p>`:''}${lim.why.length?`<p class="info"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
+   <details class="about"><summary>このおすすめの見方</summary><p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。メガシンカできるポケモンは、技を選んだターンにメガシンカする前提で、メガシンカ後のタイプ・特性・素早さで計算します。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。「確定2発」などは、今の相手の残りHPを何回で削りきれるかです。交代先の「出たときに受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出した点数に、1ターン先の試算(「くわしい数字」の「形勢」)を足したものです。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。上の「予想」は、同じモデルを相手の立場で動かした、相手の行動の見込みです。</p></details>`;
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}

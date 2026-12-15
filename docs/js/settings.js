@@ -8,7 +8,7 @@ try{const saved=JSON.parse(localStorage.getItem(PKEY)||'{}');if(!saved.v){delete
 function applyPrefs(){
   const r=document.documentElement;r.classList.toggle('big',PREF.size==='l');
   if(PREF.theme==='auto')delete r.dataset.theme;else r.dataset.theme=PREF.theme;
-  document.querySelectorAll('meta[name=theme-color]').forEach(m=>{const dark=PREF.theme==='dark'||(PREF.theme==='auto'&&/dark/.test(m.media));m.content=PREF.theme==='light'?'#ffffff':dark?'#000000':'#ffffff';});
+  document.querySelectorAll('meta[name=theme-color]').forEach(m=>{const dark=PREF.theme==='dark'||(PREF.theme==='auto'&&/dark/.test(m.media));m.content=PREF.theme==='light'?'#eef0f4':dark?'#08090b':'#eef0f4';});
 }
 applyPrefs();
 function openSettings(){
@@ -31,6 +31,8 @@ const VIEWS=['party','pick','battle'];
 function show(){const h=location.hash.slice(1),v=VIEWS.includes(h)?h:(S.battle?'battle':'pick');
   for(const x of VIEWS)$('v-'+x).classList.toggle('on',x===v);
   for(const a of $('tabs').querySelectorAll('a'))a.classList.toggle('on',a.getAttribute('href')==='#'+v);
+  // 対戦中は「対戦」のタブに印をつける
+  const live=!!S.battle&&!S.battle.sample&&!S.battle.over;$('tabs').querySelector('a[href="#battle"]').classList.toggle('live',live);
   if(v==='party')renderParty();if(v==='pick')renderPick();if(v==='battle')renderBattle();
   keepAwake(v==='battle'&&!!S.battle);}
 function rerender(){save();show();}
