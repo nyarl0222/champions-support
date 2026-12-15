@@ -20,7 +20,8 @@ document.addEventListener('click',ev=>{
   else if(act==='turn'){pushHist('turn');B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
   else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null&&!B.opExit;if(side==='op')B.opExit=null;if(P.active!=null&&P.active!==i){switchOutFx(side,P.mons[P.active]);releaseTraps(side);resetMon(P.mons[P.active]);}
     if(P.active!==i){if(first)B.opLead=P.mons[i].species;P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
-      if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);}
+      if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);
+      if(side==='op')setTimeout(()=>{const r=$('recs');if(r&&r.getBoundingClientRect().top<0)r.scrollIntoView({behavior:SMOOTH(),block:'start'});},80);}
     B.sample=false;rerender();}
   else if(act==='intim'){pushHist();const op=oppActive(),me=myActive();if(el.dataset.v==='1'&&me&&op){op.ability='intimidate';const t=RU.onEntry('op',op,me,B,false,'相手','あなた');addLog(`相手の${nm(op.species)}: いかく ${t.join('、')}`);}B.intimAsk=null;rerender();}
   else if(act==='tmega'){formCtx.mega=el.dataset.v||null;drawTurnForm();}
@@ -28,7 +29,10 @@ document.addEventListener('click',ev=>{
     if(v==='__other'){const m=oppActive();openSheet('相手の技',moveItems(sp(m.base).pool||[],m.species),k=>{if(!formCtx.moveList.includes(k))formCtx.moveList.unshift(k);formCtx.opAct=k;formCtx.firstManual=false;setTimeout(drawTurnForm,50);});}
     else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();
       // 相手の行動を選んだら、次に入れるHPの欄へ送る(交代先を選ぶときは送らない)
+      // 交代先が1匹しかありえないなら、それを選んでおく
+      if(v==='__switch'&&formCtx.opAct==='__switch'&&formCtx.swTo==null){const B=S.battle,cur=oppActive(),cand=B.op.mons.map((m,j)=>j).filter(j=>B.op.mons[j]!==cur&&opCanCome(B,B.op.mons[j]));if(cand.length===1){formCtx.swTo=cand[0];drawTurnForm();}}
       if(formCtx.opAct&&v!=='__switch'){const q=$('tHPq');if(q&&q.scrollIntoView)setTimeout(()=>q.scrollIntoView({behavior:SMOOTH(),block:'start'}),60);}}}
+  else if(act==='tabst'){formCtx.myAbSt=formCtx.myAbSt===el.dataset.v?null:el.dataset.v;drawTurnForm();}
   else if(act==='tsw'){formCtx.swTo=+el.dataset.v;drawTurnForm();}
   else if(act==='tfirst'){formCtx.first=el.dataset.v;formCtx.firstManual=true;drawTurnForm();}
   else if(act==='tch'){const k=el.dataset.s==='me'?'myCh':'opCh',v=+el.dataset.i;formCtx[k]=formCtx[k].includes(v)?formCtx[k].filter(x=>x!==v):formCtx[k].concat(v);drawTurnForm();}
@@ -54,9 +58,13 @@ document.addEventListener('click',ev=>{
   else if(act==='errclear'){S.errLog=[];save();openSettings();}
   else if(act==='guideagain'){S.guideDone=false;S.guideBattle=false;S.guideTurn=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
   else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);}
-  else if(act==='qfill'){const t=$(el.dataset.t);if(t){t.value=el.dataset.v;t.dispatchEvent(new Event('input',{bubbles:true}));}}
+  else if(act==='qfill'){const t=$(el.dataset.t);if(t){t.value=el.dataset.v;t.dispatchEvent(new Event('input',{bubbles:true}));}
+    // 先に動いて倒したなら、相手は動けていない
+    if(el.dataset.t==='tOA'&&el.dataset.v==='0'&&formCtx&&formCtx.first==='me'&&!formCtx.opAct){formCtx.opAct='__status';for(const b of document.querySelectorAll('#tActC [data-act="tact"]'))b.classList.toggle('on',b.dataset.v==='__status');}}
   else if(act==='bulk')openBulk();
   else if(act==='bulkgo')saveBulk();
+  else if(act==='bulkinline'){const r=bulkParse(($('bulkInline')||{}).value||'');if(!r.list.length){toast('ポケモンの名前を読み取れませんでした',2500);return;}
+    S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();rerender();buzz();scrollToPick();if(r.bad.length)toast(`読み取れなかった名前: ${esc(r.bad.join('、'))}`,3500);}
   else if(act==='opp6set'){const o=RECENT6[i];if(o){S.opp6=o.slice(0,6);S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}}
   else if(act==='guideok'){S.guideDone=true;rerender();}
   else if(act==='pedit'){PARTY_OPEN=PARTY_OPEN===i?null:i;renderParty();}
@@ -73,7 +81,8 @@ document.addEventListener('click',ev=>{
   else if(act==='draftdel'){S.turnDraft=null;rerender();}
   else if(act==='covpick'){const o=coveragePicks()[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();toast(`選出を ${esc(nm(S.team[o.slots[0]].species))}先発・${o.slots.slice(1).map(i=>esc(nm(S.team[i].species))).join('・')} にしました`,2500);}}
   else if(act==='pickopt'){const pr=pickResult(),o=pr&&pr.pickWin&&pr.pickWin[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();toast(`選出を ${esc(nm(S.team[o.slots[0]].species))}先発・${o.slots.slice(1).map(i=>esc(nm(S.team[i].species))).join('・')} にしました`,2500);}}
-  else if(act==='nextgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';rerender();}
+  // 次の対戦へ: 前の相手の6匹は消す(同じ相手なら「名前でまとめて入れる」の「最近当たった6匹」から1回で戻せる)
+  else if(act==='nextgame'){S.battle=null;S.pick=null;S.hist=[];S.opp6=Array(6).fill(null);S.sampleOpp=false;S.pickAt=null;save();location.hash='#pick';rerender();setTimeout(()=>{const i=$('bulkInline');if(i)i.scrollIntoView({block:'center'});},100);}
   else if(act==='flipres'){const B2=S.battle;B2.over=B2.over==='win'?'lose':'win';if(!B2.recDeleted)saveRecord(B2.over,false);rerender();}
   else if(act==='setres'){const B2=S.battle;B2.over=el.dataset.v;saveRecord(B2.over,false);rerender();}
   else if(act==='delrec'){const B2=S.battle;S.records=(S.records||[]).filter(r=>r.id!==B2.recId);B2.recId=null;B2.recDeleted=true;rerender();}
@@ -227,6 +236,12 @@ document.addEventListener('input',ev=>{
 });
 // 押せる箱(パーティのカードなど)は、Enter・スペースでも押せるようにする
 document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('[role="button"][data-act]')){ev.preventDefault();ev.target.click();}});
+// 相手の6匹を入れたら、おすすめの選出が見えるところへ送る
+function scrollToPick(){setTimeout(()=>{const h=[...document.querySelectorAll('#v-pick h2')].find(x=>/あなたの選出/.test(x.textContent));if(h)h.scrollIntoView({behavior:SMOOTH(),block:'start'});},80);}
+// 相手の6匹の欄で「完了」を押したら入れる
+document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&!ev.isComposing&&ev.target&&ev.target.id==='bulkInline'){ev.preventDefault();const b=document.querySelector('[data-act="bulkinline"]');if(b)b.click();}});
+// 数字の欄を押したら中身を全部選ぶ(そのまま打てば入れ替わる。消す手間を省く)
+document.addEventListener('focusin',ev=>{const t=ev.target;if(t&&t.tagName==='INPUT'&&t.type==='number'&&t.select)setTimeout(()=>{try{t.select();}catch(e){}},0);});
 // ターンの結果: 相手のHPで「次へ」を押すと自分のHPへ、自分のHPで「完了」を押すと記録する
 document.addEventListener('keydown',ev=>{if(ev.key!=='Enter'||ev.isComposing||formKind!=='turn')return;const id=ev.target&&ev.target.id;
   if(id==='tOA'){const n=$('tMA');if(n){ev.preventDefault();n.focus();n.select&&n.select();}}else if(id==='tMA'){const b=document.querySelector('[data-act="tsave"]');if(b){ev.preventDefault();b.click();}}});

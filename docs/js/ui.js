@@ -50,7 +50,7 @@ function openBulk(){formKind='bulk';$('fmT').textContent='相手の6匹をまと
 let RECENT6=[];
 function bulkPreview(){const r=bulkParse($('bulkT').value);$('bulkP').innerHTML=r.list.map(x=>`<span class="chip">${esc(nm(x))}</span>`).join('')+(r.bad.length?`<span class="note" style="margin:0">わからない: ${esc(r.bad.join(' '))}</span>`:'');}
 function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fErr').textContent='ポケモンの名前を読み取れませんでした';return;}
-  S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}
+  S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();if(typeof scrollToPick==='function')scrollToPick();}
 const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});
   return pool.map(k=>({id:k,label:mvn(k),right:(sh[k]?`<small class="note" style="margin:0">使用率 ${pctTxt(sh[k])}</small> `:'')+tchip(D.moves[k].type),key:kata(mvn(k))+' '+k,w:sh[k]||0})).sort((a,b)=>b.w-a.w||a.label.localeCompare(b.label,'ja'));};

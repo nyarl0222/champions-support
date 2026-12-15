@@ -121,7 +121,7 @@ function rangeLine(n,w){
   const z=1.96,ph=w/n,den=1+z*z/n,c=(ph+z*z/(2*n))/den,h=z*Math.sqrt(ph*(1-ph)/n+z*z/(4*n*n))/den;
   const lf=[];for(let i=1;i<1000;i++){const x=i/1000;lf.push([x,w*Math.log(x)+(n-w)*Math.log(1-x)]);}
   const mx=Math.max(...lf.map(v=>v[1]));let a=0,t=0;for(const [x,l] of lf){const f=Math.exp(l-mx);t+=f;if(x>=GOAL)a+=f;}
-  return `<p class="note" style="margin:2px 0">本当の勝率の幅(95%): ${pctTxt(Math.max(0,c-h))}〜${pctTxt(Math.min(1,c+h))} ・ 目標(${pctTxt(GOAL)})以上の見込み ${pctTxt(t?a/t:0)}</p>`;
+  return `<p class="note" style="margin:2px 0">${tl('本当の勝率の幅')}(95%): ${pctTxt(Math.max(0,c-h))}〜${pctTxt(Math.min(1,c+h))} ・ 目標(${pctTxt(GOAL)})以上の見込み ${pctTxt(t?a/t:0)}</p>`;
 }
 // くわしい戦績: おすすめどおりの試合とそうでない試合、勝ち方・負け方、パーティ別・月別、苦手な相手への先発
 function recDetails(R,tough){

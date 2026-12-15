@@ -13,6 +13,7 @@ function renderParty(){
    <label class="f">性格<select data-sel="tnat" data-i="${i}">${Object.keys(D.natures).map(k=>`<option value="${k}" ${t.nature===k?'selected':''}>${esc(natLabel(k))}</option>`).join('')}</select></label>
    <label class="f">持ち物<button class="pickbtn" data-act="titem" data-i="${i}">${esc(itn(t.item))}</button></label>
    ${megas.length?`<label class="f">メガシンカ<select data-sel="tmega" data-i="${i}"><option value="">しない</option>${megas.map(k=>`<option value="${k}" ${t.mega===k?'selected':''}>${esc(nm(k))}</option>`).join('')}</select></label>`:''}</div>
+   <p class="note" style="margin:4px 0 0">能力ポイント: 1つの能力に0〜32、合計66まで。カードでは H=HP・A=こうげき・B=ぼうぎょ・C=とくこう・D=とくぼう・S=すばやさ の後ろに数字で出します。</p>
    <div class="sps">${STATS.map(k=>`<label>${SL[k]}<input type="number" inputmode="numeric" min="0" max="32" value="${t.sp[k]||0}" data-spi="${i}" data-k="${k}" aria-label="${SLN[k]}の能力ポイント"></label>`).join('')}</div>
    ${t.mega?`<div class="mega"><span>メガシンカ後: <b>${esc(nm(t.mega))}</b></span><span class="row" style="gap:4px">${types(t.mega)}<span class="badge">特性 ${esc(abName(sp(t.mega).ab[0]))}</span></span></div>`:''}
    <div class="stats" id="stats-${i}">能力ポイント 合計 ${tot}/66 ・ 実数値${t.mega?'(メガシンカ後)':''} ${STATS.map(k=>SL[k]+statOf(t,form,k)).join(' ')}</div>${bad?'<p class="warn">能力ポイントは1つ32まで、合計66までです。</p>':''}
