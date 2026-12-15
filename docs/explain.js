@@ -375,6 +375,9 @@
     if (ctx.view === 'battle' && ctx.battle && ctx.battle.cands && ctx.battle.cands.length) r = this.battle(q, n, ent, ctx.battle);
     else if (ctx.view === 'pick' && ctx.pick && ctx.pick.mons && ctx.pick.mons.length) r = this.pick(q, n, ent, ctx.pick);
     if (!r) r = this.general(q, n, ent, ctx);
+    // 名前らしい言葉があるのに見つからないときは、このレギュレーションにいないかもしれないと伝える
+    if (!r) { const runs = (String(q).replace(COMMON_WORDS, ' ').match(/[ァ-ヴー]{3,}/g) || []).filter(x => !/ダメージ|タイプ|パーティ/.test(x));
+      if (runs.length && !ent.all.length) r = {html: p(`「${esc(runs[0])}」は、このアプリのデータ(いまのレギュレーションで使えるポケモン・技・持ち物)に見つかりませんでした。名前の書きまちがいか、いまは使えないものかもしれません。`), chips: this.defaultChips(ctx)}; }
     if (!r) r = {html: p('ごめんなさい、聞きたいことを読み取れませんでした。ポケモンや技の名前を入れるか、下のボタンから選んでください。') + this.helpList(ctx), chips: this.defaultChips(ctx)};
     return out(r);
   };
@@ -430,6 +433,21 @@
       if (ent.moves.length) { const r = T.calc(sp, sp2, ent.moves[0]); if (r) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>`) + list([fmt(r, ent.moves[0])]) + mini(`${esc(this.sn(sp))}(${esc(r.a)})/ ${esc(this.sn(sp2))}(${esc(r.b)})。天気・フィールド・能力変化なしの計算です。`), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`, `${this.sn(sp)}と${this.sn(sp2)}どっちが速い?`]}; }
       const b = T.best(sp, sp2, 3);
       if (b.length) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>(よく使う技のうち、よく効く順)`) + list(b.map(x => fmt(x, x.mid))) + mini('天気・フィールド・能力変化なしの計算です。技の名前も入れると、その技だけ計算します。'), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`]};
+    }
+    // どっちが強い: 2匹のよくある型どうしの1対1
+    if (T && sp && sp2 && /どっち|どちら|強い|つよい|勝つ|かつ|有利|対面/.test(q) && !/素早|すばや|速い|はやい/.test(q)) {
+      const d = T.duel(sp, sp2), a = this.sn(sp), b = this.sn(sp2);
+      const ver = d.win >= 1 ? `<b>${esc(a)}</b> が有利です` : d.win === 0.5 ? '五分です(素早さが同じ)' : `<b>${esc(b)}</b> が有利です`;
+      return {html: p(`1対1なら ${ver}。`) + list([`${esc(a)} は ${d.nA < 99 ? `${d.nA}発` : 'なかなか'}で倒せる(${esc(this.mn(d.off.m || ''))})`, `${esc(b)} は ${d.nB < 99 ? `${d.nB}発` : 'なかなか'}で倒せる(${esc(this.mn(d.def.m || ''))})`, d.first === 1 ? `${esc(a)} が先に動く` : d.first === 0 ? `${esc(b)} が先に動く` : '素早さは同じ']) + mini('よくある型どうしのダメージ計算だけの見方です(交代・積み技・持ち物の発動は入っていません)。'), chips: [`${a}と${b}どっちが速い?`, `${a}から${b}へは?`]};
+    }
+    // 型: よくある型を3つまで(持ち物・性格と振り方・技)
+    if (sp && /型|かた|セット|構成|持ち物|もちもの|振り|ふり|調整/.test(q) && !/弱点|相性/.test(q) && this.CF) {
+      const post = this.CF.setPosterior({species: sp, moves: [], item: null, itemGone: false, ability: null, canMega: true}) || [];
+      if (post.length) { mem.species = sp;
+        const one = x => { const k = x.set, it = (k.items || []).slice().sort((a, b) => b[1] - a[1])[0], sp0 = (k.spreads || [])[0], mv = (k.moves || []).slice().sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m]) => this.mn(m));
+          const v = sp0 ? sp0[1] : null, L = v ? v.map((n, i) => n ? 'HABCDS'[i] + n : '').filter(Boolean).join(' ') : '';
+          return `<b>${Math.round(x.p * 100)}%</b> ${esc(it ? this.inm(it[0]) : '')}${sp0 && this.D.natures[sp0[0]] ? ` ・ ${esc(this.D.natures[sp0[0]].ja)} ${esc(L)}` : ''}<br><small>${esc(mv.join('・'))}</small>`; };
+        return {html: p(`<b>${esc(this.sn(sp))}</b>のよくある型(上位勢の使用率から):`) + list(post.slice(0, 3).map(one)), chips: [`${this.sn(sp)}の弱点は?`, `${this.sn(sp)}の対策は?`]}; }
     }
     // 素早さくらべ: 2匹とも最速・準速・無振りで
     if (sp && sp2 && /素早|すばや|スバヤ|速い|はやい|ハヤイ|遅い|おそい|先に動|抜け|ぬけ/.test(q + n)) {

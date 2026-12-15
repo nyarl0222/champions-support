@@ -33,6 +33,12 @@ function openOppSlot(i){
   });
 }
 // 名前をまとめて入れる(「ガブリアス カイリュー …」「ガブ、カイリュ」など。名前の前半だけでもよい)
+// 読み取れなかった名前に近いポケモン(打ちまちがい用。カタカナで2文字までの違い)
+function nearName(tok){const a=Explainer.kata(tok);if(a.length<2)return null;let best=null,bd=99;
+  const dist=(x,y)=>{const m=x.length,n=y.length;if(Math.abs(m-n)>2)return 99;let p=[...Array(n+1).keys()];for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(x[i-1]===y[j-1]?0:1));p=c;}return p[n];};
+  for(const [k,s] of Object.entries(D.species)){if(s.mega||s.battleOnly)continue;const d=dist(a,Explainer.kata(s.ja));if(d<bd){bd=d;best=k;}}
+  return bd<=Math.min(2,Math.ceil(a.length/3))?best:null;}
+const badText=bad=>bad.map(x=>{const n=nearName(x);return n?`${x}(もしかして ${nm(n)}?)`:x;}).join('、');
 function bulkParse(txt){
   const toks=String(txt||'').split(/[\s,、，・\/／\n]+/).map(x=>x.trim()).filter(Boolean),out=[],bad=[];
   for(const tk of toks){let id=X.entities(tk).species[0]||X.speciesPrefix(Explainer.kata(tk));
@@ -49,7 +55,8 @@ function openBulk(){formKind='bulk';$('fmT').textContent='相手の6匹をまと
   openLayer('form');setTimeout(()=>$('bulkT').focus(),80);}
 let RECENT6=[];
 function bulkPreview(){const r=bulkParse($('bulkT').value);$('bulkP').innerHTML=r.list.map(x=>`<span class="chip">${esc(nm(x))}</span>`).join('')+(r.bad.length?`<span class="note" style="margin:0">わからない: ${esc(r.bad.join(' '))}</span>`:'');}
-function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fErr').textContent='ポケモンの名前を読み取れませんでした';return;}
+function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fErr').textContent='ポケモンの名前を読み取れませんでした'+(r.bad.length?`: ${badText(r.bad)}`:'');return;}
+  if(r.bad.length)setTimeout(()=>toast(`読み取れなかった名前: ${esc(badText(r.bad))}`,4500),300);
   S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();if(typeof scrollToPick==='function')scrollToPick();}
 const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});

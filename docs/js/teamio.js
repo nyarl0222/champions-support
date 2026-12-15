@@ -71,11 +71,13 @@ function openExport(){formKind='exp';$('fmT').textContent='Showdown形式で書�
   openLayer('form');}
 
 // ---------- AIに聞く ----------
-let CHAT=[];
+let CHAT=(()=>{try{return JSON.parse(sessionStorage.getItem('chat')||'[]');}catch(e){return [];}})();
 function view(){const h=location.hash.slice(1);return ['party','pick','battle'].includes(h)?h:(S.battle?'battle':'pick');}
 function drawChat(chips){
   $('chatLog').innerHTML=CHAT.map(m=>m.u?`<div class="msg u">${esc(m.u)}</div>`:`<div class="msg a">${m.a}</div>`).join('');
-  $('chatChips').innerHTML=(chips||[]).map(c=>`<button class="chip" data-act="cask" data-q="${esc(c)}">${esc(c)}</button>`).join('');
+  $('chatChips').innerHTML=(chips||[]).map(c=>`<button class="chip" data-act="cask" data-q="${esc(c)}">${esc(c)}</button>`).join('')+(CHAT.length>6?'<button class="chip" data-act="chatclear">会話を消す</button>':'');
+  // 直近の会話は端末に残す(アプリを開き直しても続きから聞ける)
+  try{sessionStorage.setItem('chat',JSON.stringify(CHAT.slice(-20)));}catch(e){}
   const L=$('chatLog');L.scrollTop=L.scrollHeight;
 }
 // 「AIに聞く」で使う計算。対戦の外でも、ダメージ・素早さ・対策・パーティの弱点・設置技を答えられるように
@@ -86,6 +88,7 @@ const CHAT_TOOLS={
   setText(x){const s=x.s.spec,n=D.natures[s.nature],v=s.sp||{},L=['hp','atk','def','spa','spd','spe'].map((k,i)=>v[k]?'HABCDS'[i]+v[k]:'').filter(Boolean).join(' ');return `${x.mine?'あなたの型':'よくある型'}: ${n?n.ja:''}${L?' '+L:''}${s.item?' @'+itn(s.item):''}`;},
   calc(a,b,mid){const A=this.side(a),Bd=this.side(b),h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{lo:h.min,hi:h.max,ko:h.ko,acc:h.acc,a:this.setText(A),b:this.setText(Bd)}:null;},
   best(a,b,n){const A=this.side(a),Bd=this.side(b);return A.mv.map(mid=>{const h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{mid,lo:h.min,hi:h.max,ko:h.ko}:null;}).filter(x=>x&&x.hi>0).sort((x,y)=>y.hi-x.hi).slice(0,n||3);},
+  duel(a,b){const A=this.side(a),Bd=this.side(b);return AN.duel({s:A.s,mv:A.mv},{s:Bd.s,mv:Bd.mv});},
   counters(sid){const o=AN.oppSide(sid);return AN.mySide(S.team).map(a=>({species:a.t.species,d:AN.duel(a,o)}));},
   hazard(mid,sid){const ty=sp(sid).types,hp=RU.grounded('op',{species:sid,hp:1,vol:[]},null);
     if(mid==='stealthrock'){const e=RU.eff('Rock',ty);return{pct:12.5*e,e};}if(mid==='spikes')return{pct:hp?12.5:0,note:hp?'1回なら1/8。2回で1/6、3回で1/4':'浮いているので受けない'};if(mid==='toxicspikes')return{pct:0,note:hp?'どく(2回まくと もうどく)。どくタイプが出ると消える':'浮いているので受けない'};if(mid==='stickyweb')return{pct:0,note:hp?'すばやさ -1':'浮いているので受けない'};return null;},
