@@ -61,6 +61,11 @@ document.addEventListener('click',ev=>{
   else if(act==='guidebattle'){S.guideBattle=true;save();rerender();}
   else if(act==='guideturn'){S.guideTurn=true;save();drawTurnForm();}
   else if(act==='chatclear'){CHAT=[];try{sessionStorage.removeItem('chat');}catch(e){}X.mem={};const c=chatCtx();CHAT.push({a:X.help(c)});drawChat(X.defaultChips(c));}
+  else if(act==='recopen')openRecord(el.dataset.id);
+  else if(act==='recmemo'){const r=(S.records||[]).find(x=>x.id===(formCtx&&formCtx.recId));if(r){r.memo=($('recMemo').value||'').slice(0,500);save();toast('メモを保存しました',1800);}}
+  else if(act==='recfilter'){REC_FILTER=el.dataset.v||null;REC_ALL=false;rerender();}
+  else if(act==='recall'){REC_ALL=!REC_ALL;rerender();}
+  else if(act==='exportcsv')exportRecordsCSV();
   else if(act==='errclear'){S.errLog=[];save();openSettings();}
   else if(act==='guideagain'){S.guideDone=false;S.guideBattle=false;S.guideTurn=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
   else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);}

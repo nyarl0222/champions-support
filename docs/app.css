@@ -381,3 +381,4 @@ button,a,.chip,[data-act]{touch-action:manipulation}
 .tl{font:inherit;color:inherit;background:none;border:0;padding:0;text-decoration:underline dotted;text-underline-offset:3px;cursor:help;position:relative}
 .tl::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:40px;transform:translateY(-50%)}
 .chip.dim:not(.on){opacity:.5}
+.recrow{font:inherit;color:inherit;background:none;border:0;padding:4px 0;text-align:left;flex:1;min-height:40px;cursor:pointer}
