@@ -6,6 +6,9 @@ function startBattle(sample){
   S.battle={turn:1,weather:null,terrain:null,trickroom:false,sample:!!sample,
     me:{mons:order.map((slot,i)=>Object.assign(freshMon(S.team[slot].species),{slot,seen:i===0})),active:0,conds:{}},
     op:{mons:S.opp6.filter(Boolean).map(s=>freshMon(s)),active:null,conds:{}}};
+  // 相手の選出の予想(先発・控えを選ぶときに、ありそうな順に並べる)。並びは S.opp6 の入っている順と同じ
+  try{const r=oppPickResult();if(r)S.battle.opPred=S.battle.op.mons.map((m,i)=>({lead:r.lead[i]||0,bring:r.bring[i]||0}));}catch(e){}
+  S.battle.turnAt=Date.now();S.turnDraft=null;
 }
 function sampleBattle(){
   startBattle(true);const B=S.battle;B.turn=3;
@@ -13,8 +16,11 @@ function sampleBattle(){
   if(oi>=0){B.op.active=oi;Object.assign(B.op.mons[oi],{seen:true,hp:.55,turns_in:3,moves:['earthquake'],last_move:'earthquake'});}
   Object.assign(B.me.mons[0],{hp:.62,turns_in:3});
 }
-function pushHist(){const B=S.battle;if(!B)return;S.hist=(S.hist||[]).concat(JSON.stringify(B)).slice(-15);}
-function undo(){if(!S.hist||!S.hist.length)return;const B=S.battle;if(B&&B.recId)S.records=(S.records||[]).filter(r=>r.id!==B.recId);S.battle=JSON.parse(S.hist.pop());}
+// 「1つ戻す」の控え。tag をつけた手直し(能力変化のボタンを続けて押すなど)は、4秒以内なら1つにまとめる
+function pushHist(tag){const B=S.battle;if(!B)return;const now=Date.now();
+  if(tag&&S.histTag===tag&&now-(S.histAt||0)<4000){S.histAt=now;return;}
+  S.histTag=tag||null;S.histAt=now;S.hist=(S.hist||[]).concat(JSON.stringify(B)).slice(-20);}
+function undo(){if(!S.hist||!S.hist.length)return;S.histTag=null;const B=S.battle;if(B&&B.recId)S.records=(S.records||[]).filter(r=>r.id!==B.recId);S.battle=JSON.parse(S.hist.pop());}
 
 // ---------- 対戦の結果(シングルは3対3: どちらかの3匹が全部倒れたら終わり) ----------
 const BRING=3;
@@ -35,8 +41,10 @@ function makeRecord(B,result,auto){
     my:B.me.mons.map(m=>({s:S.team[m.slot].species,mega:m.mega?m.species:null,hp:r2(m.hp),out:!!m.seen})),
     op6:S.opp6.filter(Boolean),opLead:B.opLead||null,
     op:opShown(B).map(m=>({s:m.base||m.species,mega:m.mega?m.species:null,hp:r2(m.hp),moves:m.moves.slice(),item:m.item||null,ability:m.ability||null})),
-    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40)};
+    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40),first:firstKO(B)};
 }
+// 先に1匹倒したのはどちらか('me' = 自分が先に倒した、'op' = 先に倒された)。対戦の流れの記録から
+function firstKO(B){for(const e of B.log||[]){const t=e.s||'';if(/たおされた/.test(t))return 'op';if(/たおした/.test(t))return 'me';}return null;}
 function saveRecord(result,auto){const B=S.battle;const r=makeRecord(B,result,auto);B.recId=r.id;B.recDeleted=false;S.records=(S.records||[]).filter(x=>x.id!==r.id).concat(r).slice(-300);askPersist();return r;}
 // 戦績はこの端末の中だけにあるので、ブラウザに「消さないで」と頼む(空き容量が少ないときに、ブラウザが勝手に消さないように)
 function askPersist(){try{if(navigator.storage&&navigator.storage.persist&&!S.persistAsked){S.persistAsked=true;navigator.storage.persist().then(ok=>{S.persisted=!!ok;save();}).catch(()=>{});}}catch(e){}}
@@ -91,10 +99,48 @@ function recordsBox(){
     <div class="row" style="justify-content:space-between"><b style="font-size:22px">${pctTxt(rate)}</b><span class="note" style="margin:0">${n}戦 ${w}勝${n-w}敗 ・ 目標 ${pctTxt(GOAL)}</span></div>${bar}
     <p class="note" style="margin:4px 0">最近${last.length}戦: ${pctTxt(W(last)/last.length)}${follow!=null?` ・ おすすめ1位を選んだ割合 ${pctTxt(follow)}(${dec.length}回)`:''}</p>
     ${tbl('先発ごとの勝率',lead)}${tbl('選出したポケモンごとの勝率',mine)}${tbl('相手が出してきたポケモン(勝率が低い順・3戦以上)',tough)}
-    ${trendBox(R)}${backupNote()}
+    ${rangeLine(n,w)}${trendBox(R)}${backupNote()}${recDetails(R,tough)}
     <h4>最近の対戦</h4>${recent}
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="exportrec">記録を書き出す</button><button class="btn sm" data-act="exportrecgh">夜の分析用に書き出す</button><button class="btn sm" data-act="importrec">取り込む</button><button class="btn sm" data-act="clearrec">全部消す</button></div>
     <p class="note">記録はこの端末にだけ保存されます。「書き出す」でコピーしたものを貼れば、Claude と一緒に分析できます。「夜の分析用に書き出す」でダウンロードしたファイルを GitHub の pipeline/records に置くと、実際に当たった相手で、夜の自己対戦・パーティの分析・選出の学習をします。「取り込む」で、ほかの端末で書き出した記録をまとめられます。</p></div>`;
+}
+// 勝率の幅: 戦数が少ないうちは勝率が大きくぶれるので、95%の幅と、目標以上の見込み(一様な事前分布のベータ分布)
+function rangeLine(n,w){
+  if(n<3)return '';
+  const z=1.96,ph=w/n,den=1+z*z/n,c=(ph+z*z/(2*n))/den,h=z*Math.sqrt(ph*(1-ph)/n+z*z/(4*n*n))/den;
+  const lf=[];for(let i=1;i<1000;i++){const x=i/1000;lf.push([x,w*Math.log(x)+(n-w)*Math.log(1-x)]);}
+  const mx=Math.max(...lf.map(v=>v[1]));let a=0,t=0;for(const [x,l] of lf){const f=Math.exp(l-mx);t+=f;if(x>=GOAL)a+=f;}
+  return `<p class="note" style="margin:2px 0">本当の勝率の幅(95%): ${pctTxt(Math.max(0,c-h))}〜${pctTxt(Math.min(1,c+h))} ・ 目標(${pctTxt(GOAL)})以上の見込み ${pctTxt(t?a/t:0)}</p>`;
+}
+// くわしい戦績: おすすめどおりの試合とそうでない試合、勝ち方・負け方、パーティ別・月別、苦手な相手への先発
+function recDetails(R,tough){
+  if(R.length<3)return '';
+  const W=L=>L.filter(r=>r.result==='win').length,wl=L=>L.length?`${pctTxt(W(L)/L.length)} <small class="note" style="margin:0">${W(L)}勝${L.length-W(L)}敗</small>`:'-';
+  const row=(k,L)=>`<div class="thr"><span>${k}</span><b>${wl(L)}</b></div>`;
+  let h='';
+  // おすすめ1位どおりに動いた試合と、1回でも1位以外を選んだ試合
+  const dv=r=>(r.dec||[]).filter(d=>!d.forced&&d.rank>1).length,withDec=R.filter(r=>(r.dec||[]).some(d=>!d.forced));
+  if(withDec.length>=2){const fol=withDec.filter(r=>!dv(r)),dev=withDec.filter(r=>dv(r));
+    h+=`<h4>おすすめどおりに動いたか</h4>${row('全部おすすめ1位',fol)}${row('1位以外も選んだ',dev)}`;
+    const dl=R.filter(r=>r.result==='lose').flatMap(r=>(r.dec||[]).filter(d=>!d.forced&&d.rank>1));
+    if(dl.length)h+=`<p class="note">負けた試合で1位以外を選んだターン: ${dl.slice(-5).map(d=>`${esc(d.pick)}(1位は${esc(d.top)})`).join('、')}</p>`;}
+  // 先に倒したか・倒されたか、負けたときに倒せた数
+  const fk=R.filter(r=>r.first);
+  if(fk.length>=2)h+=`<h4>勝ち方・負け方</h4>${row('先に1匹倒した試合',fk.filter(r=>r.first==='me'))}${row('先に1匹倒された試合',fk.filter(r=>r.first==='op'))}`;
+  const lost=R.filter(r=>r.result==='lose');
+  if(lost.length>=2){const c=[0,1,2].map(k=>lost.filter(r=>(r.kos||0)===k).length);h+=`${fk.length>=2?'':'<h4>負け方</h4>'}<p class="note">負けた${lost.length}戦で倒せた数: 0匹 ${c[0]}戦 ・ 1匹 ${c[1]}戦 ・ 2匹(あと1匹) ${c[2]}戦</p>`;}
+  // パーティ別・月別
+  const grp=f=>{const m=new Map();for(const r of R){const k=f(r);if(!k)continue;if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return [...m.entries()];};
+  const teams=grp(r=>(r.team||[]).slice().sort().join());
+  if(teams.length>=2)h+=`<h4>パーティ別</h4>${teams.sort((a,b)=>b[1].length-a[1].length).slice(0,5).map(([k,L])=>row(esc(k.split(',').map(nm).join('・')),L)).join('')}`;
+  const months=grp(r=>String(r.at||'').slice(0,7));
+  if(months.length>=2)h+=`<h4>月別</h4>${months.sort().reverse().slice(0,6).map(([k,L])=>row(esc(k.replace('-','年')+'月'),L)).join('')}`;
+  // 苦手な相手に、どの先発で勝てているか
+  const tips=tough.slice(0,3).map(t=>{const L=R.filter(r=>(r.op||[]).some(x=>x.s===t.k)),m=new Map();for(const r of L){const k=r.my[0]&&r.my[0].s;if(!k)continue;if(!m.has(k))m.set(k,[]);m.get(k).push(r);}
+    const best=[...m.entries()].filter(([,x])=>x.length>=2).sort((a,b)=>W(b[1])/b[1].length-W(a[1])/a[1].length)[0];
+    return best&&W(best[1])>0?`<div class="thr"><span>${esc(nm(t.k))}には</span><b>${esc(nm(best[0]))}先発 ${W(best[1])}勝${best[1].length-W(best[1])}敗</b></div>`:'';}).join('');
+  if(tips)h+=`<h4>苦手な相手に勝てている先発</h4>${tips}`;
+  return h?`<details data-keep="recmore" ${kopen('recmore')}><summary>くわしい戦績</summary>${h}</details>`:'';
 }
 // 勝率の移り変わり(10戦ごと)。目標の70%に近づいているか
 function trendBox(R){

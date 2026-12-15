@@ -24,7 +24,7 @@ const oppItems=()=>{const rc=recentOpp();return Object.keys(D.species).filter(k=
 function openOppSlot(i){
   openSheet(`相手の${i+1}匹目(最近当たった・よく見る順)`,oppItems(),k=>{
     if(S.sampleOpp){S.opp6=Array(6).fill(null);S.sampleOpp=false;}
-    S.opp6[i]=k;S.pick=null;rerender();
+    if(!S.opp6.some(Boolean))S.pickAt=Date.now();S.opp6[i]=k;S.pick=null;rerender();
     const nx=S.opp6.findIndex((x,j)=>!x&&j>i),nx2=nx>=0?nx:S.opp6.findIndex(x=>!x);
     if(nx2>=0)setTimeout(()=>openOppSlot(nx2),320);
   });
@@ -39,10 +39,15 @@ function bulkParse(txt){
 }
 function openBulk(){formKind='bulk';$('fmT').textContent='相手の6匹をまとめて入れる';
   $('fmB').innerHTML=`<div class="frm"><p class="note">名前を空白か「、」で区切って入れます。名前の前半だけ(ガブ、カイリュ など)でも、ひとつに決まれば読み取ります。</p><textarea id="bulkT" rows="4" style="width:100%;font-size:16px;line-height:1.5;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px" placeholder="例: ガブリアス カイリュー サーフゴー ヒードラン アシレーヌ グソクムシャ"></textarea><div id="bulkP" class="chips"></div><p class="warn" id="fErr"></p><button class="btn pri" data-act="bulkgo">この6匹にする</button></div>`;
+  // 最近の対戦で当たった6匹(同じ組は1つに)。押すと、そのまま入れる
+  const seen=new Set(),recent=[];for(const r of (S.records||[]).slice().reverse()){const o=(r.op6||[]).filter(x=>sp(x));if(o.length<6)continue;const k=o.slice().sort().join();if(seen.has(k))continue;seen.add(k);recent.push(o);if(recent.length>=5)break;}
+  RECENT6=recent;
+  if(recent.length)$('fmB').querySelector('.frm').insertAdjacentHTML('beforeend',`<h4 style="margin:6px 0 0">最近当たった6匹</h4>${recent.map((o,j)=>`<button class="pickbtn" data-act="opp6set" data-i="${j}" style="width:100%">${esc(o.map(nm).join('・'))}</button>`).join('')}`);
   openLayer('form');setTimeout(()=>$('bulkT').focus(),80);}
+let RECENT6=[];
 function bulkPreview(){const r=bulkParse($('bulkT').value);$('bulkP').innerHTML=r.list.map(x=>`<span class="chip">${esc(nm(x))}</span>`).join('')+(r.bad.length?`<span class="note" style="margin:0">わからない: ${esc(r.bad.join(' '))}</span>`:'');}
 function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fErr').textContent='ポケモンの名前を読み取れませんでした';return;}
-  S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;closeForm();rerender();buzz();}
+  S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}
 const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});
   return pool.map(k=>({id:k,label:mvn(k),right:(sh[k]?`<small class="note" style="margin:0">使用率 ${pctTxt(sh[k])}</small> `:'')+tchip(D.moves[k].type),key:kata(mvn(k))+' '+k,w:sh[k]||0})).sort((a,b)=>b.w-a.w||a.label.localeCompare(b.label,'ja'));};
@@ -88,7 +93,8 @@ function openForm(kind){
   $('fmT').textContent=kind==='def'?'自分の攻撃を記録':kind==='off'?'相手の攻撃を記録':'行動順を記録';
   $('fmB').innerHTML=`<div class="frm">${h}</div>`;openLayer('form');
 }
-function closeForm(){const wasTurn=formKind==='turn';if(wasTurn)finishMyMove();closeLayer('form');formKind=null;formCtx=null;if(wasTurn)rerender();}
+function closeForm(){const wasTurn=formKind==='turn';if(wasTurn){saveTurnDraft(true);finishMyMove();}closeLayer('form');formKind=null;formCtx=null;
+  if(wasTurn){rerender();if(draftOk())toast('ターンの結果を入れずに閉じました <button data-act="reform">入れ直す</button>',4000);}}
 function snapshot(kind,extra){
   const me=myActive(),op=oppActive();
   const o=Object.assign({kind,tol:PREF.hpTol==='exact'?1:3,tolHP:PREF.hpTol==='exact'?1:2,me:slotSpec(S.team[me.slot],me),opSpecies:op.species,opBoosts:Object.assign({},op.boosts),opStatus:op.status||'',field:fieldNow()},extra);

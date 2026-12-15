@@ -25,7 +25,7 @@ function renderParty(){
   <div class="cards">${S.team.map(card).join('')}</div>
   <details class="box" data-keep="pmanage" ${kopen('pmanage')}><summary>パーティの管理 <small class="note" style="margin:0">読み込み・書き出し・保存</small></summary>
    <div class="tools">
-    <h4 style="margin-top:4px">Showdown形式</h4><div class="row"><button class="btn sm" data-act="imp">読み込む</button><button class="btn sm" data-act="exp">書き出す</button></div>
+    <h4 style="margin-top:4px">Showdown形式</h4><div class="row"><button class="btn sm" data-act="imp">読み込む</button><button class="btn sm" data-act="exp">書き出す</button><button class="btn sm" data-act="shareurl">URLで共有</button></div>
     ${savedTeamsBox()}
     <h4>夜の分析(GitHub の pipeline/teams)</h4><div class="row"><button class="btn sm" data-act="expnotes">夜の分析用に書き出す</button><button class="btn sm" data-act="impnotes">メモを取り込む</button></div>
     <h4>そのほか</h4><label class="ck"><input type="checkbox" data-sel="onemega" ${oneMegaOn()?'checked':''}>選出でメガストーン持ちは1匹まで(メガシンカは1回の対戦で1匹だけ)</label>

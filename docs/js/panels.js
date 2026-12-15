@@ -26,7 +26,7 @@ function sideBox(side){
     body=`<div class="who"><span class="nm">${esc(nm(a.species))}</span><span>${typesNowHtml(a)}</span></div>${tags.length?`<p class="note" style="margin:2px 0">${esc(tags.join('・'))}</p>`:''}${known.map(k=>`<p class="note" style="margin:2px 0">${esc(k)}</p>`).join('')}${megaLine}${megaToggle?`<div class="chips" style="margin-top:6px">${megaToggle}</div>`:''}
     <div class="hpbar"><i id="hpb-${side}" style="width:${a.hp*100}%;background:${hpCol(a.hp)}"></i></div>
     <div class="hp"><input type="range" min="0" max="${mx}" step="1" value="${cur}" data-hp="${side}" aria-label="HP"><span class="hpn"><input type="number" inputmode="numeric" min="0" max="${mx}" value="${cur}" data-hpn="${side}" aria-label="HPを数字で入れる">${isOp?'%':'/'+mx}</span></div>
-    ${isOp?`${lock}<h4>使ってきた技</h4><div class="chips">${a.moves.map(m=>`<button class="chip" data-act="unmove" data-id="${esc(m)}" aria-label="${esc(mvn(m))}を外す">${esc(mvn(m))} <small>×</small></button>`).join('')}<button class="chip" data-act="addmove">＋ 技を追加</button></div>${setBox(a)}${inferBox(a)}`:threatList()}
+    ${isOp?`${predBox()}${lock}<h4>使ってきた技</h4><div class="chips">${a.moves.map(m=>`<button class="chip" data-act="unmove" data-id="${esc(m)}" aria-label="${esc(mvn(m))}を外す">${esc(mvn(m))} <small>×</small></button>`).join('')}<button class="chip" data-act="addmove">＋ 技を追加</button></div>${setBox(a)}${inferBox(a)}`:threatList()}
     <details class="fix" data-keep="fix-${side}" ${kopen('fix-'+side)}><summary>状態・持ち物・特性を直す${fixSum?` <small>${fixSum}</small>`:''}</summary>
     <p class="note" style="margin-top:0">ふつうはターンの結果から自動で入ります。違っていたときだけ直してください。</p>
     <div class="grid2"><label class="f">状態異常<select data-sel="status" data-s="${side}"><option value="">なし</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${a.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
@@ -39,6 +39,14 @@ function sideBox(side){
   }else body='<p class="note">場に出ているポケモンを押してください</p>';
   const faint=isOp&&a&&a.hp<=0;
   return `<div class="box panel" id="box-${side}">${faint?'<p class="warn" style="margin-top:0">次に出てきた相手を押してください</p>':''}<div class="lab">場に出ている${isOp?'相手':'自分'}(押すと入れ替え)</div><div class="chips ${faint?'pulse':''}">${chips}</div>${body}</div>`;
+}
+// 相手の次の行動の予想(上位3つ)と、この対戦で相手がしてきたこと(攻撃・変化技・交代の回数)
+function predBox(){
+  const P=LAST&&LAST.oppPred,B=S.battle,os=B&&B.opStyle;
+  const L=P&&P.list?P.list.slice(0,3):[];
+  const st=os&&(os.atk+os.st+os.sw)?`<p class="note" style="margin:4px 0 0">この対戦の相手: 攻撃 ${os.atk}回・変化技 ${os.st}回・交代 ${os.sw}回${os.sw>=2&&os.sw>=os.atk?'(交代が多い相手)':''}</p>`:'';
+  if(!L.length&&!st)return '';
+  return `<h4>次の行動の予想</h4>${L.map(x=>`<div class="prd"><span>${esc(x.name)}</span><span class="meter"><i style="width:${Math.round(x.p*100)}%;background:var(--acc)"></i></span><b>${pctTxt(x.p)}</b></div>`).join('')}${st}`;
 }
 function fieldBox(){
   const B=S.battle;
@@ -65,9 +73,10 @@ function renderBattle(){
   if(!B){$('bctl').innerHTML='';renderRecs();return;}
   // 終わった対戦は、この対戦の流れ(記録)だけ出す
   if(B.over||battleOver(B)){$('bctl').innerHTML=(B.log||[]).length?`<h2>この対戦の流れ</h2>${logBox()}`:'';renderRecs();return;}
+  // おすすめを先に計算する(相手の欄の「次の行動の予想」は、その結果を使う)
+  renderRecs();
   S.ui=S.ui||{};const tab=S.ui.panel||'op';
   const tabs=[['op','相手'],['me','自分'],['field','天気・場'],['log','流れ']];
   const body=tab==='op'?sideBox('op'):tab==='me'?sideBox('me'):tab==='field'?fieldBox():logBox();
   $('bctl').innerHTML=`<div class="seg" role="tablist">${tabs.map(([k,v])=>`<button role="tab" aria-selected="${k===tab}" class="${k===tab?'on':''}" data-act="panel" data-k="${k}">${v}${k==='log'&&(B.log||[]).length?` <small>${B.log.length}</small>`:''}</button>`).join('')}</div>${body}`;
-  renderRecs();
 }

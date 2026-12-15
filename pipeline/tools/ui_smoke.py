@@ -3,7 +3,8 @@
   python pipeline/tools/ui_smoke.py _site
 
 見本のパーティで、パーティの画面(分析の表)→ 選出(相手の6匹を入れる)→ 対戦を始める → 相手の先発を選ぶ →
-おすすめが出る → 「なぜ?」の説明 → 対戦を終えて記録が残る、までを動かし、ページのエラーが1つでもあれば失敗にする。
+おすすめが出る → 「なぜ?」の説明・用語の説明 → ターンの結果を入れ直す → 狭い画面・大きい文字ではみ出さない
+→ 対戦を終えて記録が残る、までを動かし、ページのエラーが1つでもあれば失敗にする。
 """
 import json
 import os
@@ -80,12 +81,72 @@ def main():
         step("対戦のおすすめ", battle)
 
         def why():
-            pg.locator('[data-act="why"]').first.click()
-            pg.wait_for_timeout(1500)
+            # その場で開く説明と、そこから「AIに聞く」で続ける
+            pg.locator('#recs [data-act="why"]').first.click()
+            pg.wait_for_timeout(800)
+            t = pg.inner_text("#recs .whyin")
+            assert len(t) > 80, "その場の説明が出ない"
+            pg.locator('#recs .whyin [data-act="whychat"]').click()
+            pg.wait_for_timeout(1200)
             t = pg.inner_text("#chat")
             assert "なぜ" in t and len(t) > 200, "説明が出ない"
             pg.keyboard.press("Escape")
+            pg.wait_for_timeout(300)
         step("なぜ?の説明", why)
+
+        def term():
+            b = pg.locator('#recs [data-act="term"]').first
+            b.click()
+            pg.wait_for_timeout(300)
+            assert pg.locator("#tip").count() == 1 and len(pg.inner_text("#tip")) > 10, "用語の説明が出ない"
+            pg.mouse.click(5, 300)
+            pg.wait_for_timeout(200)
+            assert pg.locator("#tip").count() == 0, "用語の説明が閉じない"
+        step("用語の説明", term)
+
+        def redo():
+            # 結果を入れずに閉じても、記録したあとでも、同じ入力から入れ直せる
+            pg.locator('#recs [data-act="use"][data-k="move"]').first.click()
+            pg.wait_for_timeout(1500)
+            pg.locator('[data-act="tact"]').first.click()
+            pg.wait_for_timeout(800)
+            v = pg.locator("[data-act=tact].on").first.get_attribute("data-v")
+            pg.locator('[data-act="fclose"]').first.click()
+            pg.wait_for_timeout(800)
+            pg.locator('#toast [data-act="reform"]').click()
+            pg.wait_for_timeout(1500)
+            assert pg.locator("#form.on").count() == 1, "入れ直す画面が開かない"
+            assert pg.locator(f'[data-act=tact].on[data-v="{v}"]').count() == 1, "選んだ行動が残っていない"
+            turn = pg.evaluate("() => __app.S.battle.turn")
+            pg.locator('[data-act="tsave"]').click()
+            pg.wait_for_timeout(1200)
+            pg.locator('#toast [data-act="reform"]').click()
+            pg.wait_for_timeout(1500)
+            assert pg.locator("#form.on").count() == 1, "記録したあとに入れ直せない"
+            assert pg.evaluate("() => __app.S.battle.turn") == turn, "入れ直しでターンがずれた"
+            pg.locator('[data-act="tsave"]').click()
+            pg.wait_for_timeout(1200)
+        step("ターンの結果を入れ直す", redo)
+
+        def fit():
+            # 390px の幅で、ふつうの文字と大きい文字のどちらでも、横にはみ出す部品がない(横に動かせる表の中は除く)
+            pg.set_viewport_size({"width": 390, "height": 844})
+            js = """() => { const bad = [];
+              const scrollable = e => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') return true; } return false; };
+              for (const e of document.querySelectorAll('main *')) { const r = e.getBoundingClientRect(); if (!r.width || !e.offsetParent && getComputedStyle(e).position !== 'fixed') continue;
+                if (r.right > innerWidth + 1 && !scrollable(e)) bad.push((e.className || e.tagName) + ':' + Math.round(r.right)); }
+              return bad.slice(0, 5); }"""
+            bad = []
+            for big in [False, True]:
+                pg.evaluate(f"() => document.documentElement.classList.toggle('big', {str(big).lower()})")
+                for v in ["party", "pick", "battle"]:
+                    pg.evaluate(f"() => {{ location.hash = '#{v}'; __app.rerender(); }}")
+                    pg.wait_for_timeout(1200)
+                    for x in pg.evaluate(js):
+                        bad.append(f"{v}{'(大)' if big else ''} {x}")
+            pg.evaluate("() => document.documentElement.classList.remove('big')")
+            assert not bad, "はみ出し: " + ", ".join(bad[:6])
+        step("狭い画面・大きい文字", fit)
 
         def finish():
             pg.evaluate("() => { const B = __app.S.battle; B.me.mons.forEach(m => { m.hp = 0; }); __app.rerender(); }")

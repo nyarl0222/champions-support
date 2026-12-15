@@ -266,6 +266,39 @@ function drawTurnForm(){
   }
   drawTurnHints();
   drawTurnPreview();
+  saveTurnDraft();
+}
+// ---------- 入れかけのターンの結果を残す(閉じてしまった・アプリが落ちたときに、続きから入れ直す) ----------
+const DRAFT_SEL=['opAct','swTo','forceTo','myPivotTo','first','firstManual','mega','myCh','opCh','myMiss','opMiss','myCont','opCont','myNoAct','rev','berry','trapChip','trapBranch','moveList'];
+let DRAFT_T=0;
+function saveTurnDraft(now){
+  const d=S.turnDraft;if(!d||formKind!=='turn'||!formCtx||!$('tOA'))return;
+  const c=formCtx;d.sel={};for(const k of DRAFT_SEL)if(c[k]!==undefined)d.sel[k]=JSON.parse(JSON.stringify(c[k]));
+  d.vals={tOB:$('tOB').value,tOA:$('tOA').value,tMB:$('tMB').value,tMA:$('tMA').value,tMC:!!($('tMC')&&$('tMC').checked),tOC:!!($('tOC')&&$('tOC').checked),tItem:$('tItem')?$('tItem').value:''};
+  d.touched=Object.assign({},c.touched);
+  clearTimeout(DRAFT_T);if(now)save();else DRAFT_T=setTimeout(save,600);
+}
+// 入れ直せるか: 同じターンで、そのあとに「1つ戻す」の控えが増えていない(ほかの操作をしていない)
+function draftOk(){const d=S.turnDraft,B=S.battle;return !!(d&&d.ctx&&B&&!B.over&&d.turn===B.turn&&d.histLen===(S.hist||[]).length);}
+function restoreDraft(d){
+  if(formKind!=='turn'||!formCtx)return;
+  if(d.sel)Object.assign(formCtx,JSON.parse(JSON.stringify(d.sel)));
+  drawTurnForm();
+  if(d.vals){for(const k of['tOB','tOA','tMB','tMA'])if($(k)&&d.vals[k]!=null&&d.vals[k]!=='')$(k).value=d.vals[k];
+    if($('tOR'))$('tOR').value=$('tOA').value;if($('tMR'))$('tMR').value=$('tMA').value;
+    if($('tMC'))$('tMC').checked=!!d.vals.tMC;if($('tOC'))$('tOC').checked=!!d.vals.tOC;if($('tItem')&&d.vals.tItem)$('tItem').value=d.vals.tItem;}
+  formCtx.touched=Object.assign({op:false,me:false},d.touched||{});
+  drawTurnHints();drawTurnPreview();
+}
+// 入れ直す: 記録したターンなら、その記録を取り消して入れ直す。閉じたときに入った技の効果は、戻してから入れ直す
+function reopenTurn(){
+  const d=S.turnDraft;if(!draftOk())return false;
+  // 開くと控えが新しい画面の中身で上書きされるので、先に写しをとっておく
+  const snap=JSON.parse(JSON.stringify(d)),B=S.battle;
+  if(d.saved){undo();}
+  else if(d.ctx.myKind==='move'&&!B.pendingMove){undo();const ctx=doUse(d.k,d.id);if(!ctx)return false;restoreDraft(snap);if(S.turnDraft)S.turnDraft.dismissed=false;saveTurnDraft(true);return true;}
+  Object.assign(d,{saved:false,dismissed:false,histLen:(S.hist||[]).length,turn:S.battle.turn});
+  rerender();openTurnForm(d.ctx);restoreDraft(snap);saveTurnDraft(true);return true;
 }
 // 計算の目安(ダメージ計算 → 反動・ターンの終わりの効果まで入れた、今のHPの範囲)
 function drawTurnHints(){
@@ -343,6 +376,7 @@ function openTurnForm(ctx){
    <details><summary>HPの入れ方</summary><p class="note" style="margin-top:0">HPはターンの終わりの、今の画面の数字を入れます。反動・いのちのたま・たべのこし・天気・どくなどは自動で戻して「技を受けた直後」を出します。能力変化・状態異常・設置技なども、技の効果から自動で入れます。</p></details>
    <p class="warn" id="fErr"></p>
    <div class="two tfa"><button class="btn" data-act="fclose">入れない</button><button class="btn pri" data-act="tsave">記録する</button></div></div>`;
+  if(!S.turnDraft||S.turnDraft.turn!==B.turn||S.turnDraft.histLen!==(S.hist||[]).length)S.turnDraft={k:ctx.k,id:ctx.id,ctx:Object.assign({},ctx),turn:B.turn,histLen:(S.hist||[]).length,sel:null,vals:null,touched:null,saved:false};
   drawTurnForm();
   openLayer('form');
 }
@@ -419,9 +453,17 @@ function saveTurn(){
   if(R.myRes.pivot&&!R.myPivoted&&myActive().hp>0&&bench)B.pivot={move:c.myMove};
   else if(R.forcedMe&&myActive().hp>0&&bench)B.pivot={forced:true,move:c.opAct};
   B.sample=false;
-  if(oppActive()&&oppActive().hp<=0&&!battleOver(S.battle)){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手をタップしてください',3000),350);}
+  // この対戦の相手の動き(攻撃・変化技・交代の回数)
+  const os=B.opStyle||(B.opStyle={atk:0,st:0,sw:0});
+  if(c.opAct==='__switch')os.sw++;else if(D.moves[c.opAct]){if(D.moves[c.opAct].cat==='Status')os.st++;else os.atk++;}
+  B.turnAt=Date.now();
+  // 入れ直し用の控え: 記録したあとも、すぐなら「入れ直す」で直せる
+  saveTurnDraft(true);if(S.turnDraft)Object.assign(S.turnDraft,{saved:true,turn:B.turn,histLen:(S.hist||[]).length});
+  const fix=' <button data-act="reform">入れ直す</button>';
+  if(oppActive()&&oppActive().hp<=0&&!battleOver(S.battle)){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手を押してください'+fix,4000),350);}
+  else if(!B.pivot)setTimeout(()=>toast(`ターン${t0}を記録しました`+fix,3500),200);
   formKind=null;closeForm();rerender();
-  if(B.pivot)setTimeout(()=>toast(B.pivot.forced?'入れ替わって出てきたポケモンを選んでください':'交代先を選んでください',2600),300);
+  if(B.pivot)setTimeout(()=>toast((B.pivot.forced?'入れ替わって出てきたポケモンを選んでください':'交代先を選んでください')+fix,3500),300);
 }
 
 // ---------- 交代で出てきたときの設置技(ステルスロック・まきびし・どくびし・ねばねばネット) ----------

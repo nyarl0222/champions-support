@@ -11,5 +11,11 @@
   showVersion();
   S=load();
   if(!S){S={team:sampleTeam(),opp6:SAMPLE_OPP.slice(),sampleOpp:true,pick:null,battle:null};const r=pickResult();S.pick={sel:r.top,lead:r.lead,auto:true};sampleBattle();save();}
-  show();
+  readTeamHash();
+  show();showVersion();
 })();
+// 思わぬエラーが起きても、入力を保存して知らせる(10秒に1回まで)
+let ERR_AT=0;
+function onAppError(e){try{if(S)save();}catch(x){}const now=Date.now();if(now-ERR_AT<10000||!D||!S)return;ERR_AT=now;
+  try{toast('うまく動かないところがありました。入力は保存してあります。おかしいときは「1つ戻す」か、開き直してください',5000);}catch(x){}}
+addEventListener('error',e=>onAppError(e));addEventListener('unhandledrejection',e=>onAppError(e));

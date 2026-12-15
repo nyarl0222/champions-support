@@ -5,11 +5,17 @@
 // あれば裏で受け取って、入力中でなければそのまま切り替える(対戦の記録やパーティは端末に残る)。
 let REG=null,pendingUpdate=false,manualCheck=false;
 function toast(html,ms){if(DRY)return;const old=$('toast');if(old)old.remove();document.body.insertAdjacentHTML('beforeend',`<div class="toast" id="toast" role="status">${html}</div>`);const t=$('toast');if(ms)setTimeout(()=>t.remove(),ms);}
+// データの古さ(日)。更新が止まっていたら知らせる
+const dataAgeDays=()=>{const u=D&&D.meta&&D.meta.updated;if(!u)return 0;const t=Date.parse(String(u).replace(' ','T'));return Number.isFinite(t)?(Date.now()-t)/864e5:0;};
+let OLD_TOLD=false;
 function showVersion(busy){
-  const d=D&&D.meta&&D.meta.updated?D.meta.updated.slice(5,10).replace('-','/'):'';
-  $('fmt').textContent=busy?'更新を確認中…':(D&&D.meta&&D.meta.formatName?D.meta.formatName.replace('シングル ',''):'シングル')+(d?' ・ '+d:'');
-  $('ver').classList.toggle('busy',!!busy);
+  const d=D&&D.meta&&D.meta.updated?D.meta.updated.slice(5,10).replace('-','/'):'',off=navigator.onLine===false,age=dataAgeDays(),old=age>7;
+  $('fmt').textContent=busy?'更新を確認中…':(off?'オフライン ・ ':'')+(D&&D.meta&&D.meta.formatName?D.meta.formatName.replace('シングル ',''):'シングル')+(d?' ・ '+d:'');
+  $('ver').classList.toggle('busy',!!busy);$('ver').classList.toggle('off',off);$('ver').classList.toggle('old',old&&!off);
+  $('ver').setAttribute('aria-label',`${off?'電波がありません(この端末の中のデータで動いています)。':''}データの日付 ${d}${old?`(${Math.floor(age)}日前)`:''}。押すと更新を確かめます`);
+  if(old&&!busy&&!OLD_TOLD&&S){OLD_TOLD=true;setTimeout(()=>toast(`データが${Math.floor(age)}日前のままです。${off?'電波のある所で開くと':'右上を押すと'}新しいデータを確かめます`,4500),1500);}
 }
+addEventListener('online',()=>{if(D)showVersion();});addEventListener('offline',()=>{if(D)showVersion();});
 // 対戦の途中(両方にまだ動けるポケモンがいる)は切り替えない。終わってから、または別の画面に移ってから切り替える
 const inBattleNow=()=>{const B=S&&S.battle;return !!B&&!B.sample&&(location.hash==='#battle'||!location.hash)&&B.op.active!=null&&B.me.mons.some(m=>m.hp>0)&&B.op.mons.some(m=>m.hp>0);};
 const safeToReload=()=>!anyLayer()&&!inBattleNow()&&!(document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));

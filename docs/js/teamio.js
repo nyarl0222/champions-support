@@ -33,6 +33,21 @@ function exportShowdown(){
     const ev=STATS.filter(k=>t.sp[k]).map(k=>t.sp[k]+' '+STAT_EN[k]).join(' / ');if(ev)L.push('EVs: '+ev);
     L.push((D.natures[t.nature]||D.natures.serious).en+' Nature');t.moves.filter(Boolean).forEach(m=>L.push('- '+D.moves[m].en));return L.join('\n');}).join('\n\n');
 }
+// パーティをURL1本で共有する(#team= のあとに Showdown形式を base64url で入れる)
+function teamURL(){const b=btoa(unescape(encodeURIComponent(exportShowdown()))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');return location.origin+location.pathname+'#team='+b;}
+async function shareTeam(){const url=teamURL();
+  try{if(navigator.share){await navigator.share({title:'パーティ',url});return;}}catch(e){if(e&&e.name==='AbortError')return;}
+  try{await navigator.clipboard.writeText(url);toast('共有用のURLをコピーしました',2500);}catch(e){prompt('このURLをコピーしてください',url);}}
+// 開いたURLが共有されたパーティなら、確かめてから読み込む
+function readTeamHash(){
+  const h=location.hash;if(!h.startsWith('#team='))return false;let txt='';
+  try{let b=h.slice(6).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';txt=decodeURIComponent(escape(atob(b)));}catch(e){}
+  try{history.replaceState(null,'',location.pathname+'#party');}catch(e){location.hash='#party';}
+  const r=txt?parseShowdown(txt):{team:[]};
+  if(!r.team.length){toast('共有されたパーティを読み込めませんでした',3000);return true;}
+  if(confirm(`共有されたパーティ(${r.team.map(t=>nm(t.species)).join('・')})を読み込みますか?\nいまのパーティは置きかわります(保存したパーティは残ります)。`)){r.team.forEach((t,j)=>{S.team[j]=t;});S.pick=null;save();toast('パーティを読み込みました',2500);}
+  return true;
+}
 function openImport(){formKind='imp';$('fmT').textContent='Showdown形式で読み込む';
   $('fmB').innerHTML=`<div class="frm"><p class="note">Showdownのチームビルダーで「Import/Export」から書き出した文字を貼り付けます。読み込んだ数だけ、上から順に入れ替えます。</p><textarea id="fTxt" rows="12" style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px"></textarea><p class="warn" id="fErr"></p><button class="btn pri" data-act="impgo">読み込む</button></div>`;
   openLayer('form');}
