@@ -125,7 +125,7 @@ select,input[type=search],input[type=number],input[type=file]{min-height:44px;bo
 .ms .who2{font-size:11px;color:var(--sub);font-weight:800;display:flex;gap:4px;align-items:center;justify-content:space-between}
 .ms .mn{font-weight:800;font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms .mn small{color:var(--acc);font-size:12px}
-.ms .mt{display:flex;gap:3px;flex-wrap:wrap}.ms .mt .t{font-size:10px;padding:0 5px}
+.ms .mt{display:flex;gap:3px;flex-wrap:wrap}.ms .mt .t{font-size:11px;padding:0 5px}
 .ms .hpbar{height:8px;margin:3px 0 0}
 .ms .mh{font-size:13px;font-weight:800}
 .ms .mst{font-size:11px;color:var(--sub);line-height:1.35}
@@ -227,7 +227,7 @@ select,input[type=search],input[type=number],input[type=file]{min-height:44px;bo
 .slot{min-height:66px;border:1.5px dashed var(--line);border-radius:14px;background:none;text-align:left;padding:7px 8px;display:flex;flex-direction:column;justify-content:center;gap:3px}
 .slot.fill{border:1px solid var(--line);background:var(--card);box-shadow:var(--sh)}
 .slot .nm{font-weight:800;font-size:14px;line-height:1.25}
-.slot .t{font-size:10px;padding:0 5px}
+.slot .t{font-size:11px;padding:0 5px}
 .slot .tt2{display:flex;gap:3px;flex-wrap:wrap}
 .slot .note{font-size:11px;margin:0;line-height:1.3}
 .pk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
@@ -249,7 +249,7 @@ select,input[type=search],input[type=number],input[type=file]{min-height:44px;bo
 .actbar .who3 b{color:var(--ink);font-size:14px}
 .actpad{height:80px}
 .info{display:block;font-size:13px;color:var(--sub);background:var(--soft);border-radius:12px;padding:8px 10px;margin:6px 0}
-.info>summary{min-height:28px;font-size:13px;font-weight:700}
+.info>summary{min-height:44px;font-size:13px;font-weight:700}
 
 /* ---------- パーティ ---------- */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:grid;gap:8px;box-shadow:var(--sh)}
@@ -356,3 +356,25 @@ h2 .tmr{margin-left:6px}
   .actbar,.usebar{bottom:calc(50px + env(safe-area-inset-bottom,0px))}
   .hn{font-size:22px}
 }
+/* 読みやすさ(コントラスト4.5以上)・押しやすさ(見た目はそのまま、押せる範囲を44pxに) */
+:root{--accb:light-dark(#d63b25,#c4381f)}
+/* 白い文字をのせる赤は、ダークモードで少し濃くする */
+.btn.pri,.bd.ko,.tf .chip.on,.toast button,.pk.sel .ck2,.msg.u{background:var(--accb);border-color:var(--accb)}
+.tf .chip.on small{color:inherit;opacity:.9}
+/* 緑・灰色の文字を少し濃くする(薄い地の上で4.5以上) */
+:root{--okt:light-dark(#11713d,#3ccf7d);--subt:light-dark(#4d515e,#a4a8b6)}
+.bd.se,.conf.hi,.badge.g,.rwin{color:var(--okt)}
+.tabs a,.tabs .ai,.who3,.note,.seg button:not(.on){color:var(--subt)}
+.tabs a.on{color:var(--ink)}
+.ord{font-size:11px;color:light-dark(#fff,#111)}
+button.bd,button.conf{position:relative}
+button.bd::after,button.conf::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
+
+.seg button{min-height:44px}
+/* 端末で「コントラストを上げる」にしているとき */
+@media (prefers-contrast:more){:root{--sub:light-dark(#3a3d48,#c8cbd6);--subt:light-dark(#2f323c,#d2d5df);--line:light-dark(#9aa0ad,#5a5e6b)}.bd,.chip,.btn{border-width:2px}}
+#form h3:focus,#sheet h3:focus,#chat h3:focus{outline:none}
+.tmr.all{color:var(--subt);font-weight:700}
+.mdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+/* ダブルタップでの拡大を止めて、押してすぐ反応させる */
+button,a,.chip,[data-act]{touch-action:manipulation}

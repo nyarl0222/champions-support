@@ -201,8 +201,17 @@ def compact_tree(node, nodes, leaves, cats):
     right = compact_tree(node["right_child"], nodes, leaves, cats)
     # 8番目: その枝までの平均の値(どの特徴量が点数を動かしたかを説明するのに使う)
     nodes[i] = [node["split_feature"], thr, kind, 1 if node.get("default_left") else 0, mt, left, right,
-                float("%.7g" % node.get("internal_value", 0.0))]
+                float("%.5g" % node.get("internal_value", 0.0))]
     return i
+
+
+def strip_internal(model):
+    """説明(どの特徴量が点数を動かしたか)に使わないモデルは、枝の平均の値(8番目)を0にして軽くする(予想の値は変わらない)"""
+    for t in model["trees"]:
+        for n in t["n"]:
+            if len(n) > 7:
+                n[7] = 0
+    return model
 
 
 def compact_model(path):
@@ -423,13 +432,15 @@ def main():
     with open(os.path.join(args.out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     if not args.skip_models:
+        # 説明に使うのは battle(行動)と bring(選出)だけ
         models = {k: compact_model(os.path.join(args.models, k + ".txt")) for k in ("battle", "bring", "lead")}
+        strip_internal(models["lead"])
         if rlq:
-            models["q"] = rlq["model"]
+            models["q"] = strip_internal(rlq["model"])
         if pickm:
-            models["pick"] = pickm["model"]
+            models["pick"] = strip_internal(pickm["model"])
         if advm:
-            models["adv"] = advm["model"]
+            models["adv"] = strip_internal(advm["model"])
         with open(os.path.join(args.out, "models.json"), "w", encoding="utf-8") as f:
             json.dump(models, f, separators=(",", ":"))
     missing = [s["en"] for s in species.values() if s["ja"] == s["en"]]

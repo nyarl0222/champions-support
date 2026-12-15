@@ -57,6 +57,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+          cache: pip                                    # 入れたライブラリをとっておき、毎回の取り込みを省く
+          cache-dependency-path: pipeline/requirements.txt
 
       - uses: actions/setup-node@v5
         with:
@@ -72,6 +74,18 @@ jobs:
             pipeline/models
           key: replays-${{ github.run_id }}
           restore-keys: replays-
+
+      # Showdown の組み立て済みのものをキャッシュから使う(3時間ごとの取り込みと組み立ての数分を省く。学び直しの前に最新に更新する。キャッシュは1日1つだけ作る)
+      - name: Showdown のキャッシュの日付
+        id: ps
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Showdown のキャッシュ
+        uses: actions/cache@v4
+        with:
+          path: pokemon-showdown
+          key: ps-${{ steps.ps.outputs.day }}
+          restore-keys: ps-
 
       # キャッシュが消えていたら、リリースに置いた控えからリプレイを戻す(Showdown から取れる古いリプレイには限りがあるため)
       - name: 控えから戻す
@@ -116,16 +130,17 @@ jobs:
           python3 pipeline/tools/files_manifest.py _site
 
       # アプリのダメージ計算が、Showdownの対戦シミュレーターと同じ値になるか(乱数16通り・素早さ・HP)。99%を下回ったら公開しない。
-      # Showdownと比べにくい決まりごと(連続技・ばけのかわ・持ち物が分からない相手・タスキ・命中など)も確かめる
+      # Showdownと比べにくい決まりごと(連続技・ばけのかわ・持ち物が分からない相手・タスキ・命中など)と、技・特性の決まりごと(先制技が防がれる・一撃必殺・吸収する特性など)も確かめる
       - name: ダメージ計算を確かめる
         run: |
           if [ ! -d pokemon-showdown/dist ]; then
             git clone --depth 1 https://github.com/smogon/pokemon-showdown.git pokemon-showdown
             (cd pokemon-showdown && npm install --silent && node build)
           fi
-          mkdir -p /tmp/capp && cp _site/calc.js _site/infer.js _site/calcfeat.js _site/engine.js _site/data.json _site/models.json /tmp/capp/
+          mkdir -p /tmp/capp && cp _site/calc.js _site/infer.js _site/calcfeat.js _site/engine.js _site/rules.js _site/data.json _site/models.json /tmp/capp/
           node pipeline/tools/calc_parity.js --app /tmp/capp --ps pokemon-showdown --n 400 --min-match 0.99
           node pipeline/tools/calc_cases.js --app /tmp/capp
+          node pipeline/tools/rules_cases.js --app /tmp/capp
 
       - name: 結果
         if: always()

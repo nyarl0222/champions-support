@@ -73,6 +73,7 @@ def main():
     ap.add_argument("--replays", default=None, help="上位勢の6匹の組み合わせを取るリプレイのフォルダ(省略時は今のレギュ)")
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--z", type=float, default=1.96, help="採用の基準: 勝率 - z×誤差 が 50% を超える")
+    ap.add_argument("--seed-base", type=int, default=None, help="候補の比べに使う乱数のもと(省略時は日付から。毎晩同じ試合で選び続けると、その試合だけに合った候補を選びやすいため)")
     args = ap.parse_args()
     t0 = time.time()
     left = lambda: args.budget_minutes - (time.time() - t0) / 60
@@ -85,6 +86,9 @@ def main():
         d = os.path.join("data", "replays", data["format"])
         args.replays = d if os.path.isdir(d) else None
     report["format"] = data["format"]
+    # 組んだ上位勢まねのモデルの版(勝率モデルは、まねのモデルの点数の上に足すので、どの版と組んだかを残す)
+    report["imitation"] = {"updated": (data.get("meta") or {}).get("updated"), "valTop1": data.get("valTop1")}
+    seed0 = args.seed_base if args.seed_base is not None else int(datetime.datetime.now(JST).strftime("%j")) * 10
     rl_path, q_path = os.path.join(args.state, "rl.json"), os.path.join(args.state, "q.json")
     rl = json.load(open(rl_path, encoding="utf-8")) if os.path.exists(rl_path) else {"history": []}
     champ_q = q_path if os.path.exists(q_path) else None
@@ -125,7 +129,7 @@ def main():
                 if qp and abs(w - champ_w) > 1e-9:
                     cands.append(dict(extra, q=qp, qw=w, _kind="reweight") if w > 0 else dict(extra, q=None, qw=0.0, _kind="reweight"))
         rem = left()
-        tr = paired(args, [{k: v for k, v in c.items() if not k.startswith("_")} for c in cands], champ, 2400, max(3.0, rem * 0.5), 1000, "app_build/rl_trials.json")
+        tr = paired(args, [{k: v for k, v in c.items() if not k.startswith("_")} for c in cands], champ, 2400, max(3.0, rem * 0.5), 1000 + seed0, "app_build/rl_trials.json")
         trials = []
         for c, r in zip(cands, tr["cands"]):
             trials.append({"kind": c["_kind"], "w": c["qw"], "diff": r["diff"], "se": r["se"], "pairs": r["pairs"], "changed": r["changedGames"], "winA": r["winA"]})
@@ -137,7 +141,7 @@ def main():
         if best["diff"] > 0:
             rem = left()
             spec = {k: v for k, v in bc.items() if not k.startswith("_")}
-            conf = paired(args, [spec], champ, 4000, max(3.0, rem * 0.6), 777, "app_build/rl_confirm.json")
+            conf = paired(args, [spec], champ, 4000, max(3.0, rem * 0.6), 50000 + seed0, "app_build/rl_confirm.json")
             report["confirm"] = {"kind": bc["_kind"], "w": bc["qw"], "diff": conf["diff"], "se": conf["se"], "pairs": conf["pairs"], "changed": conf["changedGames"]}
             ok = conf["pairs"] >= 100 and conf["diff"] - args.z * conf["se"] > 0
             print(f"確かめ: 今の方針との差 {conf['diff']:+.1%} ± {conf['se']:.1%}({conf['pairs']}組)→ {'採用' if ok else '見送り'}", flush=True)
@@ -165,10 +169,18 @@ def main():
             rl["vsBase"] = {"winA": vb["winA"], "se": vb["se"], "games": vb["games"], "user": vb.get("winAWithUserTeam"),
                             "time": datetime.datetime.now(JST).isoformat(timespec="minutes")}
             report["vsBase"] = rl["vsBase"]
+            # 安全装置: 今の方針が「勝率モデルなし」にはっきり負けていたら(勝率 + z×誤差 < 50%)、勝率モデルを使わないことにする(重みは wPrev に残す)。
+            # まねのモデルは毎日学び直すので、前に採用した勝率モデルが合わなくなることがある
+            if vb["games"] >= 500 and vb["winA"] + args.z * vb["se"] < 0.5 and rl.get("w", 0) > 0:
+                rl["wPrev"] = rl["w"]
+                rl["w"] = 0.0
+                rl["demoted"] = datetime.datetime.now(JST).isoformat(timespec="minutes")
+                report["demoted"] = True
+                print(f"勝率モデルなしに負けていた({vb['winA']:.1%} ± {vb['se']:.1%})ので、勝率モデルを使わないことにしました", flush=True)
     except Exception as e:  # 失敗しても、今の方針はそのまま(アプリは今までどおり動く)
         report["error"] = f"{type(e).__name__}: {e}"
     report["finished"] = datetime.datetime.now(JST).isoformat(timespec="seconds")
-    hist = {k: report.get(k) for k in ("started", "accepted", "acceptedKind", "confirm", "trials", "vsBase", "error")}
+    hist = {k: report.get(k) for k in ("started", "accepted", "acceptedKind", "confirm", "trials", "vsBase", "demoted", "imitation", "error")}
     hist["rows"] = (report.get("train") or {}).get("rows")
     hist["games"] = (report.get("play") or {}).get("games")
     rl["history"] = (rl.get("history", []) + [hist])[-40:]

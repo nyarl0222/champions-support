@@ -62,6 +62,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+          cache: pip                                    # 入れたライブラリをとっておき、毎回の取り込みを省く
+          cache-dependency-path: pipeline/requirements.txt
 
       - uses: actions/setup-node@v5
         with:
@@ -92,12 +94,28 @@ jobs:
           if [ ! -d pipeline/data/rl/roll ] && [ ! -d pipeline/data/rl/pick ]; then bash pipeline/tools/backup.sh load rl-data; fi
           if [ ! -d pipeline/data/replays ]; then bash pipeline/tools/backup.sh load replays; fi
 
+      # Showdown の組み立て済みのものを、その日のうちはキャッシュから使う(毎晩の取り込みと組み立ての数分を省く。キャッシュは1日1つだけ作る)
+      - name: Showdown のキャッシュの日付
+        id: ps
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Showdown のキャッシュ
+        uses: actions/cache@v4
+        with:
+          path: pokemon-showdown
+          key: ps-${{ steps.ps.outputs.day }}
+          restore-keys: ps-
+
       - name: 準備(Showdown・アプリのデータ)
         working-directory: pipeline
         run: |
           pip install -r requirements.txt
-          git clone --depth 1 https://github.com/smogon/pokemon-showdown.git ../pokemon-showdown
-          (cd ../pokemon-showdown && npm install --silent && node build)
+          if [ ! -f ../pokemon-showdown/dist/sim/index.js ]; then
+            rm -rf ../pokemon-showdown
+            # 通信が一時的に切れても止まらないように、3回まで試す
+            for i in 1 2 3; do git clone --depth 1 https://github.com/smogon/pokemon-showdown.git ../pokemon-showdown && break; rm -rf ../pokemon-showdown; sleep 20; done
+            (cd ../pokemon-showdown && npm install --silent && node build)
+          fi
           mkdir -p app
           cp ../docs/engine.js ../docs/calc.js ../docs/infer.js ../docs/calcfeat.js app/
           # いま公開しているモデルとデータ(アプリと同じもの)。取れなければリポジトリの中のものを使う

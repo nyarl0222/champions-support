@@ -8,6 +8,8 @@ function fieldTags(){
   for(const side of['op','me']){const P=B[side],u=P.condUntil||{};for(const [k,n] of Object.entries(P.conds||{}))if(n&&CO[k])a.push(`${side==='me'?'自分':'相手'}側 ${CO[k]}${k==='spikes'&&n>1?'×'+n:''}${left(u[k])}`);}
   return a;
 }
+// ダメージ計算では0になる攻撃技(受けたダメージを返す技・HPで決まる技)の説明
+const RETURN_MV={counter:['物理技','2倍'],mirrorcoat:['特殊技','2倍'],metalburst:['攻撃','1.5倍'],comeuppance:['攻撃','1.5倍']};
 // 何発で倒せるか(Explainer の「確定2発」などの短い言い方)
 const hitsTxt=(lo,hi,hpP)=>{try{return Explainer.hitsLabel(lo,hi,hpP)||'';}catch(e){return '';}};
 function matchBar(L){
@@ -27,7 +29,7 @@ function matchBar(L){
       const h=hitsTxt(t0.range[0],t0.range[1],hp);if(h)hits=`<span class="mx2">${esc(t0.name||mvn(t0.id))}で ${esc(h)}</span>`;}
     if(!isOp&&L&&L.threats&&L.threats.length&&x.hp>0){const th=L.threats.reduce((a,b)=>b.hiP>a.hiP?b:a),h=hitsTxt(th.loP,th.hiP,hp);if(h)hits=`<span class="mx2 bad">相手の${esc(th.name)}で ${esc(h)}</span>`;}
     const spe=!isOp&&L&&L.speed&&Number.isFinite(L.speed.me)?`<span class="mst">素早さ ${L.speed.me} ・ 相手 ${L.speed.lo===L.speed.hi?L.speed.lo:L.speed.lo+'〜'+L.speed.hi}</span>`:'';
-    return `<button class="ms ${isOp?'op':'me'}" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1" aria-label="${isOp?'相手':'自分'}の欄を開く"><span class="who2"><span>${isOp?'相手':'自分'}</span>${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${hp}%;background:${hpCol(x.hp)}"></i>${cut}</span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(hp)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${hits}${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${spe}${pred}</button>`;};
+    return `<button class="ms ${isOp?'op':'me'}" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1" aria-label="${isOp?'相手':'自分'} ${esc(nm(x.species))} ${x.hp<=0?'ひんし':isOp?'HP '+Math.round(hp)+'%':'HP '+Math.round(x.hp*mx)+'/'+mx}。${isOp?'相手':'自分'}の欄を開く"><span class="who2"><span>${isOp?'相手':'自分'}</span>${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${hp}%;background:${hpCol(x.hp)}"></i>${cut}</span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(hp)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${hits}${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${spe}${pred}</button>`;};
   const ft=fieldTags();
   return side(oppActive(),true)+side(myActive(),false)+(ft.length?`<div class="fbar">${ft.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'');
 }
@@ -42,9 +44,9 @@ function renderRecs(){
   if(B.over){renderResult(B);return;}
   if(B.op.active==null){$('mbar').innerHTML=matchBar(null);
     const pr=B.opPred,tot=pr?pr.reduce((a,x)=>a+(x?x.lead:0),0)||1:1;
-    $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンを押してください。${pr?'先発に出てきそうな順です。':''}</p><div class="chips">${opOrder2(B,'lead').map(i=>{const m=B.op.mons[i];return `<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${pr&&pr[i]?` <small>${pctTxt(pr[i].lead/tot)}</small>`:''}</button>`;}).join('')}</div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンを押してください。${pr?'先発に出てきそうな順です。':''}</p><div class="chips">${opOrder2(B,'lead').map(i=>{const m=B.op.mons[i];return `<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${pr&&pr[i]?` <small>${pctTxt(pr[i].lead/tot)}</small>`:''}${pr&&pr[i]&&i===opOrder2(B,'lead')[0]?' <span class="badge">いちばんありそう</span>':''}</button>`;}).join('')}</div></div>`;return;}
   if(B.op.mons[B.op.active].hp<=0){$('mbar').innerHTML=matchBar(null);
-    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンを押してください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${opOrder2(B,'bring').map(i=>{const m=B.op.mons[i];return opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:B.opPred&&B.opPred[i]?` <small>選出 ${pctTxt(B.opPred[i].bring)}</small>`:''}</button>`:'';}).join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンを押してください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${opOrder2(B,'bring').map(i=>{const m=B.op.mons[i];return opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:B.opPred&&B.opPred[i]?` <small>選出 ${pctTxt(B.opPred[i].bring)}</small>`:''}${!m.seen&&B.opPred&&B.opPred[i]&&i===opOrder2(B,'bring').find(j=>!B.op.mons[j].seen&&opCanCome(B,B.op.mons[j]))?' <span class="badge">いちばんありそう</span>':''}</button>`:'';}).join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
   const st=engineState(),a=st.me.active,pivot=!!B.pivot&&!a.fainted,forced=a.fainted||pivot,lim=forced?{moves:[],why:[],notes:{}}:myMoveLimits();
   if(lim.recharge){$('mbar').innerHTML=matchBar(null);
     $('recs').innerHTML=`<div class="rhead"><div class="rtl"><span class="tn">ターン ${B.turn}</span><h2>このターン</h2></div><div class="row"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div><div class="hero" style="--tc:var(--sub)"><div class="hrow"><span>次の行動</span></div><div class="hn">反動で動けない</div><p class="note" style="margin:0">前のターンの${esc(mvn(myActive().last_move))}の反動で、このターンは動けません。相手の行動だけ入れてください。</p><div class="ha"><button class="btn pri big" data-act="use" data-k="recharge" data-id="">次へ(相手の行動を入れる)</button></div></div>`;return;}
@@ -52,14 +54,16 @@ function renderRecs(){
   if(!cs.ok)lim.why.push(`交代できない(${cs.why})`);
   const cands={forced,moves:lim.moves,switches:cs.ok?st.me.mons.filter(m=>m!==a&&!m.fainted):[]};
   const swIdx=cands.switches.map(m=>st.me.mons.indexOf(m));
-  let extra=null,cfs=null;
-  try{cfs=CF.features(scenarioNow(lim,forced,swIdx));extra=cfs.cands.map(c=>Object.assign({},cfs.state,c));}catch(e){console.warn('calcfeat',e);extra=null;}
-  // 点数(上位勢まね + 1ターン先の試算 + 2ターン目の見込み + ふいうち・設置技 + 最後の1匹どうし + 勝率モデル + 行動の差。engine.js の scoreActions。自己対戦のボットと同じ計算)
+  // 正確なダメージ計算に渡す場面は1回だけ作る(計算の関数は場面を書きかえないので、同じものを使い回す)
   const scn0=scenarioNow(lim,forced,swIdx);
-  let pFail=null;
-  try{if(lim.moves.some(x=>x==='suckerpunch')){const pr=oppPredict();if(pr)pFail=pr.pSwitch+pr.list.filter(x=>x.kind==='move'&&D.moves[x.id]&&D.moves[x.id].cat==='Status').reduce((a,x)=>a+x.p,0);}}catch(e){console.warn('tactics',e);}
+  let extra=null,cfs=null;
+  try{cfs=CF.features(scn0);extra=cfs.cands.map(c=>Object.assign({},cfs.state,c));}catch(e){console.warn('calcfeat',e);extra=null;}
+  // 点数(上位勢まね + 1ターン先の試算 + 2ターン目の見込み + ふいうち・設置技 + 最後の1匹どうし + 勝率モデル + 行動の差。engine.js の scoreActions。自己対戦のボットと同じ計算)
+  // ふいうち・かみなりのまえば: 相手が攻撃しないと失敗(交代・変化技・ねむりなどで動けない)。相手の行動の予想は1回だけ計算して下でも使う
+  let pFail=null,pred=null;
+  try{pred=oppPredict();if(pred&&lim.moves.some(x=>x==='suckerpunch'||x==='thunderclap'))pFail=pred.pSwitch+(pred.pNone||0)+pred.list.filter(x=>x.kind==='move'&&D.moves[x.id]&&D.moves[x.id].cat==='Status').reduce((a,x)=>a+x.p,0);}catch(e){console.warn('tactics',e);}
   const lk=D.look||{};
-  const sc=E.scoreActions(st,cands,{CF,extra,scn:()=>scenarioNow(lim,forced,swIdx),w:{lw:lk.w||0,w2:lk.w2||0,l2v:lk.l2v||1,tw:lk.wt||0,we:lk.we||0,tau:lk.tau||30},pFail,all:true,detail:true,warn:(k,e)=>console.warn(k,e)});
+  const sc=E.scoreActions(st,cands,{CF,extra,scn:scn0,w:{lw:lk.w||0,w2:lk.w2||0,l2v:lk.l2v||1,tw:lk.wt||0,we:lk.we||0,tau:lk.tau||30},pFail,all:true,detail:true,warn:(k,e)=>console.warn(k,e)});
   let res=sc.res;const look=sc.look,det=sc.det;
   res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;});
   // 勝率モデルの重みが0の夜(毎晩の自己対戦で「使わない方が勝てる」と決めたとき)は、勝率の見込みも出さない
@@ -71,21 +75,31 @@ function renderRecs(){
   const mx=Math.max(...res.map(r=>r.score));
   const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);
   res=res.map((r,i)=>Object.assign(r,{p:ex[i]/z})).sort((x,y)=>y.score-x.score);
+  {const bs=res.map(r=>r.score-['lookTerm','look2Term','tacTerm','egTerm','winTerm','advTerm'].reduce((a,k)=>a+(Number.isFinite(r[k])?r[k]:0),0)),bm=Math.max(...bs),be=bs.map(v=>Math.exp(v-bm)),bz=be.reduce((a,b)=>a+b,0);res.forEach((r,i)=>{r.baseP=be[i]/bz;});}
   const me=myActive(),op=oppActive(),inf=inferOf(op),fld=fieldNow(),mySpec=myFormSpec(me),opLite=oppFormLite(op),myPl=myPlan(me),opPl=oppPlan(op);
-  const opS=sp(opLite.species),opAb=opLite.abilityNow||(opS.mega?opS.ab[0]:op.ability),opT=(opLite.types||opS.types).filter(t=>t!=='???');
+  const opU=usageOf(op.species),opS=sp(opLite.species),opAb=opLite.abilityNow||(opS.mega?opS.ab[0]:op.ability),opT=(opLite.types||opS.types).filter(t=>t!=='???');
   const close=res[1]&&res[0].p-res[1].p<0.12;
+  // 迷いどころのとき: 1位が2位より上になった、いちばん大きな理由(点数の内訳の差)
+  let diffTxt='';
+  if(close){const T=[['base','上位勢がよく選ぶ行動'],['lookTerm','1ターン先の形勢'],['look2Term','2ターン先の形勢'],['tacTerm','ふいうち・設置技の見込み'],['egTerm','最後の1匹どうしの勝率'],['winTerm','自己対戦の勝率'],['advTerm','最後まで打った試し']];
+    const parts=r=>{const o={};let t=0;for(const [k] of T.slice(1)){o[k]=Number.isFinite(r[k])?r[k]:0;t+=o[k];}o.base=r.score-t;return o;};
+    const a=parts(res[0]),b=parts(res[1]),d=T.map(([k,n])=>[n,a[k]-b[k]]).sort((x,y)=>y[1]-x[1]),n2=res[1].kind==='move'?mvn(res[1].id):nm(res[1].mon.species);
+    if(d[0][1]>0)diffTxt=`2番目の${n2}との差は小さく、上にしたのは ${d[0][0]}${d[1][1]>0.05?`・${d[1][0]}`:''} の分です。`;}
   // 候補ごとの表示。key: いつも見せる理由(ダメージ・倒せるか・先に動けるか)、more: 点数の内訳(「くわしい数字」に畳む)
   const info=res.map((r,i)=>{
     const o={col:'var(--sub)',name:'',badges:[],key:[],more:[]};
     if(r.kind==='move'){const m=D.moves[r.id];o.col=TC[m.type]||o.col;o.name=`${esc(mvn(r.id))} ${tchip(m.type)}`;
-      if(m.cat!=='Status'){
+      if(RETURN_MV[r.id]){const [k,x]=RETURN_MV[r.id];o.badges.push(bd('受けて返す'));o.key.push(`先に${k}を受けたときだけ、受けたダメージの<b>${x}</b>を返す`);}
+      else if(r.id==='endeavor'){const myMx=maxHPOf(S.team[me.slot],me.species),c=Math.round(me.hp*myMx);o.key.push(`相手のHPを 自分のHP(<b>${c}</b>)まで減らす`);}
+      else if(m.cat!=='Status'){
         const rg=K.rangeVsOpp(mySpec,opLite,r.id,fld,inf,bpFor('me',me,r.id,r.cf?(r.cf.cf_first===1?'first':r.cf.cf_first===0?'last':null):null)),hpP=op.hp*100,n=(rg&&rg.notes)||[];
         if(rg&&rg.hi>0){r.range=[rg.lo,rg.hi];r.notes=n.map(x=>x==='balloon'?'ふうせんを持っていれば地面技は効きません':x==='sash'?'きあいのタスキなら満タンから1回は耐えられます':'がんじょうなら満タンから1回は耐えられます');}
         const e=X.eff(m.type,opT,opAb);
         if(rg&&rg.hi<=0&&!n.includes('balloon'))o.badges.push(bd('効果なし','nv'));
         else{
           if(e>=4)o.badges.push(bd('4倍','se'));else if(e>=2)o.badges.push(bd('抜群','se'));else if(e>0&&e<1)o.badges.push(bd('いまひとつ','nv'));
-          if(rg&&rg.hi>0){const hl=Explainer.hitsLabel(rg.lo,rg.hi,hpP);if(hl)o.badges.push(bd(hl,/1発/.test(hl)?'ko':''));
+          if(rg&&rg.hi>0&&(m.fx||{}).ohko){o.badges.push(bd('一撃必殺','ko'));}
+          else if(rg&&rg.hi>0){const hl=Explainer.hitsLabel(rg.lo,rg.hi,hpP);if(hl)o.badges.push(bd(hl,/1発/.test(hl)?'ko':''));
             o.key.push(`相手のHPを <b>${Math.floor(rg.lo)}〜${Math.ceil(rg.hi)}%</b> 削る`);
             // 吸収(回復する攻撃技)・反動・バインド
             const fx=RU.fx(r.id),myMx=maxHPOf(S.team[me.slot],me.species),opMx=opMaxEst(op),myCur=Math.round(me.hp*myMx);
@@ -109,9 +123,15 @@ function renderRecs(){
         }
       }else o.key.push('変化技');
       if(m.pri>0)o.badges.push(bd('先制'));
-      if(lim.notes&&lim.notes[r.id]){o.badges.push(bd('条件つき','warn'));o.key.push(esc(lim.notes[r.id]));}
+      // 命中が100%でない技(特性・持ち物・天気・能力変化も入れた命中)
+      if(m.cat!=='Status'||m.acc!==true&&m.acc<101){let ac=null;try{ac=koA&&koO?CF.accOf(koA,koO,r.id,scn0.field):null;}catch(e){}if(ac==null&&m.acc>0&&m.acc<101)ac=m.acc/100;if(ac!=null&&ac<0.995)o.badges.push(bd(`命中${Math.round(ac*100)}%`));}
+      if(lim.notes&&lim.notes[r.id]&&!RETURN_MV[r.id]&&r.id!=='endeavor'){o.badges.push(bd('条件つき','warn'));o.key.push(esc(lim.notes[r.id]));}
       if(r.cf&&r.cf.cf_first===1&&!(m.pri>0))o.key.push('相手より先に動ける');else if(r.cf&&r.cf.cf_first===0)o.key.push('相手が先に動く');else if(r.cf&&r.cf.cf_first===0.5)o.key.push('相手と同じ速さ(どちらが先かは運)');
       if(r.row.mv_redundant)o.badges.push(bd('効果が薄い','nv'));
+      // 相手の持ち物の注意(持ち物が分からないとき、上位勢が持たせている割合から): じゃくてんほけん(抜群で倒しきれない)・ゴツゴツメット(接触技)
+      if(m.cat!=='Status'&&!op.item&&!op.itemGone&&opU&&opU.items){const sh=k=>(opU.items.find(([x])=>x===k)||[,0])[1]/(opU.nItem||opU.n||1);
+        const e2=X.eff(m.type,opT,opAb);if(e2>=2&&!(r.koP>=0.99)&&sh('weaknesspolicy')>=0.1)o.key.push(`じゃくてんほけんなら 相手のこうげき・とくこう+2(持っている割合 ${pctTxt(sh('weaknesspolicy'))})`);
+        if((m.flags||[]).includes('contact')&&knownAbility('me',me)!=='longreach'&&myItem(me)!=='protectivepads'&&sh('rockyhelmet')>=0.1)o.key.push(`ゴツゴツメットなら 自分のHPが1/6減る(持っている割合 ${pctTxt(sh('rockyhelmet'))})`);}
     }else{const mi=st.me.mons.indexOf(r.mon);o.name=`${forced?'':'交代 → '}${esc(nm(r.mon.species))}`;r.mi=mi;
       const c=r.cf;
       if(c&&!Number.isNaN(c.cf_sw_in)){
@@ -125,7 +145,8 @@ function renderRecs(){
     if(r.tac&&r.tac.kind==='sucker')o.key.push(`失敗する見込み <b>${Math.round(r.tac.pFail*100)}%</b>(相手が交代・変化技)`);
     if(r.tac&&r.tac.kind==='hazard')o.key.push(`これから出てくる相手${r.tac.n}匹に 合計 約<b>${Math.round(r.tac.v/0.7)}%</b>`);
     if(r.egP!=null&&Number.isFinite(r.egP))o.key.push(`最後の1匹どうしの勝率 <b>${Math.round(r.egP*100)}%</b>`);
-    // 点数の内訳(プラスほど、その行動のあとの形が良い見込み)
+    // 点数の内訳(プラスほど、その行動のあとの形が良い見込み)。上位勢まねのモデルだけで選んだときの割合も出す
+    if(r.baseP!=null)o.more.push(`上位勢なら選ぶ割合 <b>${pctTxt(r.baseP)}</b>`);
     if(r.look!=null&&Number.isFinite(r.look))o.more.push(`1ターン先の形勢 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
     if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.more.push(`2ターン先の形勢 <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
     if(r.winP!=null&&Number.isFinite(r.winP))o.more.push(`自己対戦での勝率 <b>${Math.round(r.winP*100)}%</b>`);
@@ -139,9 +160,9 @@ function renderRecs(){
   const megaChip=!forced&&S.team[me.slot].mega&&!me.mega&&!megaUsed('me')?`<button class="chip ${B.noMega?'':'on'}" data-act="nomega">${B.noMega?'メガシンカしない':'メガシンカする'}</button>`:'';
   const setTxt=inf&&inf.combos.length?`記録${op.obs.length}件から推定`:inf?'記録と合わない(幅で計算)':'まだ記録なし(無振り〜特化の幅で計算)';
   const hero=`<div class="hero" style="--tc:${i0.col}"><div class="hrow"><span>${forced?'次に出すなら':'次の行動'}</span>${conf}</div>
-    <div class="hn">${i0.name}</div>${i0.badges.length?`<div class="hb">${i0.badges.join('')}</div>`:''}${i0.key.length?`<ul class="hk">${i0.key.map(x=>`<li><span>${x}</span></li>`).join('')}</ul>`:''}
+    <div class="hn" role="heading" aria-level="2">${i0.name}</div>${i0.badges.length?`<div class="hb">${i0.badges.join('')}</div>`:''}${i0.key.length?`<ul class="hk">${i0.key.map(x=>`<li><span>${x}</span></li>`).join('')}</ul>`:''}
     <div class="ha">${useBtn(t0,'pri big',forced?'これを出した':'これにした')}<button class="btn big" data-act="why" data-i="0">なぜ?</button></div>${megaChip?`<div class="hx">${megaChip}<span class="note">${B.noMega?'このターンはメガシンカしない計算':'メガシンカ後の姿で計算'}</span></div>`:''}
-    <div class="hx"><button class="setline" data-act="panel" data-k="op" data-scroll="1">相手の型: <b>${setTxt}</b>${opPl?`・${esc(nm(opPl))}の見込み`:''}</button></div>
+    ${diffTxt?`<p class="note" style="margin:6px 0 0">${esc(diffTxt)}</p>`:''}${!forced&&pred&&pred.pSwitch>=0.35?`<p class="note" style="margin:6px 0 0">相手は交代しそうです(${pctTxt(pred.pSwitch)})。交代先: ${esc(pred.list.filter(x=>x.kind==='switch').slice(0,2).map(x=>nm(x.species)+' '+pctTxt(x.p)).join('、'))}</p>`:''}<div class="hx"><button class="setline" data-act="panel" data-k="op" data-scroll="1">相手の型: <b>${setTxt}</b>${opPl?`・${esc(nm(opPl))}の見込み`:''}</button></div>
     ${i0.more.length?`<details class="more" data-keep="more" ${kopen('more')}><summary>くわしい数字</summary><div class="hm">${i0.more.map(x=>`<span>${x}</span>`).join('')}</div></details>`:''}</div>
     <div class="usebar" id="usebar" hidden><div class="in"><span class="ub">おすすめ <b>${String(i0.name).replace(/<span class="t".*$/,'')}</b></span>${useBtn(t0,'pri',forced?'これを出した':'これにした')}</div></div>`;
   const altRow=(r,j)=>{const o=info[j+1],pc=Math.round(r.p*100);return `<div class="alt" style="--tc:${o.col}"><div class="am"><div class="an"><span class="ak">${j+2}</span>${o.name}${pc>=1?` <small>${pc}%</small>`:''}</div><div class="ab">${o.badges.join('')}${o.key.map(x=>`<span>${x}</span>`).join('')}</div></div><div class="aa">${useBtn(r,'','これ')}<button class="why" data-act="why" data-i="${j+1}" aria-label="${esc(r.kind==='move'?mvn(r.id):nm(r.mon.species))}はなぜ?">?</button></div></div>`;};
@@ -150,7 +171,7 @@ function renderRecs(){
   // 「AIに聞く」用に、今の判断の中身を残しておく
   res.forEach(r=>{r.name=r.kind==='move'?mvn(r.id):(forced?'':'交代 → ')+nm(r.mon.species);r.key=Explainer.kata(r.kind==='move'?mvn(r.id):nm(r.mon.species));});
   const myT=S.team[me.slot],mxHP=maxHPOf(myT,me.species),bm=B.me.mons.find(m=>m!==me&&m.hp>0&&S.team[m.slot].mega);
-  const pw=forced?[]:prioWarnOf(),pred=oppPredict();
+  const pw=forced?[]:prioWarnOf();
   LAST={cands:res,detail:det,forced,fld,valTop1:D.valTop1,oppPred:pred,prioWarn:pw,
     me:{name:nm(myPl||me.species),base:me.species,species:myPl||me.species,plan:myPl,isMega:!!me.mega,teamMega:myT.mega||null,megaUsed:megaUsed('me'),noMega:!!B.noMega,benchMega:bm&&!megaUsed('me')?S.team[bm.slot].mega:null,
       ability:myT.ability,spec:mySpec,specBase:slotSpec(myT,me),cur:Math.round(me.hp*mxHP),mx:mxHP,moves:myT.moves.filter(Boolean)},
@@ -184,7 +205,7 @@ function setupUsebar(){
 let TMR=0;
 function tickTimer(){
   const upd=()=>{for(const el of document.querySelectorAll('.tmr[data-since]')){const t0=+el.dataset.since;if(!t0){el.textContent='';continue;}
-    const sec=Math.max(0,Math.floor((Date.now()-t0)/1000));if(sec>=3600){el.textContent='';continue;}el.textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;el.classList.toggle('long',sec>=60);}};
+    const sec=Math.max(0,Math.floor((Date.now()-t0)/1000));if(sec>=3600){el.textContent='';continue;}el.textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;if(!el.classList.contains('all'))el.classList.toggle('long',sec>=60);}};
   upd();if(!TMR)TMR=setInterval(()=>{if(document.hidden)return;upd();},1000);
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}

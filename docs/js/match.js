@@ -8,7 +8,7 @@ function startBattle(sample){
     op:{mons:S.opp6.filter(Boolean).map(s=>freshMon(s)),active:null,conds:{}}};
   // 相手の選出の予想(先発・控えを選ぶときに、ありそうな順に並べる)。並びは S.opp6 の入っている順と同じ
   try{const r=oppPickResult();if(r)S.battle.opPred=S.battle.op.mons.map((m,i)=>({lead:r.lead[i]||0,bring:r.bring[i]||0}));}catch(e){}
-  S.battle.turnAt=Date.now();S.turnDraft=null;
+  S.battle.turnAt=S.battle.startAt=Date.now();S.turnDraft=null;
 }
 function sampleBattle(){
   startBattle(true);const B=S.battle;B.turn=3;
@@ -19,8 +19,15 @@ function sampleBattle(){
 // 「1つ戻す」の控え。tag をつけた手直し(能力変化のボタンを続けて押すなど)は、4秒以内なら1つにまとめる
 function pushHist(tag){const B=S.battle;if(!B)return;const now=Date.now();
   if(tag&&S.histTag===tag&&now-(S.histAt||0)<4000){S.histAt=now;return;}
-  S.histTag=tag||null;S.histAt=now;S.hist=(S.hist||[]).concat(JSON.stringify(B)).slice(-20);}
-function undo(){if(!S.hist||!S.hist.length)return;S.histTag=null;const B=S.battle;if(B&&B.recId)S.records=(S.records||[]).filter(r=>r.id!==B.recId);S.battle=JSON.parse(S.hist.pop());}
+  S.histTag=tag||null;S.histAt=now;S.hist=(S.hist||[]).concat(JSON.stringify(B)).slice(-20);REDO=[];}
+// 1つ戻す。戻した分は「やり直す」(redo)で戻せる(対戦の結果を記録したあとの状態は、戻すと記録を消すので、やり直せない)。
+// やり直しの控えは端末に保存しない
+let REDO=[];
+function undo(){if(!S.hist||!S.hist.length)return null;S.histTag=null;const B=S.battle;
+  if(B&&B.recId)S.records=(S.records||[]).filter(r=>r.id!==B.recId);
+  REDO=B&&!B.recId?REDO.concat(JSON.stringify(B)).slice(-20):[];
+  S.battle=JSON.parse(S.hist.pop());return{from:B?B.turn:null,to:S.battle.turn};}
+function redo(){if(!REDO.length||!S.battle)return false;S.hist=(S.hist||[]).concat(JSON.stringify(S.battle)).slice(-20);S.battle=JSON.parse(REDO.pop());S.histTag=null;return true;}
 
 // ---------- 対戦の結果(シングルは3対3: どちらかの3匹が全部倒れたら終わり) ----------
 const BRING=3;
@@ -96,7 +103,7 @@ function recordsBox(){
   const rate=w/n,bar=`<div class="meter" style="position:relative;height:12px;margin:6px 0 2px"><i style="width:${(rate*100).toFixed(0)}%;background:${rate>=GOAL?'var(--ok)':'var(--acc)'}"></i><span style="position:absolute;left:${GOAL*100}%;top:-3px;bottom:-3px;border-left:2px dashed var(--ink)"></span></div>`;
   const recent=all.slice(-10).reverse().map(r=>`<div class="obs"><span><b>${RES_JA[r.result]||r.result}</b> ${esc(r.my.map(x=>nm(x.s)).join('・'))} vs ${esc(r.op.map(x=>nm(x.s)).join('・')||'-')} <small class="note" style="margin:0">${r.turns}ターン ・ ${esc(new Date(r.at).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'}))}</small></span><button class="btn sm" data-act="delrecid" data-id="${esc(r.id)}" aria-label="この記録を消す">消す</button></div>`).join('');
   return `<div class="box"><h3>戦績</h3>
-    <div class="row" style="justify-content:space-between"><b style="font-size:22px">${pctTxt(rate)}</b><span class="note" style="margin:0">${n}戦 ${w}勝${n-w}敗 ・ 目標 ${pctTxt(GOAL)}</span></div>${bar}
+    <div class="row" style="justify-content:space-between"><b style="font-size:22px">${pctTxt(rate)}</b><span class="note" style="margin:0">${n}戦 ${w}勝${n-w}敗 ・ 目標 ${pctTxt(GOAL)}${(()=>{let k=0;const e=R[R.length-1].result;for(let i=R.length-1;i>=0&&R[i].result===e;i--)k++;return k>=2?` ・ いま${k}${e==='win'?'連勝':'連敗'}`:'';})()}</span></div>${bar}
     <p class="note" style="margin:4px 0">最近${last.length}戦: ${pctTxt(W(last)/last.length)}${follow!=null?` ・ おすすめ1位を選んだ割合 ${pctTxt(follow)}(${dec.length}回)`:''}</p>
     ${tbl('先発ごとの勝率',lead)}${tbl('選出したポケモンごとの勝率',mine)}${tbl('相手が出してきたポケモン(勝率が低い順・3戦以上)',tough)}
     ${rangeLine(n,w)}${trendBox(R)}${backupNote()}${recDetails(R,tough)}
@@ -165,7 +172,7 @@ function openRecordsImport(){formKind='recimp';$('fmT').textContent='戦績を�
   $('fmB').innerHTML=`<div class="frm"><p class="note">「記録を書き出す」「夜の分析用に書き出す」で書き出したものを、貼り付けるか、ファイルを選んでください。同じ対戦は1つにまとめます。</p>
    <input type="file" id="fRecFile" accept=".json,application/json,text/plain">
    <textarea id="fTxt" rows="8" style="width:100%;font:13px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px" placeholder='{"app":"champions-support","records":[...]}'></textarea>
-   <p class="warn" id="fErr"></p><div class="two"><button class="btn" data-act="fclose">やめる</button><button class="btn pri" data-act="recimpok">取り込む</button></div></div>`;
+   <p class="warn" id="fErr" role="alert"></p><div class="two"><button class="btn" data-act="fclose">やめる</button><button class="btn pri" data-act="recimpok">取り込む</button></div></div>`;
   openLayer('form');
   $('fRecFile').addEventListener('change',ev=>{const f=ev.target.files&&ev.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$('fTxt').value=String(rd.result||'');};rd.readAsText(f);});}
 function importRecords(txt){

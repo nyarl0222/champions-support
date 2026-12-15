@@ -1,3 +1,5 @@
+// 消した戦績の控え(「元に戻す」用)
+let REC_UNDO=null;
 // タップなどの操作
 // (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
 // ---------- 操作 ----------
@@ -24,7 +26,9 @@ document.addEventListener('click',ev=>{
   else if(act==='tmega'){formCtx.mega=el.dataset.v||null;drawTurnForm();}
   else if(act==='tact'){const v=el.dataset.v;
     if(v==='__other'){const m=oppActive();openSheet('相手の技',moveItems(sp(m.base).pool||[],m.species),k=>{if(!formCtx.moveList.includes(k))formCtx.moveList.unshift(k);formCtx.opAct=k;formCtx.firstManual=false;setTimeout(drawTurnForm,50);});}
-    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();}}
+    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();
+      // 相手の行動を選んだら、次に入れるHPの欄へ送る(交代先を選ぶときは送らない)
+      if(formCtx.opAct&&v!=='__switch'){const q=$('tHPq');if(q&&q.scrollIntoView)setTimeout(()=>q.scrollIntoView({behavior:SMOOTH(),block:'start'}),60);}}}
   else if(act==='tsw'){formCtx.swTo=+el.dataset.v;drawTurnForm();}
   else if(act==='tfirst'){formCtx.first=el.dataset.v;formCtx.firstManual=true;drawTurnForm();}
   else if(act==='tch'){const k=el.dataset.s==='me'?'myCh':'opCh',v=+el.dataset.i;formCtx[k]=formCtx[k].includes(v)?formCtx[k].filter(x=>x!==v):formCtx[k].concat(v);drawTurnForm();}
@@ -43,8 +47,10 @@ document.addEventListener('click',ev=>{
   else if(act==='cond'){pushHist('cond');const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1;if(n>=mx)delete c[k];else c[k]=n+1;rerender();}
   else if(act==='tr'){pushHist();B.trickroom=!B.trickroom;rerender();}
   else if(act==='nomega'){B.noMega=!B.noMega;rerender();}
-  else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:'smooth',block:'start'});}}
+  else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:SMOOTH(),block:'start'});}}
   else if(act==='settings')openSettings();
+  else if(act==='errclear'){S.errLog=[];save();openSettings();}
+  else if(act==='guideagain'){S.guideDone=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
   else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);}
   else if(act==='qfill'){const t=$(el.dataset.t);if(t){t.value=el.dataset.v;t.dispatchEvent(new Event('input',{bubbles:true}));}}
   else if(act==='bulk')openBulk();
@@ -63,14 +69,20 @@ document.addEventListener('click',ev=>{
   else if(act==='use'){buzz();doUse(el.dataset.k,el.dataset.id);}
   else if(act==='reform'){const t=$('toast');if(t)t.remove();if(!reopenTurn())toast('入れ直せませんでした(ほかの操作をしたあとです)。「1つ戻す」を使ってください',3000);}
   else if(act==='draftdel'){S.turnDraft=null;rerender();}
-  else if(act==='covpick'){const o=coveragePicks()[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();}}
-  else if(act==='pickopt'){const pr=pickResult(),o=pr&&pr.pickWin&&pr.pickWin[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();}}
+  else if(act==='covpick'){const o=coveragePicks()[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();toast(`選出を ${esc(nm(S.team[o.slots[0]].species))}先発・${o.slots.slice(1).map(i=>esc(nm(S.team[i].species))).join('・')} にしました`,2500);}}
+  else if(act==='pickopt'){const pr=pickResult(),o=pr&&pr.pickWin&&pr.pickWin[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();toast(`選出を ${esc(nm(S.team[o.slots[0]].species))}先発・${o.slots.slice(1).map(i=>esc(nm(S.team[i].species))).join('・')} にしました`,2500);}}
   else if(act==='nextgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';rerender();}
   else if(act==='flipres'){const B2=S.battle;B2.over=B2.over==='win'?'lose':'win';if(!B2.recDeleted)saveRecord(B2.over,false);rerender();}
   else if(act==='setres'){const B2=S.battle;B2.over=el.dataset.v;saveRecord(B2.over,false);rerender();}
   else if(act==='delrec'){const B2=S.battle;S.records=(S.records||[]).filter(r=>r.id!==B2.recId);B2.recId=null;B2.recDeleted=true;rerender();}
   else if(act==='saverec'){const B2=S.battle;if(B2.over&&B2.over!=='draw')saveRecord(B2.over,false);rerender();}
-  else if(act==='delrecid'){S.records=(S.records||[]).filter(r=>r.id!==el.dataset.id);if(S.battle&&S.battle.recId===el.dataset.id){S.battle.recId=null;S.battle.recDeleted=true;}rerender();}
+  else if(act==='delrecid'){const all=S.records||[],ix=all.findIndex(r=>r.id===el.dataset.id);if(ix<0)return;
+    // 押しまちがいに備えて、消した記録はすぐなら「元に戻す」で戻せる
+    REC_UNDO={rec:all[ix],ix,battle:!!(S.battle&&S.battle.recId===el.dataset.id)};
+    S.records=all.filter(r=>r.id!==el.dataset.id);if(REC_UNDO.battle){S.battle.recId=null;S.battle.recDeleted=true;}save();rerender();
+    toast('記録を1つ消しました <button data-act="recundo">元に戻す</button>',5000);}
+  else if(act==='recundo'){const u=REC_UNDO;REC_UNDO=null;if(!u)return;const R=S.records||[];if(!R.some(r=>r.id===u.rec.id))R.splice(Math.min(u.ix,R.length),0,u.rec);S.records=R;
+    if(u.battle&&S.battle&&S.battle.recDeleted){S.battle.recId=u.rec.id;S.battle.recDeleted=false;}save();rerender();const t=$('toast');if(t)t.remove();}
   else if(act==='clearrec'){if(confirm('戦績をすべて消しますか?(元に戻せません)')){S.records=[];if(S.battle)S.battle.recId=null;rerender();}}
   else if(act==='exportrec'){exportRecords();}
   else if(act==='exportrecgh')exportRecordsGH();
@@ -88,7 +100,9 @@ document.addEventListener('click',ev=>{
   else if(act==='why')toggleWhy(el,i);
   else if(act==='whychat'){const c=LAST&&LAST.cands[i];if(c)openChat(whyQ(c));}
   else if(act==='term')showTip(el,el.dataset.q);
-  else if(act==='undo'){undo();rerender();}
+  else if(act==='undo'){const u=undo();save();rerender();
+    if(u)toast(`${u.from!=null&&u.to<u.from?`ターン${u.to}の記録を取り消しました`:'1つ前に戻しました'}${REDO.length?' <button data-act="redo">やり直す</button>':''}`,4000);}
+  else if(act==='redo'){if(redo()){save();rerender();toast('やり直しました',1800);}}
   else if(act==='umove'){const m=oppActive();const k=el.dataset.id;if(!m.moves.includes(k))m.moves.push(k);rerender();}
   else if(act==='imp')openImport();
   else if(act==='exp')openExport();
@@ -147,14 +161,14 @@ function openNotesExport(){formKind='exp';$('fmT').textContent='夜の分析用�
   const ta=(id,v,r)=>`<textarea id="${id}" rows="${r}" readonly style="width:100%;font:13px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px">${esc(v)}</textarea>`;
   $('fmB').innerHTML=`<div class="frm"><p class="note">GitHubのリポジトリの pipeline/teams に、この2つを置くと、次の夜の自己対戦がこのパーティを分析します(メモの「固定」は変えずに試します)。</p>
    <b>pipeline/teams/my_team.txt</b>${ta('fTxt',exportShowdown(),10)}<button class="btn sm" data-act="copy">パーティをコピー</button>
-   <b>pipeline/teams/my_team.notes.json</b>${ta('fTxt2',notesJSON(),10)}<button class="btn sm" data-act="copy2">メモをコピー</button><p class="note" id="fErr"></p></div>`;
+   <b>pipeline/teams/my_team.notes.json</b>${ta('fTxt2',notesJSON(),10)}<button class="btn sm" data-act="copy2">メモをコピー</button><p class="note" id="fErr" role="alert"></p></div>`;
   openLayer('form');}
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-act="copy2"]');if(!el)return;const tx=$('fTxt2').value;try{navigator.clipboard.writeText(tx).then(()=>{$('fErr').textContent='コピーしました';},()=>{$('fTxt2').select();});}catch(e){$('fTxt2').select();}});
 // 夜の分析用のメモ(my_team.notes.json)を取り込む: ポケモンごとの「固定」と役割のメモ、メガストーン持ちは1匹までの設定
 function openNotesImport(){formKind='notesimp';$('fmT').textContent='メモを取り込む';
   $('fmB').innerHTML=`<div class="frm"><p class="note">GitHub の pipeline/teams/my_team.notes.json の中身を貼り付けてください。同じポケモンに「固定」と役割のメモを入れます。</p>
    <textarea id="fTxt" rows="10" style="width:100%;font:13px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px" placeholder='{"fixed":{"meowscarada":["choiceband","lowkick"]},"roles":{...},"oneMega":true}'></textarea>
-   <p class="warn" id="fErr"></p><div class="two"><button class="btn" data-act="fclose">やめる</button><button class="btn pri" data-act="notesimpok">取り込む</button></div></div>`;
+   <p class="warn" id="fErr" role="alert"></p><div class="two"><button class="btn" data-act="fclose">やめる</button><button class="btn pri" data-act="notesimpok">取り込む</button></div></div>`;
   openLayer('form');}
 function importNotes(txt){
   let j;try{j=JSON.parse(txt);}catch(e){return '読み込めませんでした(JSONの形ではありません)';}
@@ -211,6 +225,9 @@ document.addEventListener('input',ev=>{
 });
 // 押せる箱(パーティのカードなど)は、Enter・スペースでも押せるようにする
 document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('[role="button"][data-act]')){ev.preventDefault();ev.target.click();}});
+// ターンの結果: 相手のHPで「次へ」を押すと自分のHPへ、自分のHPで「完了」を押すと記録する
+document.addEventListener('keydown',ev=>{if(ev.key!=='Enter'||ev.isComposing||formKind!=='turn')return;const id=ev.target&&ev.target.id;
+  if(id==='tOA'){const n=$('tMA');if(n){ev.preventDefault();n.focus();n.select&&n.select();}}else if(id==='tMA'){const b=document.querySelector('[data-act="tsave"]');if(b){ev.preventDefault();b.click();}}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const id=layers[layers.length-1];if(id==='sheet')closeSheet();else if(id==='form')closeForm();else if(id)closeLayer(id);}});
 window.addEventListener('hashchange',()=>{if(S)readTeamHash();show();});
 

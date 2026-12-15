@@ -267,11 +267,43 @@
     }
     return {bias, c};
   };
+  // 速く計算するために、木を型付き配列にまとめ直す(結果は tree() と同じ)。モデルごとに1回だけ
+  function compile(model) {
+    return model.trees.map(t => {
+      const n = t.n, k = n.length, c = {root: t.r, f: new Int32Array(k), thr: new Float64Array(k), kind: new Uint8Array(k), dl: new Uint8Array(k), mt: new Uint8Array(k),
+        l: new Int32Array(k), r: new Int32Array(k), cat: new Array(k), leaf: Float64Array.from(t.l)};
+      for (let i = 0; i < k; i++) {
+        const x = n[i]; c.f[i] = x[0]; c.kind[i] = x[2]; c.dl[i] = x[3]; c.mt[i] = x[4]; c.l[i] = x[5]; c.r[i] = x[6];
+        if (x[2] === 0) c.thr[i] = x[1]; else c.cat[i] = t.c[x[1]];
+      }
+      return c;
+    });
+  }
+  function treeFast(t, x) {
+    let i = t.root;
+    while (i >= 0) {
+      let v = x[t.f[i]];
+      const mt = t.mt[i];
+      if (t.kind[i] === 0) {
+        if (v !== v && mt !== 2) v = 0;
+        if ((mt === 1 && Math.abs(v) <= 1e-35) || (mt === 2 && v !== v)) i = t.dl[i] ? t.l[i] : t.r[i];
+        else i = v <= t.thr[i] ? t.l[i] : t.r[i];
+      } else {
+        let iv;
+        if (v !== v) { if (mt === 2) { i = t.r[i]; continue; } iv = 0; } else iv = Math.trunc(v);
+        i = (iv >= 0 && t.cat[i].includes(iv)) ? t.l[i] : t.r[i];
+      }
+    }
+    return t.leaf[-i - 1];
+  }
   P.predict = function (name, rows, cols) {
     const model = this.m[name];
+    if (!model._fast) Object.defineProperty(model, '_fast', {value: compile(model), enumerable: false});
+    const ts = model._fast, nc = cols.length;
     return rows.map(r => {
-      const x = cols.map(c => (c in r ? Math.fround(r[c]) : NaN));
-      let s = 0; for (const t of model.trees) s += tree(t, x);
+      const x = new Float64Array(nc);
+      for (let j = 0; j < nc; j++) { const c = cols[j]; x[j] = c in r ? Math.fround(r[c]) : NaN; }
+      let s = 0; for (let k = 0; k < ts.length; k++) s += treeFast(ts[k], x);
       return s;
     });
   };
