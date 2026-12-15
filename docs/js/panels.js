@@ -45,8 +45,14 @@ function predBox(){
   const P=LAST&&LAST.oppPred,B=S.battle,os=B&&B.opStyle;
   const L=P&&P.list?P.list.slice(0,3):[];
   const st=os&&(os.atk+os.st+os.sw)?`<p class="note" style="margin:4px 0 0">この対戦の相手: 攻撃 ${os.atk}回・変化技 ${os.st}回・交代 ${os.sw}回${os.sw>=2&&os.sw>=os.atk?'(交代が多い相手)':''}</p>`:'';
-  if(!L.length&&!st)return '';
-  return `<h4>次の行動の予想</h4>${L.map(x=>`<div class="prd"><span>${esc(x.name)}</span><span class="meter"><i style="width:${Math.round(x.p*100)}%;background:var(--acc)"></i></span><b>${pctTxt(x.p)}</b></div>`).join('')}${st}`;
+  // 技がしばられている理由・ねむりの起きる見込み
+  const op=B&&B.op.active!=null?B.op.mons[B.op.active]:null,si=op?RU.sleepInfo(op):null,why=[];
+  if(P&&P.locked&&P.locked.why)why.push(`${P.locked.why}: ${mvn(P.locked.move)}`);if(P&&P.noStatus)why.push(P.noStatus);
+  if(si)why.push(si.pWake>=1?'ねむり: このターンは必ず起きる':si.pWake>0?`ねむり: このターンに起きる確率 ${pctTxt(si.pWake)}`:'ねむり: このターンは起きない');
+  const wl=why.length?`<p class="note" style="margin:0 0 4px">${esc(why.join(' ・ '))}</p>`:'';
+  if(!L.length&&!st&&!wl)return '';
+  const acc=D.valTop1?`<p class="note" style="margin:4px 0 0">上位勢の行動をまねたモデルを相手の立場で動かした予想です(上位勢と同じ行動を当てた割合 ${Math.round(D.valTop1*100)}%)。</p>`:'';
+  return `<h4>次の行動の予想</h4>${wl}${L.map(x=>`<div class="prd"><span>${esc(x.name)}</span><span class="meter"><i style="width:${Math.round(x.p*100)}%;background:var(--acc)"></i></span><b>${pctTxt(x.p)}</b></div>`).join('')}${st}${acc}`;
 }
 function fieldBox(){
   const B=S.battle;
@@ -64,7 +70,8 @@ function addLog(text){const B=S.battle;if(!B)return;B.log=(B.log||[]).concat({t:
 function logBox(){
   const L=(S.battle.log||[]);
   if(!L.length)return '<div class="box panel"><p class="note">「これにした」とターンの結果を入れると、ここに対戦の流れが残ります。</p></div>';
-  let h='',cur=null;
+  // 対戦の経過時間(ターンの時間とは別に。毎秒ふえる)
+  let h=S.battle.startAt&&!S.battle.sample?`<p class="note" style="margin:0 0 6px">対戦の経過時間 <span class="tmr all" data-since="${S.battle.startAt}" aria-label="対戦の経過時間"></span></p>`:'',cur=null;
   for(const x of L.slice().reverse()){if(x.t!==cur){cur=x.t;h+=`<div class="lt">ターン ${x.t}</div>`;}h+=`<div>${esc(x.s)}</div>`;}
   return `<div class="box panel"><div class="log">${h}</div></div>`;
 }

@@ -102,16 +102,22 @@ function oppPredict(){
     const fill=odds?Object.keys(odds).sort((a,b)=>odds[b]-odds[a]):u?u.moves.map(x=>x[0]):[];
     for(const k of fill){if(moves.length>=4)break;if(!moves.includes(k)&&D.moves[k])moves.push(k);}
     if(op.recharge)return{list:[{kind:'none',name:'反動で動けない',p:1}],pSwitch:0,locked:null};
-    const lockM=op.lock?op.lock.move:CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null;
+    // 技がしばられている: あばれる・溜め、こだわり、アンコール(前の技)、ちょうはつ・とつげきチョッキ(変化技なし)
+    const enc=op.vol.includes('encore')&&op.last_move&&D.moves[op.last_move]?op.last_move:null;
+    const lockM=op.lock?op.lock.move:CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:enc;
+    const lockWhy=op.lock?(op.lock.charge?'溜めている技':'あばれている技'):CHOICE.has(op.item)&&!op.itemGone&&lockM?itn(op.item)+'で固定':enc?'アンコールで固定':null;
     const bl=new Set(oppBlocked(op));moves=moves.filter(x=>!bl.has(x));
     if(lockM)moves=[lockM];
-    if(op.vol.includes('taunt'))moves=moves.filter(x=>D.moves[x].cat!=='Status');
+    const noSt=op.vol.includes('taunt')?'ちょうはつで変化技なし':op.item==='assaultvest'&&!op.itemGone?'とつげきチョッキで変化技なし':null;
+    if(noSt)moves=moves.filter(x=>D.moves[x].cat!=='Status');
     if(!moves.length)return null;
     // 相手から見たこちら: 使った技だけが見えている
     st.op.active.moves=moves;
     st.me.mons.forEach((m,i)=>{m.moves=(B.me.mons[i].used||[]).slice();});
     const st2={turn:st.turn,weather:st.weather,terrain:st.terrain,trickroom:st.trickroom,me:st.op,op:st.me};
-    const bench=canSwitchNow('op').ok?st.op.mons.filter(m=>m!==st.op.active&&!m.fainted&&m.seen):[],benchIdx=bench.map(m=>st.op.mons.indexOf(m));
+    // 交代先: 見えた控えと、まだ見えていない(選出に入っていそうな)ポケモン。まだ見えていないものは、あとで選出に入っている見込みを掛ける
+    const canSw=canSwitchNow('op').ok,slots=Math.max(0,BRING-opShown(B).length);
+    const bench=canSw?st.op.mons.filter((m,i)=>m!==st.op.active&&!m.fainted&&(m.seen||slots>0&&B.opPred&&B.opPred[i]&&B.op.mons[i].hp>0)):[],benchIdx=bench.map(m=>st.op.mons.indexOf(m));
     const inf=inferOf(op),rep=oppRepSet(op,inf);
     const oM=(m,act)=>({species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:act?moves:m.moves.slice(),item:m.item||(act&&rep&&rep.item&&!(m.notChoice&&CHOICE.has(rep.item))?rep.item:null)||null,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('op'),itemGone:!!m.itemGone,ability:m.ability||(act&&rep&&rep.ability)||null,set:act&&rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!m.mega&&!megaUsed('op'),locked:act?lockM:null,
       vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed});
@@ -124,8 +130,20 @@ function oppPredict(){
     const res=E.rankActions(st2,{forced:false,moves,switches:bench},extra);
     if(!res.length)return null;
     const mx=Math.max(...res.map(r=>r.score)),ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((a,b)=>a+b,0);
-    const list=res.map((r,i)=>r.kind==='move'?{kind:'move',id:r.id,name:mvn(r.id),p:ex[i]/z}:{kind:'switch',species:r.mon.species,hp:r.mon.hp,name:'交代 → '+nm(r.mon.species),p:ex[i]/z}).sort((a,b)=>b.p-a.p);
-    return{list,pSwitch:list.filter(x=>x.kind==='switch').reduce((a,x)=>a+x.p,0),locked:lockM?{item:op.item,move:lockM}:null};
+    let list=res.map((r,i)=>r.kind==='move'?{kind:'move',id:r.id,name:mvn(r.id),p:ex[i]/z}:{kind:'switch',species:r.mon.species,hp:r.mon.hp,unseen:!r.mon.seen,name:'交代 → '+nm(r.mon.species)+(r.mon.seen?'':'(まだ見ていない)'),p:ex[i]/z});
+    // まだ見えていない交代先: 残りの枠に入っている見込み(選出の予想の割合)を掛けて、全体を1に戻す
+    const un=list.filter(x=>x.unseen);
+    if(un.length){const bw=x=>{const i=B.op.mons.findIndex(m=>m.species===x.species&&!m.seen);return i>=0&&B.opPred&&B.opPred[i]?B.opPred[i].bring:0;},tot=un.reduce((a,x)=>a+bw(x),0)||1;
+      un.forEach(x=>{x.p*=Math.min(1,slots*bw(x)/tot);});const zz=list.reduce((a,x)=>a+x.p,0)||1;list.forEach(x=>{x.p/=zz;});}
+    // こだわりの見込み: 持ち物が分からない相手が前のターンに技を出していたら、こだわりで固定されている見込みの分だけ、その技に寄せる
+    if(!lockM&&!op.item&&!op.itemGone&&!op.notChoice&&op.last_move&&moves.includes(op.last_move)&&u&&u.items){const nI=u.nItem||u.n||1,pc=u.items.filter(([k])=>CHOICE.has(k)).reduce((a,[,v])=>a+v,0)/nI;
+      if(pc>=0.05){list=list.map(x=>x.kind==='move'?Object.assign({},x,{p:x.p*(1-pc)+(x.id===op.last_move?pc*list.filter(y=>y.kind==='move').reduce((a,y)=>a+y.p,0):0)}):x);}}
+    list.sort((a,b)=>b.p-a.p);
+    // ねむり・こおり・まひで動けない見込み(技を選んでも出ない。交代はできる)
+    const si=RU.sleepInfo(op),stuck=si&&!moves.some(x=>x==='sleeptalk'||x==='snore')?{p:1-si.pWake,name:'ねむっていて動けない'}:op.status==='frz'?{p:0.75,name:'こおっていて動けない'}:op.status==='par'?{p:1/8,name:'まひで動けない'}:null;
+    if(stuck&&stuck.p>0){const k=stuck.p;list=list.map(x=>x.kind==='move'?Object.assign({},x,{p:x.p*(1-k)}):x);
+      const pm=list.filter(x=>x.kind==='move').reduce((a,x)=>a+x.p,0)/(1-k)*k;if(pm>0)list.push({kind:'none',name:stuck.name,p:pm});list.sort((a,b)=>b.p-a.p);}
+    return{list,pSwitch:list.filter(x=>x.kind==='switch').reduce((a,x)=>a+x.p,0),pNone:list.filter(x=>x.kind==='none').reduce((a,x)=>a+x.p,0),locked:lockM?{item:op.item,move:lockM,why:lockWhy}:null,noStatus:noSt};
   }catch(e){console.warn('oppPredict',e);return null;}
 }
 // 状況で威力が変わる技(アプリで分かる分だけ)。order: その技を出す側が先に動くか('first'/'last'/null)
@@ -151,12 +169,13 @@ const opOrder=()=>{const s=LAST&&LAST.speed;if(!s)return null;const tr=s.trickro
 function prioWarnOf(){
   const me=myActive(),op=oppActive();if(!op||!me||me.hp<=0||op.hp<=0)return[];
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),cur=Math.round(me.hp*mx),L=oppFormLite(op),inf=inferOf(op),fld=fieldNow(),u=usageOf(op.species);
-  if(fld.terrain==='psychicterrain'&&!sp(spec.species).types.includes('Flying'))return[];
+  // きあいのタスキ・がんじょう(満タン)なら1回は耐える(連続技は別)。サイコフィールド・先制を防ぐ特性は oppBlocked(rules.js)で外れる
+  const keep=me.hp>=1&&(myItem(me)==='focussash'||knownAbility('me',me)==='sturdy');
   const cand=new Map();op.moves.forEach(m=>cand.set(m,{seen:true,share:1}));
   if(u&&op.moves.length<4)u.moves.forEach(([k,v])=>{if(!cand.has(k)&&v/u.n>=0.15)cand.set(k,{seen:false,share:v/u.n});});
   const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move,bl=new Set(oppBlocked(op));
   const out=[];if(op.recharge)return out;
-  for(const [m,x] of cand){const mv=D.moves[m];if(!mv||mv.cat==='Status'||!(mv.pri>0)||bl.has(m))continue;if(lock&&op.last_move!==m)continue;
+  for(const [m,x] of cand){const mv=D.moves[m];if(!mv||mv.cat==='Status'||!(RU.priority('op',op,m,S.battle)>0)||bl.has(m))continue;if(lock&&op.last_move!==m)continue;if(keep&&!K.multiHit(m,L))continue;
     const rg=K.rangeFromOpp(L,spec,m,fld,inf,bpFor('op',op,m,opOrder()));if(rg&&rg[1]>0&&rg[1]>=cur)out.push({move:m,lo:rg[0],hi:rg[1],seen:x.seen,share:x.share});}
   return out;
 }

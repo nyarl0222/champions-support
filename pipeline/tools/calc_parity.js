@@ -91,6 +91,8 @@ const condsOf = side => { const c = {}; for (const k of ['reflect', 'lightscreen
 
 const cat = {};
 const add = (k, ex) => { const c = cat[k] = cat[k] || {n: 0, ex: []}; c.n++; if (c.ex.length < 4) c.ex.push(ex); };
+// 相手の今のHPの半分を減らす技(アプリも計算する)
+const HALF_HP = new Set(['superfang', 'ruination', 'naturesmadness']);
 let nCmp = 0, nOk = 0, nSkip = 0, nSpe = 0, nSpeOk = 0, nStat = 0, nStatOk = 0;
 const bad = [];
 const randMon = () => {
@@ -134,7 +136,7 @@ for (let it = 0; it < N; it++) {
       const mid = ms.id, m = D.moves[mid];
       if (!m || m.cat === 'Status') continue;
       const mm = b.dex.moves.get(mid);
-      if (mm.multihit || mm.damageCallback || mm.ohko || mm.damage) { nSkip++; continue; } // 連続技・固定ダメージは別に見る
+      if (mm.multihit || (mm.damageCallback && !HALF_HP.has(mid)) || mm.damage) { nSkip++; continue; } // 連続技・固定ダメージは別に見る(一撃必殺・いかりのまえばは比べる)
       const sd = [];
       // ばけのかわ: Showdownでは getDamage のあとで0にして、最大HPの1/8を失う
       const disg = Y.species.id === 'mimikyu' && Y.ability === 'disguise' && X.ability !== 'moldbreaker';

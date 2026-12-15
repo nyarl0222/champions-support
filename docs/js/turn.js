@@ -84,7 +84,8 @@ function simTurn(c,A){
     if(side==='op'){const mr=opMaxRange(m);so.mxLo=mr[0];so.mxHi=mr[1];}
     RU.selfHP(side,m,mid,so).forEach(e=>ev(side,m,Object.assign(e,{by:mid})));
     const nh=mv.multihit>1&&mv.multihit<5?mv.multihit:1;
-    const res=applyMove(side,mid,{hit,ko,chances:o.ch,continueLock:o.cont,charged,hits:nh});res.hit=hit;return res;
+    const foeProt=RU.isProtect(side==='me'?c.opAct:c.myMove)||!!(foe&&foe.lock&&foe.lock.charge);
+    const res=applyMove(side,mid,{hit,ko,chances:o.ch,continueLock:o.cont,charged,hits:nh,blocked:!!o.miss||foeProt});res.hit=hit;return res;
   };
   // 見えた持ち物・特性(このターンの計算に使う)
   if(c.rev){if(c.rev.item){tg.op.item=c.rev.item;tg.op.itemGone=false;}if(c.rev.ab)tg.op.ability=c.rev.ab;}
@@ -365,16 +366,16 @@ function openTurnForm(ctx){
    <div class="q" id="tForceQ" hidden><b>入れ替わって出てきた相手</b><div class="chips" id="tForceC"></div></div>
    <div class="q" id="tFirstQ" hidden><b>先に動いたのは</b><div class="chips" id="tFirstC"></div></div>
    <div class="q" id="tPvQ" hidden><b>${esc(mvn(ctx.myMove||''))}のあとの自分の交代先</b><div class="chips" id="tPvC"></div></div>
-   <div class="q"><b><span class="step">${formCtx.canMega?3:2}</span>ターンの終わりのHP</b>
+   <div class="q" id="tHPq"><b><span class="step">${formCtx.canMega?3:2}</span>ターンの終わりのHP</b>
    <div class="hpq"><div class="qh"><span><b>相手</b> <span class="note" id="tOName"></span></span>
-    <span class="note">はじめ <input type="number" inputmode="numeric" class="mini-in" id="tOB" min="1" max="100" aria-label="相手のHP(ターンのはじめ)">%</span></div><div class="hp"><input type="range" id="tOR" min="0" max="100" step="1" aria-label="相手のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tOA" min="0" max="100" aria-label="相手のHP %">%</span></div><div class="chips qk" id="tOQ"></div><p class="note tpv" id="tOP"></p></div>
+    <span class="note">はじめ <input type="number" inputmode="numeric" class="mini-in" id="tOB" min="1" max="100" aria-label="相手のHP(ターンのはじめ)">%</span></div><div class="hp"><input type="range" id="tOR" min="0" max="100" step="1" aria-label="相手のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tOA" enterkeyhint="next" min="0" max="100" aria-label="相手のHP %">%</span></div><div class="chips qk" id="tOQ"></div><p class="note tpv" id="tOP"></p></div>
    <div class="hpq"><div class="qh"><span><b>自分</b> <span class="note" id="tMName"></span></span><span class="note">はじめ <input type="number" inputmode="numeric" class="mini-in" id="tMB" value="${myCur}" min="1" max="${mx}" aria-label="自分のHP(ターンのはじめ)"><span id="tMX">/${mx}</span></span></div>
-    <div class="hp"><input type="range" id="tMR" min="0" max="${mx}" step="1" value="${myCur}" aria-label="自分のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tMA" min="0" max="${mx}" value="${myCur}" aria-label="自分のHP"><span id="tMX2">/${mx}</span></span></div><div class="chips qk" id="tMQ"></div><p class="note tpv" id="tMP"></p></div></div>
+    <div class="hp"><input type="range" id="tMR" min="0" max="${mx}" step="1" value="${myCur}" aria-label="自分のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tMA" enterkeyhint="done" min="0" max="${mx}" value="${myCur}" aria-label="自分のHP"><span id="tMX2">/${mx}</span></span></div><div class="chips qk" id="tMQ"></div><p class="note tpv" id="tMP"></p></div></div>
    <div class="q" id="tFxQ" hidden><b>起きたこと(あれば押す)</b><div class="chips" id="tFxC"></div></div>
    <div class="q" id="tRevQ" hidden><b>見えた持ち物・特性</b><div class="chips" id="tRevC"></div></div>
    <details><summary>急所・持ち物(あれば)</summary>${myDmg?'<label class="ck"><input type="checkbox" id="tMC">自分の技が急所に当たった</label>':''}<label class="ck"><input type="checkbox" id="tOC">相手の技が急所に当たった</label>${myDmg?opItemSelect('tItem',ctx.myMove):''}</details>
    <details><summary>HPの入れ方</summary><p class="note" style="margin-top:0">HPはターンの終わりの、今の画面の数字を入れます。反動・いのちのたま・たべのこし・天気・どくなどは自動で戻して「技を受けた直後」を出します。能力変化・状態異常・設置技なども、技の効果から自動で入れます。</p></details>
-   <p class="warn" id="fErr"></p>
+   <p class="warn" id="fErr" role="alert"></p>
    <div class="two tfa"><button class="btn" data-act="fclose">入れない</button><button class="btn pri" data-act="tsave">記録する</button></div></div>`;
   if(!S.turnDraft||S.turnDraft.turn!==B.turn||S.turnDraft.histLen!==(S.hist||[]).length)S.turnDraft={k:ctx.k,id:ctx.id,ctx:Object.assign({},ctx),turn:B.turn,histLen:(S.hist||[]).length,sel:null,vals:null,touched:null,saved:false};
   drawTurnForm();
@@ -406,12 +407,15 @@ function endOfTurn(){
   for(const side of['me','op']){const P=B[side];const u=P.condUntil||{};for(const k of Object.keys(u)){if(B.turn>=u[k]&&P.conds[k]){delete P.conds[k];delete u[k];addLog(`${side==='me'?'自分':'相手'}の側の${CO[k]||k}が終わった`);}}}
 }
 function saveTurn(){
-  const B=S.battle,c=formCtx,err=m=>{$('fErr').textContent=m;};
+  // 入力が足りないときは、知らせる文と、その欄を見えるところへ送る
+  const B=S.battle,c=formCtx,err=(m,id)=>{$('fErr').textContent=m;const t=$(id||'fErr');if(t&&t.scrollIntoView)t.scrollIntoView({behavior:SMOOTH(),block:'center'});if(id&&t&&t.focus)t.focus({preventScroll:true});};
   if(c.opAct==='__switch'&&c.swTo==null)return err('相手の交代先を選んでください');
+  // 記録の前の、相手の型の見込み(記録したあとに、どう変わったかを知らせる)
+  const op0=oppActive(),seen0=op0?{g:(oppSetGuess(op0)||[])[0],n:(inferOf(op0)||{combos:null}).combos}:null;
   const tg=turnTargets(c),mx=maxHPOf(S.team[tg.me.slot],tg.me.species);
   const v=readVals();
-  if(!(v.oa>=0&&v.oa<=100))return err('相手のHPは0〜100%で入れてください');
-  if(!(v.ma>=0&&v.ma<=mx))return err('自分のHPは0〜'+mx+'で入れてください');
+  if(!(v.oa>=0&&v.oa<=100))return err('相手のHPは0〜100%で入れてください','tOA');
+  if(!(v.ma>=0&&v.ma<=mx))return err('自分のHPは0〜'+mx+'で入れてください','tMA');
   if(!(v.ob>0&&v.ob<=100)||!(v.mb>0&&v.mb<=mx))return err('「前」のHPを入れてください');
   pushHist();
   B.pendingMove=null;
@@ -461,7 +465,13 @@ function saveTurn(){
   saveTurnDraft(true);if(S.turnDraft)Object.assign(S.turnDraft,{saved:true,turn:B.turn,histLen:(S.hist||[]).length});
   const fix=' <button data-act="reform">入れ直す</button>';
   if(oppActive()&&oppActive().hp<=0&&!battleOver(S.battle)){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手を押してください'+fix,4000),350);}
-  else if(!B.pivot)setTimeout(()=>toast(`ターン${t0}を記録しました`+fix,3500),200);
+  else if(!B.pivot){
+    // 型の見込みが変わったら一言(記録がその場で型の推定に入ったと分かるように)
+    let chg='';try{if(seen0&&op0===oppActive()){const g1=(oppSetGuess(op0)||[])[0],inf1=inferOf(op0);
+      if(inf1&&inf1.combos&&inf1.combos.length&&(!seen0.n||inf1.combos.length<seen0.n.length))chg='。ダメージから相手の型を絞り込みました';
+      else if(seen0.g&&g1&&setLabel(g1.set)===setLabel(seen0.g.set)&&Math.abs(g1.p-seen0.g.p)>=0.05)chg=`。相手の型: ${setLabel(g1.set)} ${pctTxt(seen0.g.p)}→${pctTxt(g1.p)}`;
+      else if(seen0.g&&g1&&setLabel(g1.set)!==setLabel(seen0.g.set))chg=`。相手の型の見込みが ${setLabel(g1.set)} ${pctTxt(g1.p)} に変わりました`;}}catch(e){}
+    setTimeout(()=>toast(`ターン${t0}を記録しました${esc(chg)}`+fix,chg?4500:3500),200);}
   formKind=null;closeForm();rerender();
   if(B.pivot)setTimeout(()=>toast((B.pivot.forced?'入れ替わって出てきたポケモンを選んでください':'交代先を選んでください')+fix,3500),300);
 }

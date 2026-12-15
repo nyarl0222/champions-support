@@ -2,8 +2,11 @@
 // (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
 // ---------- 下から出る画面: Androidの「戻る」で閉じられるように、開くたびに履歴を1つ積む ----------
 const layers=[];let skipPop=0;
-function openLayer(id){const el=$(id);if(el.classList.contains('on'))return;el.classList.add('on');layers.push(id);try{history.pushState({layer:id},'',location.href);}catch(e){}}
-function closeLayer(id,fromPop){const el=$(id);if(!el.classList.contains('on'))return;el.classList.remove('on');const i=layers.lastIndexOf(id);if(i>=0)layers.splice(i,1);
+// 開いたら、その中の見出しへ読み上げ・キーボードの位置を移し、閉じたら開く前のボタンへ戻す
+const LAYER_FROM={};
+function openLayer(id){const el=$(id);if(el.classList.contains('on'))return;LAYER_FROM[id]=document.activeElement;el.classList.add('on');layers.push(id);try{history.pushState({layer:id},'',location.href);}catch(e){}
+  setTimeout(()=>{const h=el.querySelector('h3');if(h&&el.classList.contains('on')&&!el.contains(document.activeElement)){h.setAttribute('tabindex','-1');try{h.focus({preventScroll:true});}catch(e){}}},80);}
+function closeLayer(id,fromPop){const el=$(id);if(!el.classList.contains('on'))return;el.classList.remove('on');{const f=LAYER_FROM[id];LAYER_FROM[id]=null;if(f&&f.isConnected&&f.focus)try{f.focus({preventScroll:true});}catch(e){}}const i=layers.lastIndexOf(id);if(i>=0)layers.splice(i,1);
   if(!fromPop){skipPop++;try{history.back();}catch(e){skipPop--;}}
   if(id==='chat'||id==='form')setTimeout(applyPendingUpdate,300);}
 window.addEventListener('popstate',()=>{if(skipPop>0){skipPop--;return;}const id=layers[layers.length-1];if(id){closeLayer(id,true);if(id==='sheet')pickCb=null;if(id==='form'){if(formKind==='turn'){finishMyMove();save();rerender();}formKind=null;formCtx=null;}}});
@@ -38,7 +41,7 @@ function bulkParse(txt){
   return{list:out.slice(0,6),bad};
 }
 function openBulk(){formKind='bulk';$('fmT').textContent='相手の6匹をまとめて入れる';
-  $('fmB').innerHTML=`<div class="frm"><p class="note">名前を空白か「、」で区切って入れます。名前の前半だけ(ガブ、カイリュ など)でも、ひとつに決まれば読み取ります。</p><textarea id="bulkT" rows="4" style="width:100%;font-size:16px;line-height:1.5;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px" placeholder="例: ガブリアス カイリュー サーフゴー ヒードラン アシレーヌ グソクムシャ"></textarea><div id="bulkP" class="chips"></div><p class="warn" id="fErr"></p><button class="btn pri" data-act="bulkgo">この6匹にする</button></div>`;
+  $('fmB').innerHTML=`<div class="frm"><p class="note">名前を空白か「、」で区切って入れます。名前の前半だけ(ガブ、カイリュ など)でも、ひとつに決まれば読み取ります。</p><textarea id="bulkT" rows="4" style="width:100%;font-size:16px;line-height:1.5;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px" placeholder="例: ガブリアス カイリュー サーフゴー ヒードラン アシレーヌ グソクムシャ"></textarea><div id="bulkP" class="chips"></div><p class="warn" id="fErr" role="alert"></p><button class="btn pri" data-act="bulkgo">この6匹にする</button></div>`;
   // 最近の対戦で当たった6匹(同じ組は1つに)。押すと、そのまま入れる
   const seen=new Set(),recent=[];for(const r of (S.records||[]).slice().reverse()){const o=(r.op6||[]).filter(x=>sp(x));if(o.length<6)continue;const k=o.slice().sort().join();if(seen.has(k))continue;seen.add(k);recent.push(o);if(recent.length>=5)break;}
   RECENT6=recent;
@@ -89,7 +92,7 @@ function openForm(kind){
     h=`<p class="note">おたがいに同じ優先度の技(でんこうせっかなどではない技)を使ったターンに、どちらが先に動いたかを入れます。</p>
      <div class="two"><button class="btn" data-act="fspe" data-k="me">自分が先</button><button class="btn" data-act="fspe" data-k="op">相手が先</button></div>`;
   }
-  if(kind!=='spe')h+=`<label class="ck"><input type="checkbox" id="fC">急所に当たった</label><p class="warn" id="fErr"></p><button class="btn pri" data-act="fsave">記録する</button>`;
+  if(kind!=='spe')h+=`<label class="ck"><input type="checkbox" id="fC">急所に当たった</label><p class="warn" id="fErr" role="alert"></p><button class="btn pri" data-act="fsave">記録する</button>`;
   $('fmT').textContent=kind==='def'?'自分の攻撃を記録':kind==='off'?'相手の攻撃を記録':'行動順を記録';
   $('fmB').innerHTML=`<div class="frm">${h}</div>`;openLayer('form');
 }

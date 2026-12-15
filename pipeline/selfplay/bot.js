@@ -158,7 +158,8 @@ class Bot {
         proteanUsed: !!om.protean_used, itemUnknown: !opIt && !om.item_gone,
         // アプリと同じ: 型の見込みのいちばん高い型(5割以上)の、いちばん多い振り方(なければ標準の型)
         set: (() => { try { return CF.guessSet({species: om.species, item: opIt, itemGone: !!om.item_gone, moves: om.moves.slice(), ability: om.ability || null, canMega: !om.mega && !O.used_mega, sideMega: !om.mega && !!O.used_mega}); } catch (e) { return null; } })(),
-        canMega: !om.mega && !O.used_mega, blocked: [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}, rest: opRest},
+        // アプリと同じ: 出てすぐしか使えない技(ねこだまし・であいがしら・たたみがえし)は、2ターン目から相手の候補に入れない
+        canMega: !om.mega && !O.used_mega, blocked: (om.turns_in || 1) > 1 ? ['fakeout', 'firstimpression', 'matblock'] : [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}, rest: opRest},
       cands: cands.moves.map(id => ({kind: 'move', id})).concat(switches.map((_, b) => ({kind: 'switch', b}))), forced};
 
     let pick, res = null, look = null;

@@ -4,7 +4,7 @@
 
 見本のパーティで、パーティの画面(分析の表)→ 選出(相手の6匹を入れる)→ 対戦を始める → 相手の先発を選ぶ →
 おすすめが出る → 「なぜ?」の説明・用語の説明 → ターンの結果を入れ直す → 狭い画面・大きい文字ではみ出さない
-→ 対戦を終えて記録が残る、までを動かし、ページのエラーが1つでもあれば失敗にする。
+→ 1つ戻す・やり直す → 設定 → 対戦を終えて記録が残る → 戦績を消して元に戻す、までを動かし、ページのエラーが1つでもあれば失敗にする。
 """
 import json
 import os
@@ -148,12 +148,44 @@ def main():
             assert not bad, "はみ出し: " + ", ".join(bad[:6])
         step("狭い画面・大きい文字", fit)
 
+        def undo_redo():
+            # 1つ戻すと何を戻したかが出て、「やり直す」で元に戻る
+            t0 = pg.evaluate("() => __app.S.battle.turn")
+            pg.locator('#recs [data-act="undo"]').first.click()
+            pg.wait_for_timeout(600)
+            assert pg.locator("#toast").count() == 1, "1つ戻したことが出ない"
+            t1 = pg.evaluate("() => __app.S.battle.turn")
+            pg.locator('#toast [data-act="redo"]').click()
+            pg.wait_for_timeout(800)
+            assert pg.evaluate("() => __app.S.battle.turn") == t0 and t1 <= t0, "やり直すで元に戻らない"
+        step("1つ戻す・やり直す", undo_redo)
+
+        def settings():
+            pg.locator('[data-act="settings"]').first.click()
+            pg.wait_for_timeout(500)
+            txt = pg.inner_text("#form")
+            assert "学習の状態" in txt and "上位勢まね" in txt, "設定に学習の状態が出ない"
+            pg.locator('[data-act="fclose"]').first.click()
+            pg.wait_for_timeout(300)
+        step("設定(学習の状態)", settings)
+
         def finish():
             pg.evaluate("() => { const B = __app.S.battle; B.me.mons.forEach(m => { m.hp = 0; }); __app.rerender(); }")
             pg.wait_for_timeout(1500)
             n = len(pg.evaluate(f"() => JSON.parse(localStorage.getItem('{KEY}')).records || []"))
             assert n >= 1, "記録が残らない"
         step("対戦の記録", finish)
+
+        def rec_undo():
+            # 戦績を消しても、すぐなら「元に戻す」で戻せる
+            n0 = pg.evaluate("() => (__app.S.records || []).length")
+            pg.locator('[data-act="delrecid"]').first.click()
+            pg.wait_for_timeout(500)
+            assert pg.evaluate("() => (__app.S.records || []).length") == n0 - 1, "戦績が消えない"
+            pg.locator('#toast [data-act="recundo"]').click()
+            pg.wait_for_timeout(500)
+            assert pg.evaluate("() => (__app.S.records || []).length") == n0, "消した戦績が元に戻らない"
+        step("戦績を消して元に戻す", rec_undo)
         b.close()
     srv.shutdown()
     print("\n".join(steps))

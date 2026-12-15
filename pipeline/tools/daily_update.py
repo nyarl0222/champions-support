@@ -23,8 +23,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,12 +42,25 @@ def run(cmd, cwd=None, timeout=3600):
 
 
 def ensure_showdown(ps):
+    # キャッシュから戻した古い版でも、取り込んで新しくなったら組み立て直す
+    head = lambda: subprocess.run(["git", "rev-parse", "HEAD"], cwd=ps, capture_output=True, text=True).stdout.strip()
     if not os.path.isdir(ps):
-        run(["git", "clone", "--depth", "1", "https://github.com/smogon/pokemon-showdown.git", ps])
+        # 通信が一時的に切れても止まらないように、3回まで試す
+        for i in range(3):
+            try:
+                run(["git", "clone", "--depth", "1", "https://github.com/smogon/pokemon-showdown.git", ps])
+                break
+            except Exception:
+                shutil.rmtree(ps, ignore_errors=True)
+                if i == 2:
+                    raise
+                time.sleep(20)
+        before = None
     else:
+        before = head()
         run(["git", "pull", "--ff-only"], cwd=ps)
     run(["npm", "install", "--silent"], cwd=ps, timeout=1800)
-    if not os.path.exists(os.path.join(ps, "dist", "sim", "dex.js")):
+    if before != head() or not os.path.exists(os.path.join(ps, "dist", "sim", "dex.js")):
         run(["node", "build"], cwd=ps)
 
 

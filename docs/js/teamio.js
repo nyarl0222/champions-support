@@ -49,10 +49,10 @@ function readTeamHash(){
   return true;
 }
 function openImport(){formKind='imp';$('fmT').textContent='Showdown形式で読み込む';
-  $('fmB').innerHTML=`<div class="frm"><p class="note">Showdownのチームビルダーで「Import/Export」から書き出した文字を貼り付けます。読み込んだ数だけ、上から順に入れ替えます。</p><textarea id="fTxt" rows="12" style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px"></textarea><p class="warn" id="fErr"></p><button class="btn pri" data-act="impgo">読み込む</button></div>`;
+  $('fmB').innerHTML=`<div class="frm"><p class="note">Showdownのチームビルダーで「Import/Export」から書き出した文字を貼り付けます。読み込んだ数だけ、上から順に入れ替えます。</p><textarea id="fTxt" rows="12" style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px"></textarea><p class="warn" id="fErr" role="alert"></p><button class="btn pri" data-act="impgo">読み込む</button></div>`;
   openLayer('form');}
 function openExport(){formKind='exp';$('fmT').textContent='Showdown形式で書き出す';
-  $('fmB').innerHTML=`<div class="frm"><textarea id="fTxt" rows="14" readonly style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px">${esc(exportShowdown())}</textarea><p class="note" id="fErr"></p><button class="btn pri" data-act="copy">コピー</button></div>`;
+  $('fmB').innerHTML=`<div class="frm"><textarea id="fTxt" rows="14" readonly style="width:100%;font:14px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px">${esc(exportShowdown())}</textarea><p class="note" id="fErr" role="alert"></p><button class="btn pri" data-act="copy">コピー</button></div>`;
   openLayer('form');}
 
 // ---------- AIに聞く ----------

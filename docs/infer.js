@@ -141,6 +141,8 @@
     let out = null;
     try {
       [att, def] = this.adjust(att, def, mid);
+      const fixed = this.fixedRolls(att, def, mid, field, attackerIsMe);
+      if (fixed !== undefined) { this.cache.set(key, fixed); return fixed; }
       const A = this.poke(att), Df = this.poke(def);
       // しっぺがえし・でんげきくちばし・エラがみは、calc が素の素早さで行動順を決めて威力を2倍にする。
       // アプリが行動順から威力を決めたときは、calc の2倍を打ち消す
@@ -171,6 +173,30 @@
     return out;
   };
   const ORDER_BP = {payback: 'last', boltbeak: 'first', fishiousrend: 'first'};
+  // 使う側の今のHPで威力が変わる技
+  const HP_POWER = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
+  // 相手の今のHPの半分を減らす技
+  const HALF_HP = new Set(['superfang', 'ruination', 'naturesmadness']);
+  // 一撃必殺(当たれば倒す)と、相手の今のHPの半分の技。計算機は0にするので、ここで決める。
+  // タイプ相性・特性で効かないかは、威力を仮に入れた計算で確かめる。がんじょうは一撃必殺を防ぐ。ぜったいれいどは こおりタイプに効かない
+  P.fixedRolls = function (att, def, mid, field, attackerIsMe) {
+    const m = this.D.moves[mid] || {}, ohko = !!(m.fx || {}).ohko, half = HALF_HP.has(mid), endv = mid === 'endeavor';
+    if (!ohko && !half && !endv) return undefined;
+    const probe = this.C.calculate(this.gen, this.poke(att), this.poke(def), this.move(mid, false, 100), this.field(field, attackerIsMe));
+    const d = probe.damage, any = Array.isArray(d) ? d.some(x => (Array.isArray(x) ? x.some(y => y > 0) : x > 0)) : d > 0;
+    if (!any) return {list: [0], min: 0, max: 0, exact: true};
+    const mx = this.maxHP(def.species, (def.sp || {}).hp || 0), cur = def.curHP != null ? Math.min(mx, def.curHP) : mx;
+    if (ohko) {
+      const dab = this.abilityId(def), brk = ['moldbreaker', 'teravolt', 'turboblaze'].includes(this.abilityId(att));
+      const ty = def.types || (this.D.species[def.species] || {}).types || [];
+      if ((dab === 'sturdy' && !brk) || (mid === 'sheercold' && ty.includes('Ice'))) return {list: [0], min: 0, max: 0, exact: true};
+      return {list: [mx], min: mx, max: mx, exact: true, ohko: true};
+    }
+    // がむしゃら: 相手のHPを自分のHPと同じにする(自分のHPが多ければ失敗)
+    if (endv) { const am = this.maxHP(att.species, (att.sp || {}).hp || 0), ac = att.curHP != null ? Math.min(am, att.curHP) : am, v = Math.max(0, cur - ac); return {list: [v], min: v, max: v, exact: true}; }
+    const v = Math.max(1, Math.floor(cur / 2));
+    return {list: [v], min: v, max: v, exact: true, halfCur: true};
+  };
   P.maxHP = function (species, hpSP) { const b = this.D.species[species].bs.hp; return b === 1 ? 1 : b + hpSP + 75; };
   // 素早さの実数値。Showdownと同じ順: 実数値 → 能力変化 → 補正(スカーフ・特性・おいかぜを掛け合わせて丸める) → まひ(1/2、はやあしは下がらない)
   const chain = (a, b) => ((a * b + 2048) >> 12);
@@ -325,7 +351,8 @@
       if (!memo.has(k)) {
         const sp = {}; sp[st] = v;
         const def = this.oppSpec(opp, o, this.canonNat(st, e), ik, ab, sp);
-        if (o.before < 100) def.curHP = 1; // 満タンで効く特性(マルチスケイルなど)を外すため
+        // 今のHP(満タンで効く特性(マルチスケイルなど)を外し、しおみず・ハードプレスなど相手のHPで威力が変わる技も合わせる。割合だけ効くので振り方は0で)
+        if (o.before < 100) def.curHP = Math.max(1, Math.round(o.before / 100 * this.maxHP(this.obsSpecies(opp, o), 0)));
         memo.set(k, this.rolls(o.me, def, o.move, o.crit, o.field, true, o.bp));
       }
       return memo.get(k);
@@ -466,9 +493,10 @@
       if (c.item === 'airballoon' && m.type === 'Ground' && !opp.itemGone) { notes.add('balloon'); continue; }
       const spLo = {hp: c.hpHi}, spHi = {hp: c.hpLo}; spLo[st] = c.hi; spHi[st] = c.lo;
       const base = Object.assign(this.oppFlags(opp, s), {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0});
-      if (opp.hp < 1) base.curHP = 1;
-      const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo}), mid, false, field, true, bp);
-      const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi}), mid, false, field, true, bp);
+      // 今のHP(マルチスケイルを外し、しおみず・ハードプレス・いかりのまえばなど相手のHPで変わる技も合わせる)
+      const cur = h => (opp.hp < 1 ? Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, h))) : undefined);
+      const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo, curHP: cur(c.hpHi)}), mid, false, field, true, bp);
+      const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi, curHP: cur(c.hpLo)}), mid, false, field, true, bp);
       if (!a || !b) continue;
       lo = Math.min(lo, a.min / this.maxHP(opp.species, c.hpHi) * 100);
       hi = Math.max(hi, b.max / this.maxHP(opp.species, c.hpLo) * 100);
@@ -488,6 +516,8 @@
     for (const c of this.oppCorners(opp, res, st, 'off', mid)) {
       const base = Object.assign(this.oppFlags(opp, s), {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0});
       const spLo = {}, spHi = {}; if (st) { spLo[st] = c.lo; spHi[st] = c.hi; }
+      // 相手の今のHP(ふんか・しおふき・ドラゴンエナジーは減ると弱く、じたばた・きしかいせいは減ると強い)
+      if (opp.hp < 1 && HP_POWER.has(mid)) base.curHP = Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, 0)));
       const a = this.rolls(Object.assign({}, base, {sp: spLo}), meSpec, mid, false, field, false, bp);
       const b = this.rolls(Object.assign({}, base, {sp: spHi}), meSpec, mid, false, field, false, bp);
       if (!a || !b) continue;

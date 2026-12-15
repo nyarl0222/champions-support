@@ -54,7 +54,11 @@ const sp=id=>D.species[id];
 const nm=id=>id&&sp(id)?sp(id).ja:'?';
 const mvn=id=>D.moves[id]?D.moves[id].ja:id;
 const itn=id=>id&&D.items[id]?D.items[id].ja:'なし';
-const tchip=t=>`<span class="t" style="background:${TC[t]||'#888'}">${esc(D.typeJa[t]||t)}</span>`;
+// タイプの札の色(白い文字が読めるよう、明るいタイプは少し濃くする。でんきは黒い文字)
+const TCC={Normal:'#737473',Fire:'#e12728',Water:'#2473d7',Electric:'#e0ad00',Grass:'#348522',Ice:'#207e97',Fighting:'#b75c00',Poison:'#9141cb',Ground:'#915121',Flying:'#5176a2',Psychic:'#d2396a',Bug:'#6e7a0f',Rock:'#7b7554',Ghost:'#704170',Dragon:'#5060e1',Dark:'#624d4e',Steel:'#497b8d',Fairy:'#b04ab0'};
+// 画面を動かすスクロール(端末で「動きを減らす」にしていれば、すぐに移る)
+const SMOOTH=()=>window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+const tchip=t=>`<span class="t" style="background:${TCC[t]||TC[t]||'#666'}${t==='Electric'?';color:#1d1d1d':''}">${esc(D.typeJa[t]||t)}</span>`;
 const types=id=>(sp(id)?sp(id).types:[]).map(tchip).join(' ');
 const megasOf=base=>Object.keys(D.species).filter(k=>D.species[k].mega&&D.species[k].base===base);
 // メガシンカ: 1回の対戦で1匹だけ。技を選んだターンのはじめにメガシンカし、そのターンからタイプ・特性・種族値が変わる
@@ -109,7 +113,12 @@ const maxHPOf=(t,species)=>statOf(t,species,'hp');
 const spTotal=t=>STATS.reduce((a,k)=>a+((t.sp||{})[k]||0),0);
 
 // ---------- 保存 ----------
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+// 保存。端末の保存場所がいっぱいのときは、「1つ戻す」の控えを減らしてもう一度試し、それでもだめなら1回だけ知らせる
+let SAVE_WARNED=false;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true;}catch(e){}
+  try{if(S&&S.hist&&S.hist.length>3){S.hist=S.hist.slice(-3);localStorage.setItem(KEY,JSON.stringify(S));return true;}}catch(e){}
+  if(!SAVE_WARNED&&typeof toast==='function'){SAVE_WARNED=true;try{toast('端末に保存できませんでした(保存場所がいっぱいかもしれません)。戦績の書き出しで控えをとってください',6000);}catch(e){}}
+  return false;}
 function sampleTeam(){return D.sampleTeam.map(t=>{const m=megasOf(t.species).find(k=>D.species[k].stone===t.item)||null;return{species:t.species,ability:t.ability,moves:t.moves.slice(0,4),mega:m,item:t.item||null,nature:t.nature||'serious',sp:Object.assign({},t.sp)};});}
 function migrate(s){
   // 前の版で保存したデータを、今の形に直す(能力ポイントなどを足す)

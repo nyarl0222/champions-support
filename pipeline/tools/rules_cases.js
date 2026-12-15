@@ -1,0 +1,63 @@
+// 技・特性の決まりごと(rules.js)と、計算機が0にする技(一撃必殺・いかりのまえば・がむしゃら)・先制技が防がれる場面(infer.js・calcfeat.js)を、場面を作って確かめる。
+//   node pipeline/tools/rules_cases.js --app <rules.js・calc.js・data.json などのあるフォルダ>
+'use strict';
+const fs=require('fs'),path=require('path');
+const A={};for(let i=2;i<process.argv.length;i++){const k=process.argv[i];if(k.startsWith('--'))A[k.slice(2)]=process.argv[++i];}
+const APP=path.resolve(A.app||path.join(__dirname,'..','app'));
+const D=JSON.parse(fs.readFileSync(path.join(APP,'data.json'),'utf8'));
+const Rules=require(path.join(APP,'rules.js'));
+const R=new Rules(D,{abilityOf:(s,m)=>m.ability||null,itemOf:(s,m)=>m.itemGone?null:m.item||null,setItem:(s,m,i)=>{m.item=i;m.itemGone=!i;},log:()=>{}});
+const mon=(sp,o)=>Object.assign({species:sp,hp:1,status:null,boosts:{},vol:[],item:null,itemGone:false,ability:null,turns_in:1,last_move:null,used:[],moves:[]},o||{});
+const B=o=>Object.assign({turn:2,weather:null,terrain:null,trickroom:false,me:{conds:{}},op:{conds:{}}},o||{});
+const ctx=(u,f)=>({user:u,foe:f,who:'あなた',foeWho:'相手',condName:k=>k});
+let ok=0,ng=0;const has=(...ids)=>ids.every(x=>D.species[x]||D.moves[x]);
+const t=(name,cond)=>{if(cond)ok++;else{ng++;console.log('  NG: '+name);}};
+// 先制技
+t('サイコフィールド: 地面にいる相手にしんそくは出せない',!R.check('extremespeed','me',mon('dragonite'),mon('garchomp'),B({terrain:'psychicterrain'})).ok);
+t('サイコフィールド: ひこうの相手には出せる',R.check('extremespeed','me',mon('dragonite'),mon('dragonite'),B({terrain:'psychicterrain'})).ok);
+t('サイコフィールド: ふゆうの相手には出せる',R.check('extremespeed','me',mon('dragonite'),mon('gengar',{ability:'levitate'}),B({terrain:'psychicterrain'})).ok);
+t('サイコフィールド: じゅうりょくなら浮いていても地面',!R.check('extremespeed','me',mon('dragonite'),mon('dragonite'),B({terrain:'psychicterrain',gravity:true})).ok);
+t('サイコフィールド: いたずらごころの変化技も出せない',!R.check('thunderwave','me',mon('whimsicott',{ability:'prankster'}),mon('garchomp'),B({terrain:'psychicterrain'})).ok);
+t('サイコフィールド: 設置技(いたずらごころ)は出せる',R.check('stealthrock','me',mon('klefki',{ability:'prankster'}),mon('garchomp'),B({terrain:'psychicterrain'})).ok);
+t('テイルアーマー: 先制技が防がれる',!R.check('extremespeed','me',mon('dragonite'),mon('farigiraf',{ability:'armortail'}),B()).ok);
+t('かたやぶりは テイルアーマーを無視',R.check('suckerpunch','me',mon('kingambit',{ability:'moldbreaker'}),mon('farigiraf',{ability:'armortail'}),B()).ok);
+t('優先度: はやてのつばさ(満タン)',R.priority('me',mon('talonflame',{ability:'galewings'}),'bravebird',B())===1&&R.priority('me',mon('talonflame',{ability:'galewings',hp:0.5}),'bravebird',B())===0);
+// 特性で効かない
+t('いたずらごころの変化技は あくタイプに効かない',!R.check('thunderwave','me',mon('whimsicott',{ability:'prankster'}),mon('kingambit'),B()).ok);
+t('おうごんのからだ: 変化技が効かない',!R.check('taunt','me',mon('garchomp'),mon('gholdengo',{ability:'goodasgold'}),B()).ok);
+t('ぼうおん: 音の技が効かない',!R.check('hypervoice','me',mon('sylveon'),mon('garchomp',{ability:'soundproof'}),B()).ok);
+t('ぼうだん: シャドーボールが効かない',!R.check('shadowball','me',mon('gengar'),mon('garchomp',{ability:'bulletproof'}),B()).ok);
+t('マジックミラー: 跳ね返されると注意',/マジックミラー/.test(R.check('stealthrock','me',mon('garchomp'),mon('hatterene',{ability:'magicbounce'}),B()).note||''));
+t('一撃必殺の説明',/一撃/.test(R.check('sheercold','me',mon('garchomp'),mon('dragonite'),B()).note||''));
+t('みがわり: 変化技は効かない',/みがわり/.test(R.check('thunderwave','me',mon('garchomp'),mon('dragonite',{vol:['substitute']}),B()).note||''));
+t('ふしょく: はがねタイプも どくにできる',!/効かない/.test(R.check('toxic','me',mon('glimmora',{ability:'corrosion'}),mon('kingambit'),B()).note||''));
+t('ふしょくでなければ はがねは どくにならない',/効かない/.test(R.check('toxic','me',mon('glimmora',{ability:'toxicdebris'}),mon('kingambit'),B()).note||''));
+t('いちゃもん: 同じ技を続けて出せない',!R.check('earthquake','me',mon('garchomp',{vol:['torment'],last_move:'earthquake'}),mon('dragonite'),B()).ok);
+t('かなしばり',!R.check('earthquake','me',mon('garchomp',{vol:['disable'],last_move:'earthquake'}),mon('dragonite'),B()).ok);
+// 吸収する特性
+let b=B(),u=mon('garchomp'),f=mon('farigiraf');R.afterMove('me','grassknot',{hit:false},b,ctx(u,f));t('そうしょくが分かって こうげき+1',f.ability==='sapsipper'&&f.boosts.atk===1);
+b=B();u=mon('garchomp');f=mon('farigiraf');R.afterMove('me','grassknot',{hit:false,blocked:true},b,ctx(u,f));t('まもられたときは特性を決めない',!f.ability&&!f.boosts.atk);
+b=B();u=mon('garchomp');f=mon('heatran');R.afterMove('me','flamethrower',{hit:false,blocked:true},b,ctx(u,f));t('もらいび: まもられたときは決めない',!f.ability&&!(f.vol||[]).includes('flashfire'));
+b=B();u=mon('garchomp');f=mon('heatran');R.afterMove('me','flamethrower',{hit:false},b,ctx(u,f));t('もらいび: ダメージなしなら発動',(f.vol||[]).includes('flashfire'));
+// 計算
+const env=require(path.join(__dirname,'..','selfplay','env'));
+const {K,CF}=env.loadApp(APP);
+const S=(species,o)=>Object.assign({species,nature:'modest',sp:{hp:2,atk:32,spa:32,spe:32},item:null,ability:D.species[species].ab[0],boosts:{},status:''},o||{});
+const r1=K.rolls(S('garchomp'),S('dragonite',{ability:'multiscale'}),'sheercold',false,{},true);t('ぜったいれいど: 最大HP',r1&&r1.max===K.maxHP('dragonite',2));
+t('ぜったいれいど: こおりタイプに効かない',K.rolls(S('garchomp'),S('glaceon'),'sheercold',false,{},true).max===0);
+t('一撃必殺: がんじょうに効かない',K.rolls(S('garchomp'),S('skarmory',{ability:'sturdy'}),'sheercold',false,{},true).max===0);
+t('じわれ: ひこうに効かない',K.rolls(S('garchomp'),S('dragonite'),'fissure',false,{},true).max===0);
+const mxD=K.maxHP('dragonite',2);t('いかりのまえば: 今のHPの半分',K.rolls(S('garchomp'),S('dragonite',{curHP:100}),'superfang',false,{},true).max===50&&K.rolls(S('garchomp'),S('dragonite'),'superfang',false,{},true).max===Math.floor(mxD/2));
+t('いかりのまえば: ゴーストに効かない',K.rolls(S('garchomp'),S('gengar'),'superfang',false,{},true).max===0);
+t('がむしゃら: 相手HP−自分HP',K.rolls(S('garchomp',{curHP:30}),S('dragonite',{curHP:120}),'endeavor',false,{},true).max===90);
+const At={spec:S('garchomp'),cur:183,mx:183},Dd={spec:S('dragonite'),cur:100,mx:mxD};
+const h=CF.hit(At,Dd,'superfang',{},true);t('いかりのまえば: HPが1でなければ一撃では倒せない',h&&h.ko===0);
+const hz=CF.hit(At,{spec:S('glaceon'),cur:100,mx:K.maxHP('glaceon',2)},'sheercold',{},true);t('ぜったいれいど(こおりタイプ相手)は倒せない',hz&&hz.ko===0);
+const ho=CF.hit(At,{spec:S('dragonite',{ability:'multiscale'}),cur:mxD,mx:mxD},'sheercold',{},true);t('ぜったいれいど(こおり以外が使う)命中20%で倒す',ho&&Math.abs(ho.ko-0.2)<1e-9);
+t('サイコフィールドの先制技は当たらない(試算)',CF.hit({spec:S('dragonite'),cur:180,mx:180},{spec:S('garchomp'),cur:100,mx:183},'extremespeed',{terrain:'psychicterrain'},true).ko===0);
+// 相手の今のHPで威力が変わる技(ふんか)
+const opp={species:'typhlosion',hp:0.5,boosts:{},status:'',item:null,itemGone:false,ability:null};
+const full=K.rangeFromOpp(Object.assign({},opp,{hp:1}),S('garchomp'),'eruption',{},null),half=K.rangeFromOpp(opp,S('garchomp'),'eruption',{},null);
+t('相手のふんか: HPが半分なら弱い',full&&half&&half[1]<full[1]*0.6);
+console.log(`技・特性の決まりごと: ${ok}/${ok+ng} OK`);
+if(ng)process.exit(1);

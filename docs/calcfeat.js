@@ -269,6 +269,8 @@
     if (aab === 'noguard' || dab === 'noguard') return 1;
     let acc = m.acc;
     if (acc === true || !acc || acc >= 101) return 1;
+    // 一撃必殺: 命中・回避の能力変化は効かない。ぜったいれいどは こおりタイプ以外が使うと20%
+    if ((m.fx || {}).ohko) return mid === 'sheercold' && !(att.spec.types || (this.D.species[att.spec.species] || {}).types || []).includes('Ice') ? 0.2 : acc / 100;
     const w = (field || {}).weather;
     if (mid === 'thunder' || mid === 'hurricane') { if (w === 'raindance') return 1; if (w === 'sunnyday') acc = 50; }
     if (mid === 'blizzard' && (w === 'snowscape' || w === 'snow')) return 1;
@@ -299,10 +301,12 @@
   P.hit = function (att, def, mid, field, attackerIsMe) {
     const r = this.K.rolls(att.spec, def.spec, mid, false, field, attackerIsMe);
     if (!r) return null;
-    const cur = def.cur, acc = this.accOf(att, def, mid, field), pc = this.critOf(att, def, mid);
+    const cur = def.cur, acc = this.prioBlocked(att, def, mid, field) ? 0 : this.accOf(att, def, mid, field), pc = this.critOf(att, def, mid);
     let ko = koOf(r, cur);
     if (pc > 0 && ko < 1) { const rc = this.K.rolls(att.spec, def.spec, mid, true, field, attackerIsMe); if (rc) ko = (1 - pc) * ko + pc * koOf(rc, cur); }
     if (this.survives(att, def, mid)) ko = 0;
+    // いかりのまえば: 今のHPの半分(HPが1のときだけ倒せる)
+    if (r.halfCur) { const v = Math.max(1, Math.floor(cur / 2)); return {min: v / def.mx * 100, max: v / def.mx * 100, mean: v / def.mx * 100, ko: acc * (cur <= 1 ? 1 : 0), ko2: acc * acc * (cur <= 2 ? 1 : 0), acc}; }
     const ko2 = ko2Of(r, cur);
     return {min: r.min / def.mx * 100, max: r.max / def.mx * 100, mean: meanOf(r) / def.mx * 100, ko: acc * ko, ko2: acc * acc * ko2, acc};
   };
@@ -321,6 +325,13 @@
     if (ab === 'prankster' && m.cat === 'Status') p += 1;
     if (ab === 'triage' && (m.heal || (m.fx || {}).drain)) p += 3;
     return p;
+  };
+  // 先制技が防がれる(サイコフィールドで地面にいる相手・ビビッドボディ・じょおうのいげん・テイルアーマー。かたやぶりなどは特性を無視)
+  const PRIO_BLOCK = new Set(['dazzling', 'queenlymajesty', 'armortail']), BREAKER = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
+  P.prioBlocked = function (X, Y, mid, field) {
+    const m = this.D.moves[mid]; if (!m || m.target === 'self' || m.target === 'foeSide' || this.prioOf(X, mid, field) <= 0) return false;
+    if ((field || {}).terrain === 'psychicterrain' && this.grounded(Y, field)) return true;
+    return PRIO_BLOCK.has(this.K.abilityId(Y.spec)) && !BREAKER.has(this.K.abilityId(X.spec));
   };
   P.order = function (a, b, field, aConds, bConds, priA, priB) {
     if (priA !== priB) return priA > priB ? 1 : 0;
@@ -867,8 +878,8 @@
         const xs = Object.assign({}, X.spec, {boosts: Object.assign({}, bo)}), Xs = Object.assign({}, X, {spec: xs});
         const r = this.K.rolls(xs, Y.spec, mid, false, F, isMe), rc = this.K.rolls(xs, Y.spec, mid, true, F, isMe);
         // v2: 命中は特性・持ち物・天気も入れ、まひ(1/8で動けない)も入れる
-        const acc = c2 ? this.accOf(Xs, Y, mid, F) * (X.spec.status === 'par' ? 7 / 8 : 1) : (m.acc >= 101 || m.acc === true || !m.acc ? 1 : m.acc / 100);
-        per.push({d: r ? dmgDist(r, rc, c2 ? this.critOf(Xs, Y, mid) : 0) : [], acc: r ? acc : 0, sv: c2 && this.survives(Xs, Y, mid, Y.cur)});
+        const acc = c2 && this.prioBlocked(Xs, Y, mid, F) ? 0 : c2 ? this.accOf(Xs, Y, mid, F) * (X.spec.status === 'par' ? 7 / 8 : 1) : (m.acc >= 101 || m.acc === true || !m.acc ? 1 : m.acc / 100);
+        per.push({d: r ? dmgDist(r, rc, c2 ? this.critOf(Xs, Y, mid) : 0) : [], acc: r ? acc : 0, sv: c2 && this.survives(Xs, Y, mid, Y.cur), half: !!(r && r.halfCur)});
         if (m.selfBoost) for (const [st, x] of Object.entries(m.selfBoost)) bo[st] = Math.max(-6, Math.min(6, (bo[st] || 0) + x));
       }
       let cur = new Map([[Y.cur, 1]]); const res = [];
@@ -881,7 +892,8 @@
           if (u.acc < 1) nx.set(h, (nx.get(h) || 0) + p * (1 - u.acc));
           // きあいのタスキ・がんじょう: 満タンからの1回は1残る
           const keep = u.sv && h >= Y.mx;
-          for (const [v, q] of u.d) { const w = p * u.acc * q; if (v >= h && !keep) ko += w; else { const h2 = v >= h ? 1 : h - v; nx.set(h2, (nx.get(h2) || 0) + w); } }
+          // いかりのまえば: そのときのHPの半分
+          for (const [v, q] of (u.half ? [[Math.max(1, Math.floor(h / 2)), 1]] : u.d)) { const w = p * u.acc * q; if (v >= h && !keep) ko += w; else { const h2 = v >= h ? 1 : h - v; nx.set(h2, (nx.get(h2) || 0) + w); } }
         }
         if (cm) {
           let m1 = nx;

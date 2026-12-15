@@ -11,6 +11,14 @@ function applyPrefs(){
   document.querySelectorAll('meta[name=theme-color]').forEach(m=>{const dark=PREF.theme==='dark'||(PREF.theme==='auto'&&/dark/.test(m.media));m.content=PREF.theme==='light'?'#eef0f4':dark?'#08090b':'#eef0f4';});
 }
 applyPrefs();
+// 学習の状態(上位勢まね・毎晩の自己対戦のモデルを、いま使っているか)
+function learnState(){const a=[],rl=D.rl,ad=D.adv,d=x=>x?String(x).slice(5,10).replace('-','/'):'';
+  a.push(`上位勢まね: 同じ行動を当てた割合 ${Math.round((D.valTop1||0)*100)}%${D.meta&&D.meta.updated?`(${d(D.meta.updated)} 学習)`:''}`);
+  if(rl)a.push(rl.w>0?`自己対戦の勝率モデル: 使っている(版${rl.version||'-'}${rl.updated?`・${d(rl.updated)}`:''})`:'自己対戦の勝率モデル: 使っていない(使わない方が勝てたため)');
+  if(rl&&rl.vsBase&&rl.vsBase.games)a.push(`勝率モデルなしとの対戦: ${Math.round(rl.vsBase.winA*1000)/10}% ±${Math.round(rl.vsBase.se*1000)/10}(${rl.vsBase.games}戦)`);
+  a.push(ad&&ad.w>0?`行動の差のモデル: 使っている${ad.updated?`(${d(ad.updated)})`:''}`:'行動の差のモデル: 使っていない');
+  if(D.pick&&D.pick.team)a.push(`選出の勝率モデル: ${pickModelNote()?'夜の分析のパーティ用(いまのパーティとは違う)':'いまのパーティ用'}`);
+  return a.map(esc).join('<br>');}
 function openSettings(){
   formKind='settings';$('fmT').textContent='設定';
   const opt=(k,v,label)=>`<button class="chip ${PREF[k]===v?'on':''}" data-act="pref" data-k="${k}" data-v="${v}">${label}</button>`;
@@ -20,6 +28,9 @@ function openSettings(){
    <div class="optrow"><b>相手のHPの入れ方</b><div class="chips">${opt('hpTol','exact','ぴったり(%を見て入れる)')}${opt('hpTol','rough','だいたい')}</div><p class="note" style="margin:0">型の推定で、入れたHPにどれだけ幅を持たせるかです。「ぴったり」は±1%(%の切り捨て・四捨五入のずれ分)、「だいたい」は±3%。</p></div>
    <div class="optrow"><b>対戦の画面</b><div class="chips">${opt('wake',true,'画面を消さない')}${opt('wake',false,'ふつう')}</div></div>
    <div class="optrow"><b>押したときの振動</b><div class="chips">${opt('buzz',true,'あり')}${opt('buzz',false,'なし')}</div></div>
+   <div class="optrow"><b>学習の状態</b><p class="note" style="margin:0">${learnState()}</p></div>
+   ${(S.errLog||[]).length?`<div class="optrow"><b>最近のエラー</b><p class="note" style="margin:0">${S.errLog.slice().reverse().map(x=>esc(new Date(x.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' '+(x.v||'')+': '+x.m)).join('<br>')}</p><div class="chips"><button class="chip" data-act="errclear">消す</button></div></div>`:''}
+   <div class="optrow"><b>使い方の案内</b><div class="chips"><button class="chip" data-act="guideagain">選出の画面に、もう一度出す</button></div></div>
    <p class="note">版: ${esc((D.meta&&D.meta.updated||'').slice(0,10))} のデータ ・ 上位勢と同じ行動を選べた割合 ${Math.round(D.valTop1*100)}%</p></div>`;
   openLayer('form');
 }
@@ -30,7 +41,7 @@ async function keepAwake(on){on=on&&PREF.wake;try{if(on&&!wake&&'wakeLock' in na
 const VIEWS=['party','pick','battle'];
 function show(){const h=location.hash.slice(1),v=VIEWS.includes(h)?h:(S.battle?'battle':'pick');
   for(const x of VIEWS)$('v-'+x).classList.toggle('on',x===v);
-  for(const a of $('tabs').querySelectorAll('a'))a.classList.toggle('on',a.getAttribute('href')==='#'+v);
+  for(const a of $('tabs').querySelectorAll('a')){const on=a.getAttribute('href')==='#'+v;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
   // 対戦中は「対戦」のタブに印をつける
   const live=!!S.battle&&!S.battle.sample&&!S.battle.over;$('tabs').querySelector('a[href="#battle"]').classList.toggle('live',live);
   if(v==='party')renderParty();if(v==='pick')renderPick();if(v==='battle')renderBattle();
