@@ -7,7 +7,7 @@ let REG=null,pendingUpdate=false,manualCheck=false;
 function toast(html,ms){if(DRY)return;const old=$('toast');if(old)old.remove();document.body.insertAdjacentHTML('beforeend',`<div class="toast" id="toast" role="status">${html}</div>`);const t=$('toast');if(ms)setTimeout(()=>t.remove(),ms);}
 function showVersion(busy){
   const d=D&&D.meta&&D.meta.updated?D.meta.updated.slice(5,10).replace('-','/'):'';
-  $('fmt').textContent=busy?'更新を確認中…':(D&&D.meta&&D.meta.formatName?D.meta.formatName.replace('シングル ',''):'シングル')+(d?' ・ データ '+d:'');
+  $('fmt').textContent=busy?'更新を確認中…':(D&&D.meta&&D.meta.formatName?D.meta.formatName.replace('シングル ',''):'シングル')+(d?' ・ '+d:'');
   $('ver').classList.toggle('busy',!!busy);
 }
 // 対戦の途中(両方にまだ動けるポケモンがいる)は切り替えない。終わってから、または別の画面に移ってから切り替える

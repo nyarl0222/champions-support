@@ -6,7 +6,7 @@ function renderParty(){
   const card=(t,i)=>{const s=sp(t.species),megas=megasOf(t.species),tot=spTotal(t),bad=tot>66||STATS.some(k=>(t.sp[k]||0)>32),form=t.mega||t.species,open=PARTY_OPEN===i;
     const head=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="nm">${esc(nm(t.species))}</span><span class="row" style="gap:6px;flex-wrap:nowrap">${open?`<button class="btn sm" data-act="tsp" data-i="${i}">ポケモンを変更</button>`:''}<button class="btn sm ${open?'pri':''}" data-act="pedit" data-i="${i}">${open?'閉じる':'編集'}</button></span></div>
      <div class="row" style="gap:4px">${types(t.species)}${t.mega?`<span class="badge g">メガ→ ${esc(nm(t.mega))}</span>`:''}</div>`;
-    if(!open)return `<div class="card pc">${head}${(t.fix||[]).length||t.note?`<div class="note" style="margin:0">${t.note?esc(t.note):''}${(t.fix||[]).length?` <span class="badge">固定: ${(t.fix||[]).map(k=>esc(D.moves[k]?mvn(k):itn(k))).join('・')}</span>`:''}</div>`:''}<div class="pcs"><span>${esc(itn(t.item))}</span><span>${esc(D.abilityJa[t.ability]||'')}</span><span>${esc((D.natures[t.nature]||{}).ja||'')}</span><span>${STATS.filter(k=>t.sp[k]).map(k=>SL[k]+t.sp[k]).join(' ')||'能力ポイントなし'}</span></div>
+    if(!open)return `<div class="card pc" data-act="pedit" data-i="${i}" role="button" tabindex="0" aria-label="${esc(nm(t.species))}を編集">${head}${(t.fix||[]).length||t.note?`<div class="note" style="margin:0">${t.note?esc(t.note):''}${(t.fix||[]).length?` <span class="badge">固定: ${(t.fix||[]).map(k=>esc(D.moves[k]?mvn(k):itn(k))).join('・')}</span>`:''}</div>`:''}<div class="pcs"><span>${esc(itn(t.item))}</span><span>${esc(D.abilityJa[t.ability]||'')}</span><span>${esc((D.natures[t.nature]||{}).ja||'')}</span><span>${STATS.filter(k=>t.sp[k]).map(k=>SL[k]+t.sp[k]).join(' ')||'能力ポイントなし'}</span></div>
       <div class="pcm">${[0,1,2,3].map(j=>t.moves[j]?`<span>${esc(mvn(t.moves[j]))}</span>`:'<span class="note" style="margin:0">技なし</span>').join('')}</div>${bad?'<p class="warn">能力ポイントは1つ32まで、合計66までです。</p>':''}</div>`;
     return `<div class="card">${head}
    <div class="grid2" style="margin:0"><label class="f">特性<select data-sel="tab" data-i="${i}">${[...new Set(s.ab)].map(x=>`<option value="${x}" ${t.ability===x?'selected':''}>${esc(D.abilityJa[x]||x)}</option>`).join('')}</select></label>
@@ -20,14 +20,17 @@ function renderParty(){
    <label class="f">役割のメモ(夜の分析で変えない理由など)<textarea data-note="${i}" rows="2" style="width:100%;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 8px;font:inherit;font-size:14px">${esc(t.note||'')}</textarea></label>
    <div><span class="note" style="margin:0">夜の分析で変えないもの(タップで切り替え)</span><div class="chips" style="margin-top:4px">${[t.item].concat(t.moves).filter(Boolean).map(k=>{const on=(t.fix||[]).includes(k);return `<button class="chip ${on?'on':''}" data-act="tfix" data-i="${i}" data-k="${k}">${on?'固定 ':''}${esc(D.moves[k]?mvn(k):itn(k))}</button>`;}).join('')}</div></div>
    ${partyIssues(i)}</div>`;};
-  $('v-party').innerHTML=`<h2>自分のパーティ</h2><p class="note">「編集」で技・性格・持ち物・能力ポイントを変えられます。この端末に保存されます。</p>
-  <div class="row" style="margin:0 0 10px"><button class="btn sm" data-act="imp">Showdown形式で読み込む</button><button class="btn sm" data-act="exp">書き出す</button></div>
-  ${savedTeamsBox()}
+  $('v-party').innerHTML=`<div class="sec"><h2>自分のパーティ</h2></div><p class="note" style="margin-top:0">カードを押すと、技・性格・持ち物・能力ポイントを変えられます(この端末に保存されます)。実数値はメガシンカ後の姿です。</p>
   ${partyIssues(null)}
   <div class="cards">${S.team.map(card).join('')}</div>
-  <div class="row" style="margin:14px 0"><button class="btn sm" data-act="resetteam">見本のパーティに戻す</button><button class="btn sm" data-act="expnotes">夜の分析用に書き出す</button><button class="btn sm" data-act="impnotes">メモを取り込む</button></div>
-  <label class="ck"><input type="checkbox" data-sel="onemega" ${oneMegaOn()?'checked':''}>選出でメガストーン持ちは1匹まで(メガシンカは1回の対戦で1匹だけ)</label>
-  <p class="note">実数値はメガシンカ後の姿で表示しています。</p>
+  <details class="box" data-keep="pmanage" ${kopen('pmanage')}><summary>パーティの管理 <small class="note" style="margin:0">読み込み・書き出し・保存</small></summary>
+   <div class="tools">
+    <h4 style="margin-top:4px">Showdown形式</h4><div class="row"><button class="btn sm" data-act="imp">読み込む</button><button class="btn sm" data-act="exp">書き出す</button></div>
+    ${savedTeamsBox()}
+    <h4>夜の分析(GitHub の pipeline/teams)</h4><div class="row"><button class="btn sm" data-act="expnotes">夜の分析用に書き出す</button><button class="btn sm" data-act="impnotes">メモを取り込む</button></div>
+    <h4>そのほか</h4><label class="ck"><input type="checkbox" data-sel="onemega" ${oneMegaOn()?'checked':''}>選出でメガストーン持ちは1匹まで(メガシンカは1回の対戦で1匹だけ)</label>
+    <div class="row"><button class="btn sm" data-act="resetteam">見本のパーティに戻す</button></div>
+   </div></details>
   <h2>パーティの分析</h2>${partyAnalysis()}`;
 }
 // ---------- パーティの分析(analysis.js の計算を表にする) ----------
@@ -42,8 +45,8 @@ function partyIssues(i){
 // 保存したパーティ(この端末に10個まで)
 function savedTeamsBox(){
   const L=S.teams||[];
-  return `<div class="box" style="margin-top:0"><h3>保存したパーティ</h3>${L.length?L.map((x,j)=>`<div class="obs"><span><b>${esc(x.name)}</b> <small class="note">${esc(x.team.map(t=>nm(t.species)).join('・'))}</small></span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm" data-act="teamload" data-i="${j}">呼び出す</button><button class="btn sm" data-act="teamdel" data-i="${j}" aria-label="消す">×</button></span></div>`).join(''):'<p class="note">いまのパーティを名前をつけて保存しておけます。</p>'}
-   <div class="row" style="margin-top:6px"><button class="btn sm" data-act="teamsave">いまのパーティを保存</button></div></div>`;
+  return `<h4>保存したパーティ</h4>${L.length?L.map((x,j)=>`<div class="obs"><span><b>${esc(x.name)}</b> <small class="note">${esc(x.team.map(t=>nm(t.species)).join('・'))}</small></span><span class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm" data-act="teamload" data-i="${j}">呼び出す</button><button class="btn sm" data-act="teamdel" data-i="${j}" aria-label="消す">×</button></span></div>`).join(''):'<p class="note" style="margin-top:0">いまのパーティを、名前をつけて10個まで保存しておけます。</p>'}
+   <div class="row"><button class="btn sm" data-act="teamsave">いまのパーティを保存</button></div>`;
 }
 const AN_CACHE=new Map();
 function anCached(kind,fn){const key=kind+JSON.stringify(S.team.map(t=>[t.species,t.item,t.ability,t.nature,t.sp,t.moves,t.mega]));
@@ -52,7 +55,7 @@ function anCached(kind,fn){const key=kind+JSON.stringify(S.team.map(t=>[t.specie
 function teamReportBox(){
   const R=D.teamReport;if(!R)return '';
   const same=R.species&&R.species.length===6&&R.species.every(x=>S.team.some(t=>t.species===x));
-  if(!same)return `<div class="box"><h3>夜の自己対戦</h3><p class="note">夜の分析は、GitHubに置いたパーティ(${esc((R.species||[]).map(nm).join('・'))})で動いています。いまのパーティとは違うので、結果は出していません。「夜の分析用に書き出す」で書き出した2つを pipeline/teams に置くと、次の夜から このパーティで分析します。</p></div>`;
+  if(!same)return `<div class="box"><h3>夜の自己対戦</h3><p class="note">夜の分析は、GitHubに置いたパーティ(${esc((R.species||[]).map(nm).join('・'))})で動いています。いまのパーティとは違うので、結果は出していません。上の「パーティの管理」→「夜の分析用に書き出す」で書き出した2つを pipeline/teams に置くと、次の夜から このパーティで分析します。</p></div>`;
   const pc=x=>(x*100).toFixed(1)+'%';
   const hist=(R.history||[]).slice(-8).map(h=>`${esc(h.date.slice(5,10))} ${pc(h.win)}`).join(' → ');
   const mons=S.team.map(t=>{const m=(R.mons||{})[t.species];if(!m)return '';return `<div class="thr"><b>${esc(nm(t.species))}</b><span class="note" style="margin:0">選出 ${pc(m.brought)}・先発 ${pc(m.lead)}・選んだときの勝率 ${m.win!=null?pc(m.win):'-'}${m.kos!=null?`・1戦で倒す数 ${m.kos.toFixed(2)}`:''}</span></div>`;}).join('');
