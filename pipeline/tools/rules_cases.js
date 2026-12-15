@@ -34,6 +34,13 @@ t('ふしょく: はがねタイプも どくにできる',!/効かない/.test(
 t('ふしょくでなければ はがねは どくにならない',/効かない/.test(R.check('toxic','me',mon('glimmora',{ability:'toxicdebris'}),mon('kingambit'),B()).note||''));
 t('いちゃもん: 同じ技を続けて出せない',!R.check('earthquake','me',mon('garchomp',{vol:['torment'],last_move:'earthquake'}),mon('dragonite'),B()).ok);
 t('かなしばり',!R.check('earthquake','me',mon('garchomp',{vol:['disable'],last_move:'earthquake'}),mon('dragonite'),B()).ok);
+// アロマベール・メンタルハーブ・トレース・ちょうはつの長さ・天気の岩・カゴのみ
+t('アロマベール: ちょうはつが効かない',!R.check('taunt','me',mon('garchomp'),mon('alcremie',{ability:'aromaveil'}),B()).ok);
+{const b=B(),u=mon('garchomp'),f=mon('dragonite',{item:'mentalherb'});R.afterMove('me','taunt',{hit:true},b,ctx(u,f));t('メンタルハーブで ちょうはつが治る',!(f.vol||[]).includes('taunt')&&f.itemGone);}
+{const b=B(),u=mon('garchomp'),f=mon('porygon2',{ability:'trace'});const me=mon('garchomp',{ability:'roughskin'});R.onEntry('op',f,me,b,false,'相手','あなた');t('トレースで特性をうつす',f.abilityNow==='roughskin');}
+{const b=B(),u=mon('garchomp'),f=mon('dragonite');R.afterMove('me','taunt',{hit:true},b,ctx(u,f));let ok3=true;for(let i=1;i<=3;i++){R.endTurn('op',f,b,'相手');if(i<3&&!(f.vol||[]).includes('taunt'))ok3=false;}t('ちょうはつは3ターンで解ける',ok3&&!(f.vol||[]).includes('taunt'));}
+{const b=B(),u=mon('pelipper',{item:'damprock'}),f=mon('garchomp');R.afterMove('me','raindance',{hit:true},b,ctx(u,f));t('しめったいわで あめ8ターン',b.weatherUntil===b.turn+8);}
+{const b=B(),u=mon('snorlax',{item:'chestoberry',hp:0.4}),f=mon('garchomp');R.afterMove('me','rest',{hit:true},b,ctx(u,f));t('カゴのみで すぐ起きる',!u.status);}
 // 吸収する特性
 let b=B(),u=mon('garchomp'),f=mon('farigiraf');R.afterMove('me','grassknot',{hit:false},b,ctx(u,f));t('そうしょくが分かって こうげき+1',f.ability==='sapsipper'&&f.boosts.atk===1);
 b=B();u=mon('garchomp');f=mon('farigiraf');R.afterMove('me','grassknot',{hit:false,blocked:true},b,ctx(u,f));t('まもられたときは特性を決めない',!f.ability&&!f.boosts.atk);

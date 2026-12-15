@@ -18,7 +18,7 @@ document.addEventListener('click',ev=>{
   else if(act==='start'){startBattle(false);S.hist=[];S.pickAt=null;save();location.hash='#battle';}
   else if(act==='newgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';}
   else if(act==='turn'){pushHist('turn');B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
-  else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null;if(P.active!=null&&P.active!==i){switchOutFx(side,P.mons[P.active]);releaseTraps(side);resetMon(P.mons[P.active]);}
+  else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null&&!B.opExit;if(side==='op')B.opExit=null;if(P.active!=null&&P.active!==i){switchOutFx(side,P.mons[P.active]);releaseTraps(side);resetMon(P.mons[P.active]);}
     if(P.active!==i){if(first)B.opLead=P.mons[i].species;P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
       if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);}
     B.sample=false;rerender();}

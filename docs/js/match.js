@@ -203,6 +203,8 @@ function switchOutFx(side,m,toEv){
   const ab=knownAbility(side,m)||(side==='op'?likelyAbility('op',m):null),who=`${side==='me'?'自分':'相手'}の${nm(m.species)}`;
   if(ab==='regenerator'&&m.hp<1){if(toEv)toEv(1/3);else m.hp=Math.min(1,m.hp+1/3);addLog(`${who}: さいせいりょくで回復`);}
   if(ab==='naturalcure'&&m.status){m.status=null;addLog(`${who}: しぜんかいふくで状態異常が治った`);}
+  // マイティチェンジ(イルカマン): 1回引っ込むと マイティフォルムになる(対戦の終わりまで)
+  if(ab==='zerotohero'&&m.species==='palafin'&&sp('palafinhero')){m.species='palafinhero';addLog(`${who}: マイティチェンジで マイティフォルムに`);}
 }
 function useAction(kind,id){
   pushHist();

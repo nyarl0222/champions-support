@@ -26,7 +26,9 @@ function simTurn(c,A){
   const B=S.battle,R={T:{},obs:[],myRes:{},opRes:{},forcedMe:false,hitMe:false,hitOp:false};
   const tg=turnTargets(c),me0=myActive(),op0=oppActive();
   const opMove=c.opAct&&!c.opAct.startsWith('__')?c.opAct:null,myMove=c.myKind==='move'?c.myMove:null,myAct=!!myMove&&!c.myNoAct;
-  if(!DRY&&c.first&&c.firstManual&&opMove&&myMove&&(D.moves[myMove].pri||0)===(D.moves[opMove].pri||0))op0.obs.push(snapshot('spe',{first:c.first}));
+  // 素早さの記録: 優先度(はやてのつばさ・いたずらごころなども入れる)が同じで、せんせいのツメ・クイックドロウで先に動いたかもしれないときは取らない
+  const qc=(side,m)=>{const it=side==='me'?myItem(m):(m.itemGone?null:m.item);return it==='quickclaw'||knownAbility(side,m)==='quickdraw';};
+  if(!DRY&&c.first&&c.firstManual&&opMove&&myMove&&RU.priority('me',me0,myMove,B)===RU.priority('op',op0,opMove,B)&&!qc('me',me0)&&!qc('op',op0))op0.obs.push(snapshot('spe',{first:c.first}));
   const H=new Map();
   const hs=(side,m)=>{if(!H.has(m)){const mx=hpMx(side,m);let hp=m.hp*mx;
       if(side==='me'&&m===tg.me&&c.vals.mb>=0)hp=c.vals.mb;else if(side==='op'&&m===tg.op&&c.vals.ob>=0)hp=c.vals.ob/100*mx;
@@ -55,6 +57,7 @@ function simTurn(c,A){
       if(m.lastIn&&m.lastIn!==mid&&!m.lock&&!(m.vol||[]).includes('encore')&&!m.itemGone)m.notChoice=true;
       if(mv.cat==='Status')m.notAV=true;
       m.acts=(m.acts||0)+1;}
+    m.movedTurn=B.turn;
     m.lastIn=mid;
     // 技を出せたなら、ねむり・こおりは治っている(ねごと・いびきを除く)
     if(m.status==='slp'){if(mid==='sleeptalk'||mid==='snore')m.slpN=(m.slpN||0)+1;else{m.status=null;addLog(`${name}は目を覚ました`);}}
@@ -74,8 +77,12 @@ function simTurn(c,A){
     const charged=side==='op'?(RU.needsCharge(mid,'op',m,B)&&!hr):!!o.charged;
     const hit=charged?false:dmg?!!hr:!o.miss,ko=!!(hr&&hr.after<=0);
     if(hr){const fh=hs(fs,foe);
-      const t2=RU.onHit(fs,foe,{mid,before:hr.before/fh.mx,after:hr.after/fh.mx,attackerSide:side,attacker:m,noBerry:true},B,foeWho,who);if(t2.length)addLog(t2.join('、'));
+      // 発動した持ち物は先に入れる(じゃくてんほけんの能力の上がり方などを、受けたときの効果で入れるため)
       if(draft&&o.item)applyOpItem(draft,foe,o.item,mid);
+      const t2=RU.onHit(fs,foe,{mid,before:hr.before/fh.mx,after:hr.after/fh.mx,attackerSide:side,attacker:m,noBerry:true},B,foeWho,who);if(t2.length)addLog(t2.join('、'));
+      // レッドカード: 攻撃を受けた側が倒れていなければ、攻撃した側を入れ替える
+      if(hr.after>0){if(side==='me'&&o.item==='redcard')R.redCardMe=true;
+        if(side==='op'&&myItem(foe)==='redcard'){R.redCardOp=true;foe.itemNow=null;addLog('自分のレッドカードが発動');}}
       berryCheck(fh);
       if(ko){const t3=RU.onKO(side,m,B,who);if(t3.length)addLog(t3.join('、'));}}
     // 吸収・反動・かいがらのすず: 相手の最大HPがはっきりしないと、量にも幅が出る(自分の技: 与えたダメージの幅、相手の技: 相手の最大HPの幅)
@@ -412,6 +419,7 @@ function saveTurn(){
   if(c.opAct==='__switch'&&c.swTo==null)return err('相手の交代先を選んでください');
   // 記録の前の、相手の型の見込み(記録したあとに、どう変わったかを知らせる)
   const op0=oppActive(),seen0=op0?{g:(oppSetGuess(op0)||[])[0],n:(inferOf(op0)||{combos:null}).combos}:null;
+  const me0=myActive(),meH0=me0?me0.hp:0,opH0=op0?op0.hp:0;
   const tg=turnTargets(c),mx=maxHPOf(S.team[tg.me.slot],tg.me.species);
   const v=readVals();
   if(!(v.oa>=0&&v.oa<=100))return err('相手のHPは0〜100%で入れてください','tOA');
@@ -456,6 +464,14 @@ function saveTurn(){
   const bench=B.me.mons.some((m,i)=>i!==B.me.active&&m.hp>0);
   if(R.myRes.pivot&&!R.myPivoted&&myActive().hp>0&&bench)B.pivot={move:c.myMove};
   else if(R.forcedMe&&myActive().hp>0&&bench)B.pivot={forced:true,move:c.opAct};
+  // ききかいひ・にげごし: HPが半分以下になったら(倒れていなければ)引っ込む
+  const EE={emergencyexit:'ききかいひ',wimpout:'にげごし'};let opExit=null;
+  {const m=myActive(),ab=m&&knownAbility('me',m);if(!B.pivot&&m===me0&&EE[ab]&&m.hp>0&&m.hp<=0.5&&meH0>0.5&&bench)B.pivot={forced:true,ee:EE[ab]};
+    else if(!B.pivot&&R.redCardMe&&m&&m.hp>0&&bench)B.pivot={forced:true,ee:'相手のレッドカード'};}
+  {const o=oppActive(),ab=o&&knownAbility('op',o),why=o&&o===op0&&o.hp>0&&(EE[ab]&&o.hp<=0.5&&opH0>0.5?EE[ab]:R.redCardOp?'自分のレッドカード':null);
+    if(why&&B.op.mons.some(x=>x!==o&&opCanCome(B,x))){
+      opExit=`相手の${nm(o.species)}は ${why}で引っ込みました。出てきた相手のポケモンを押してください`;addLog(opExit.replace(/。.*$/,''));
+      switchOutFx('op',o);releaseTraps('op');resetMon(o);B.opExitIdx=B.op.active;B.op.active=null;B.opExit=why;}}
   B.sample=false;
   // この対戦の相手の動き(攻撃・変化技・交代の回数)
   const os=B.opStyle||(B.opStyle={atk:0,st:0,sw:0});
@@ -464,7 +480,8 @@ function saveTurn(){
   // 入れ直し用の控え: 記録したあとも、すぐなら「入れ直す」で直せる
   saveTurnDraft(true);if(S.turnDraft)Object.assign(S.turnDraft,{saved:true,turn:B.turn,histLen:(S.hist||[]).length});
   const fix=' <button data-act="reform">入れ直す</button>';
-  if(oppActive()&&oppActive().hp<=0&&!battleOver(S.battle)){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手を押してください'+fix,4000),350);}
+  if(opExit)setTimeout(()=>toast(opExit+fix,4500),250);
+  else if(oppActive()&&oppActive().hp<=0&&!battleOver(S.battle)){S.ui=S.ui||{};S.ui.panel='op';setTimeout(()=>toast('相手をたおしました。次に出てきた相手を押してください'+fix,4000),350);}
   else if(!B.pivot){
     // 型の見込みが変わったら一言(記録がその場で型の推定に入ったと分かるように)
     let chg='';try{if(seen0&&op0===oppActive()){const g1=(oppSetGuess(op0)||[])[0],inf1=inferOf(op0);
@@ -504,8 +521,8 @@ function likelyAbility(side,m){
 function entryEffects(side,m,mega){
   const B=S.battle;if(!B||!m||m.hp<=0)return;
   const ab=likelyAbility(side,m),msgs=[];
-  if(ab&&WEATHER_AB[ab]&&B.weather!==WEATHER_AB[ab]){B.weather=WEATHER_AB[ab];B.weatherUntil=B.turn+5;msgs.push(`${abName(ab)}で${WE[B.weather]}(5ターン)`);}
-  if(ab&&TERRAIN_AB[ab]&&B.terrain!==TERRAIN_AB[ab]){B.terrain=TERRAIN_AB[ab];B.terrainUntil=B.turn+5;msgs.push(`${abName(ab)}で${TE[B.terrain]}(5ターン)`);}
+  if(ab&&WEATHER_AB[ab]&&B.weather!==WEATHER_AB[ab]){const n=RU.weatherTurns(side,m,WEATHER_AB[ab]);B.weather=WEATHER_AB[ab];B.weatherUntil=B.turn+n;msgs.push(`${abName(ab)}で${WE[B.weather]}(${n}ターン)`);}
+  if(ab&&TERRAIN_AB[ab]&&B.terrain!==TERRAIN_AB[ab]){const n=RU.item(side,m)==='terrainextender'?8:5;B.terrain=TERRAIN_AB[ab];B.terrainUntil=B.turn+n;msgs.push(`${abName(ab)}で${TE[B.terrain]}(${n}ターン)`);}
   const foe=side==='me'?oppActive():myActive(),who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた';
   // いかく・ダウンロードなど(特性が分かっているときは rules.js、相手の特性が分からないときは上位勢の9割以上がいかくなら、いかくとみなす)
   if(knownAbility(side,m))msgs.push(...RU.onEntry(side,m,foe,B,mega,who,foeWho));

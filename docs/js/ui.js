@@ -61,7 +61,7 @@ let formKind=null,formCtx=null;
 const num=id=>{const v=$(id)&&$(id).value;return v===''||v==null?NaN:+v;};
 function opItemSelect(id,mid){
   const m=D.moves[mid]||{},berry=RESIST[m.type];
-  return `<label class="f">相手の持ち物が発動した<select id="${id}"><option value="">なし・わからない</option><option value="focussash">きあいのタスキで耐えた</option><option value="airballoon">ふうせん(効かなかった・割れた)</option>${berry&&D.items[berry]?`<option value="${berry}">${esc(itn(berry))}でダメージが減った</option>`:''}</select></label>`;
+  return `<label class="f">相手の持ち物が発動した<select id="${id}"><option value="">なし・わからない</option><option value="focussash">きあいのタスキで耐えた</option><option value="airballoon">ふうせん(効かなかった・割れた)</option><option value="redcard">レッドカード(自分が入れ替えられた)</option><option value="weaknesspolicy">じゃくてんほけん(相手のこうげき・とくこう+2)</option><option value="rockyhelmet">ゴツゴツメット(自分が削れた)</option>${berry&&D.items[berry]?`<option value="${berry}">${esc(itn(berry))}でダメージが減った</option>`:''}</select></label>`;
 }
 function oppMoveOptions(op){
   const u=usageOf(op.species),dmg=x=>D.moves[x]&&D.moves[x].cat!=='Status';
@@ -112,7 +112,8 @@ function applyOpItem(o,op,it,mid){
   o.opItem=it;op.item=it;
   if(it==='focussash')o.endured=true;
   const ground=D.moves[mid]&&D.moves[mid].type==='Ground';
-  if(isConsumable(it)&&!(it==='airballoon'&&ground))op.itemGone=true;
+  // じゃくてんほけんは、受けたときの効果(rules.js の onHit)で能力を上げてから使い切る
+  if(isConsumable(it)&&!(it==='airballoon'&&ground)&&it!=='weaknesspolicy')op.itemGone=true;
 }
 function addDefObs(op,mid,b,a,crit,it){
   const o=snapshot('def',{move:mid,crit,before:b,after:a});
