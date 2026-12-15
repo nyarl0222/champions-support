@@ -80,7 +80,13 @@ function pickChecks(res){const out=[],op=S.opp6.filter(Boolean);
     if(PM)out.push(`<p class="note">先に動ける相手の数: ${sel.map(i=>`${esc(nm(S.team[i].species))} ${PM.op.filter((_,j)=>PM.M[i][j].first===1).length}/${PM.op.length}`).join('・')}</p>`);}
   const o=res.order;if(o.length>=4&&!res.pickWin){const b3=res.r.bring[o[2]],b4=res.r.bring[o[3]];if(b3-b4<0.05)out.push(`<p class="note">3匹目は ${esc(nm(S.team[o[2]].species))}(${pctTxt(b3)})と ${esc(nm(S.team[o[3]].species))}(${pctTxt(b4)})で迷いどころです。</p>`);}
   const rec=res.top.slice().sort().join(),cur=sel.slice().sort().join();
-  if(sel.length&&(rec!==cur||S.pick.lead!==res.lead))out.push(`<div class="row" style="margin:4px 0 8px"><span class="note" style="margin:0">おすすめと違う選出にしています。</span><button class="btn sm" data-act="pickreset">おすすめに戻す</button></div>`);
+  if(sel.length&&(rec!==cur||S.pick.lead!==res.lead)){const out1=res.top.filter(i=>!sel.includes(i)),in1=sel.filter(i=>!res.top.includes(i));
+    const d=[out1.length?`外した: ${out1.map(i=>esc(nm(S.team[i].species))).join('・')}`:'',in1.length?`入れた: ${in1.map(i=>esc(nm(S.team[i].species))).join('・')}`:'',S.pick.lead!==res.lead&&res.lead!=null?`おすすめの先発: ${esc(nm(S.team[res.lead].species))}`:''].filter(Boolean).join(' ・ ');
+    out.push(`<div class="row" style="margin:4px 0 8px"><span class="note" style="margin:0">おすすめと違う選出にしています(${d})。</span><button class="btn sm" data-act="pickreset">おすすめに戻す</button></div>`);}
+  // メガシンカできるポケモンを選んでいない
+  if(sel.length===3&&S.team.some(t=>t.mega)&&!sel.some(i=>S.team[i].mega))out.push('<p class="note">メガシンカできるポケモンを選んでいません(この選出ではメガシンカしません)。</p>');
+  // 自己対戦の勝率モデルの1位と2位の差が小さい
+  if(res.pickWin&&res.pickWin.length>=2&&res.pickWin[0].p-res.pickWin[1].p<0.02)out.push(`<p class="note">自己対戦の勝率では、1位(${pctTxt(res.pickWin[0].p)})と2位(${pctTxt(res.pickWin[1].p)})の差が小さく、迷いどころです。</p>`);
   return out.join('');}
 const dmgTxt=d=>d>=100?'一撃':Math.round(d)+'%';
 // 選出の勝率モデルは GitHub に置いたパーティ専用。いまのパーティと種族が違えば、使えないことと、合わせ方を出す

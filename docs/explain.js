@@ -372,7 +372,10 @@
       for (const [re, term, text] of GLOSSARY) if (re.test(q) && !ent.species.length) return out({html: p(`<b>${term}</b>: ${text}`), chips: this.defaultChips(ctx)});
     }
     let r = null;
-    if (ctx.view === 'battle' && ctx.battle && ctx.battle.cands && ctx.battle.cands.length) r = this.battle(q, n, ent, ctx.battle);
+    // 2匹の名前があって、ダメージ・素早さくらべ・どっちが強い・設置技・パーティの弱点を聞いているときは、画面に関係なく計算して答える
+    const calcQ = (ent.species.length >= 2 && /ダメ|何%|なん%|確定|乱数|耐え|何発|から.*へ|へは|→|素早|すばや|速い|はやい|遅い|どっち|どちら|強い|勝つ|有利/.test(q)) || (/パーティ|チーム/.test(q) && /弱点|苦手|穴/.test(q)) || (ent.moves.length && HAZ.has(ent.moves[0]) && ent.species.length);
+    if (calcQ) r = this.general(q, n, ent, ctx);
+    else if (ctx.view === 'battle' && ctx.battle && ctx.battle.cands && ctx.battle.cands.length) r = this.battle(q, n, ent, ctx.battle);
     else if (ctx.view === 'pick' && ctx.pick && ctx.pick.mons && ctx.pick.mons.length) r = this.pick(q, n, ent, ctx.pick);
     if (!r) r = this.general(q, n, ent, ctx);
     // 名前らしい言葉があるのに見つからないときは、このレギュレーションにいないかもしれないと伝える

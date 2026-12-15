@@ -84,6 +84,11 @@ function renderBattle(){
   if(B.over||battleOver(B)){$('bctl').innerHTML=(B.log||[]).length?`<h2>この対戦の流れ</h2>${logBox()}`:'';renderRecs();return;}
   // おすすめを先に計算する(相手の欄の「次の行動の予想」は、その結果を使う)
   renderRecs();
+  renderPanel();
+}
+// 下の欄(相手・自分・天気と場・流れ)だけを描き直す。タブを切り替えるだけなら、おすすめは計算し直さない
+function renderPanel(){
+  const B=S.battle;if(!B||B.over||battleOver(B))return renderBattle();
   S.ui=S.ui||{};const tab=S.ui.panel||'op';
   const tabs=[['op','相手'],['me','自分'],['field','天気・場'],['log','流れ']];
   const body=tab==='op'?sideBox('op'):tab==='me'?sideBox('me'):tab==='field'?fieldBox():logBox();

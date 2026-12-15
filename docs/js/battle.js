@@ -92,7 +92,12 @@ function scenarioNow(lim,forced,switchIdx){
   return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o,rest},cands,forced,cv:(D.look||{}).cv||3};
 }
 // 相手の行動の予測: 上位勢をまねたモデルを、相手の立場で動かす
-function oppPredict(){
+// 同じ場面なら計算し直さない(画面の描き直しのたびに、モデルを何回も動かさないように)。場面の鍵は、流れ・振り返り以外の対戦の状態
+let BKEY_CACHE=new Map();
+function battleKey(){const B=S.battle;return B?JSON.stringify(B,(k,v)=>k==='log'||k==='dec'||k==='recId'?undefined:v)+(S.team.map(t=>t.item+t.ability).join()):'';}
+function cachedByBattle(name,fn){const k=name+battleKey();if(BKEY_CACHE.has(k))return BKEY_CACHE.get(k);if(BKEY_CACHE.size>12)BKEY_CACHE.clear();const v=fn();BKEY_CACHE.set(k,v);return v;}
+function oppPredict(){return cachedByBattle('pred',oppPredict0);}
+function oppPredict0(){
   const B=S.battle,op=oppActive(),me=myActive();if(!op||!me||op.hp<=0||me.hp<=0)return null;
   try{
     const st=engineState();
@@ -171,7 +176,8 @@ function bpFor(side,m,mid,order,x){
 // 相手が先に動くか(素早さで決まっているときだけ)
 const opOrder=()=>{const s=LAST&&LAST.speed;if(!s)return null;const tr=s.trickroom;const mef=tr?(s.me<s.lo?1:s.me>s.hi?0:null):(s.me>s.hi?1:s.me<s.lo?0:null);return mef===1?'last':mef===0?'first':null;};
 // 相手の先制技で倒される危険(見えた技と、使用率15%以上の先制技)
-function prioWarnOf(){
+function prioWarnOf(){return cachedByBattle('prio',prioWarnOf0);}
+function prioWarnOf0(){
   const me=myActive(),op=oppActive();if(!op||!me||me.hp<=0||op.hp<=0)return[];
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),cur=Math.round(me.hp*mx),L=oppFormLite(op),inf=inferOf(op),fld=fieldNow(),u=usageOf(op.species);
   // きあいのタスキ・がんじょう(満タン)なら1回は耐える(連続技は別)。サイコフィールド・先制を防ぐ特性は oppBlocked(rules.js)で外れる
