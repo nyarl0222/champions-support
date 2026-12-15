@@ -160,6 +160,30 @@ def main():
             assert pg.evaluate("() => __app.S.battle.turn") == t0 and t1 <= t0, "やり直すで元に戻らない"
         step("1つ戻す・やり直す", undo_redo)
 
+        def emergency_exit():
+            # ききかいひ: 自分のHPが半分以下になったら、交代先を選ぶ画面になる
+            pg.evaluate("() => { const S = __app.S, B = S.battle, m = B.me.mons[B.me.active]; S.team[m.slot].ability = 'emergencyexit'; m.abilityNow = 'emergencyexit'; m.hp = 0.9; __app.rerender(); }")
+            pg.wait_for_timeout(500)
+            pg.locator('#recs [data-act="use"][data-k="move"]').first.click()
+            pg.wait_for_timeout(1200)
+            # 相手の攻撃技を選ぶ(変化技だと自分のHPは減らない)
+            pg.evaluate("() => { const b = [...document.querySelectorAll('#tActC [data-act=tact]')].find(x => { const m = D.moves[x.dataset.v]; return m && m.cat !== 'Status'; }); if (b) b.click(); }")
+            pg.wait_for_timeout(500)
+            mx = pg.evaluate("() => +document.getElementById('tMA').max")
+            pg.fill("#tMA", str(max(1, int(mx * 0.3))))
+            pg.locator('[data-act="tsave"]').click()
+            pg.wait_for_timeout(1500)
+            ok = pg.evaluate("() => { const B = __app.S.battle; return !!(B.pivot && B.pivot.ee) || B.me.mons[B.me.active].hp <= 0; }")
+            assert ok, "ききかいひで交代先を選ぶ画面にならない"
+            pg.locator('[data-act="undo"]').first.click()
+            pg.wait_for_timeout(800)
+        step("ききかいひ", emergency_exit)
+
+        def ja_import():
+            r = pg.evaluate("() => { const a = parseShowdown('ガブリアス ＠ きあいのタスキ\\n特性: さめはだ\\nようき な性格\\n- じしん\\n- がんせきふうじ'); return a.team.length === 1 && a.team[0].species === 'garchomp' && a.team[0].item === 'focussash' && a.team[0].nature === 'jolly' && a.team[0].moves.length === 2 && !a.bad.length; }")
+            assert r, "日本語の名前のパーティを読み込めない"
+        step("日本語のパーティを読み込む", ja_import)
+
         def settings():
             pg.locator('[data-act="settings"]').first.click()
             pg.wait_for_timeout(500)

@@ -30,7 +30,7 @@ function openSettings(){
    <div class="optrow"><b>押したときの振動</b><div class="chips">${opt('buzz',true,'あり')}${opt('buzz',false,'なし')}</div></div>
    <div class="optrow"><b>学習の状態</b><p class="note" style="margin:0">${learnState()}</p></div>
    ${(S.errLog||[]).length?`<div class="optrow"><b>最近のエラー</b><p class="note" style="margin:0">${S.errLog.slice().reverse().map(x=>esc(new Date(x.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' '+(x.v||'')+': '+x.m)).join('<br>')}</p><div class="chips"><button class="chip" data-act="errclear">消す</button></div></div>`:''}
-   <div class="optrow"><b>使い方の案内</b><div class="chips"><button class="chip" data-act="guideagain">選出の画面に、もう一度出す</button></div></div>
+   <div class="optrow"><b>使い方の案内</b><div class="chips"><button class="chip" data-act="guideagain">選出・対戦・ターンの結果の案内を、もう一度出す</button></div></div>
    <p class="note">版: ${esc((D.meta&&D.meta.updated||'').slice(0,10))} のデータ ・ 上位勢と同じ行動を選べた割合 ${Math.round(D.valTop1*100)}%</p></div>`;
   openLayer('form');
 }

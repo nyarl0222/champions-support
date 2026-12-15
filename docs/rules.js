@@ -55,6 +55,10 @@
   // 先制技を防ぐ特性、特性を無視して攻撃できる特性
   const PRIO_BLOCK_AB = {dazzling: 'ビビッドボディ', queenlymajesty: 'じょおうのいげん', armortail: 'テイルアーマー'};
   const BREAK_AB = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
+  // トレースでうつせない特性
+  const NO_TRACE = new Set(['trace', 'imposter', 'illusion', 'zerotohero', 'commander', 'stancechange', 'disguise', 'multitype', 'schooling', 'powerofalchemy', 'receiver', 'flowergift', 'forecast', 'hungerswitch', 'iceface', 'neutralizinggas', 'protosynthesis', 'quarkdrive', 'wonderguard']);
+  // メンタルハーブ・アロマベールで防ぐ状態
+  const MENTAL = new Set(['taunt', 'encore', 'torment', 'disable', 'healblock', 'attract']);
   // 技のタイプを受けて無効にする特性(ダメージなしなら特性が分かる)と、そのときの効果
   const ABSORB = {
     waterabsorb: {type: 'Water', ja: 'ちょすい'}, dryskin: {type: 'Water', ja: 'かんそうはだ'}, stormdrain: {type: 'Water', ja: 'よびみず', b: {spa: 1}},
@@ -172,6 +176,7 @@
       }
       if (mv.cat === 'Status' && this.ab(side, m) === 'prankster' && this.types(foe).includes('Dark')) return ng('いたずらごころの変化技は、あくタイプには効かない');
       if (!brk && fab === 'goodasgold' && mv.cat === 'Status') return ng('相手の特性 おうごんのからだで変化技が効かない');
+      if (!brk && fab === 'aromaveil' && MENTAL.has(mv.vol)) return ng('相手の特性 アロマベールで効かない');
       if (!brk && fab === 'soundproof' && fx.sound) return ng('相手の特性 ぼうおんで音の技が効かない');
       if (!brk && fab === 'bulletproof' && (mv.flags || []).includes('bullet')) return ng('相手の特性 ぼうだんで効かない');
     }
@@ -204,6 +209,9 @@
     return p;
   };
   P.isProtect = mid => PROTECT_LIKE.has(mid);
+  // 天気の続くターン(しめったいわ・あついいわ・さらさらいわ・つめたいいわで8ターン)
+  const ROCK = {raindance: 'damprock', sunnyday: 'heatrock', sandstorm: 'smoothrock', snowscape: 'icyrock', snow: 'icyrock', hail: 'icyrock'};
+  P.weatherTurns = function (side, m, w) { return m && ROCK[w] && this.item(side, m) === ROCK[w] ? 8 : 5; };
   // タイプを受けて無効にする特性。ab: 分かっている特性(なければ種族の特性の候補から、その技を受けうるもの)
   P.absorbOf = function (side, m, type) {
     const ab = this.ab(side, m);
@@ -311,6 +319,11 @@
     if (!mega && ab === 'download' && foe) {
       const fs = this.D.species[foe.species]; if (fs) out.push(...this.boost(side, m, fs.bs.def < fs.bs.spd ? {atk: 1} : {spa: 1}, false, who, B));
     }
+    // トレース: 出たときに相手の特性をうつす(相手の特性が分かっているとき。うつせない特性は除く)
+    if (!mega && ab === 'trace' && foe && foe.hp > 0) {
+      const fab = this.ab(foeSide, foe);
+      if (fab && !NO_TRACE.has(fab)) { m.abilityNow = fab; out.push(`${who}は トレースで${foeWho}の特性をうつした`); }
+    }
     if (!mega && ab === 'intrepidsword') out.push(...this.boost(side, m, {atk: 1}, false, who, B));
     if (!mega && ab === 'dauntlessshield') out.push(...this.boost(side, m, {def: 1}, false, who, B));
     return out;
@@ -407,24 +420,30 @@
     });
     // 変化技の状態異常・状態変化
     if (status && mv.status && foe) this.setStatus(foeSide, foe, mv.status, mid, B, foeWho, this.ab(side, user));
-    if (mid === 'rest') { user.status = 'slp'; user.slpN = 0; user.slpMin = 3; user.slpMax = 3; T.push(`${who}はねむってHPが回復した(2ターン ねむる)`); }
+    if (mid === 'rest') { user.status = 'slp'; user.slpN = 0; user.slpMin = 3; user.slpMax = 3; T.push(`${who}はねむってHPが回復した(2ターン ねむる)`);
+      // カゴのみ・ラムのみ: すぐに目を覚ます
+      const bi = this.item(side, user); if (bi === 'chestoberry' || bi === 'lumberry') { user.status = null; this.useItem(side, user, ''); T.push(`${who}は${bi === 'chestoberry' ? 'カゴのみ' : 'ラムのみ'}で目を覚ました`); } }
     if (TRAP_FOE.has(mid) && foe && foe.hp > 0 && !(foe.vol || []).includes('trapped') && hit) { foe.vol.push('trapped'); T.push(`${foeWho}は逃げられなくなった`); }
     if (mid === 'jawlock' && hit && foe && foe.hp > 0) { for (const x of [user, foe]) if (!(x.vol || []).includes('trapped')) x.vol.push('trapped'); T.push('おたがいに逃げられなくなった'); }
     if (mid === 'curse' && this.types(user).includes('Ghost') && foe && foe.hp > 0 && !(foe.vol || []).includes('curse')) { foe.vol.push('curse'); T.push(`${foeWho}は のろわれた`); }
     if (mv.vol && mv.vol !== 'stockpile' && mid !== 'curse') {
       const self = mv.target === 'self';
-      const tgt = self ? user : foe;
-      if (tgt && tgt.hp > 0 && !(tgt.vol || []).includes(mv.vol) && !(mv.vol === 'leechseed' && this.types(tgt).includes('Grass'))) {
+      const tgt = self ? user : foe, tSide = self ? side : foeSide;
+      // メンタルハーブ: ちょうはつ・アンコール・いちゃもん・かなしばり・かいふくふうじ・メロメロを1回だけ治す
+      if (!self && tgt && tgt.hp > 0 && MENTAL.has(mv.vol) && this.item(tSide, tgt) === 'mentalherb') { this.useItem(tSide, tgt, `${foeWho}のメンタルハーブで治った`); T.push(`${foeWho}のメンタルハーブで${VN[mv.vol] || mv.vol}が治った`); }
+      else if (tgt && tgt.hp > 0 && !(tgt.vol || []).includes(mv.vol) && !(mv.vol === 'leechseed' && this.types(tgt).includes('Grass'))) {
         tgt.vol.push(mv.vol);
         if (mv.vol === 'yawn') tgt.yawnN = 0;
+        // ちょうはつ・アンコール: 3ターン(そのターンにもう動いていたら、もう1ターン)
+        if (mv.vol === 'taunt' || mv.vol === 'encore') tgt[mv.vol + 'N'] = tgt.movedTurn === B.turn ? -1 : 0;
         if (mv.vol === 'partiallytrapped') this.startTrap(side, user, tgt);
         if (mv.vol === 'octolock') { if (!tgt.vol.includes('trapped')) tgt.vol.push('trapped'); }
         if (VN[mv.vol]) T.push(`${self ? who : foeWho}は${VN[mv.vol]}状態になった`);
       }
     }
     // 場: 天気・フィールド・トリックルーム
-    if (mv.weather) { const w = WEATHER[id(mv.weather)]; if (w && B.weather !== w) { B.weather = w; B.weatherUntil = B.turn + 5; T.push('天気が変わった(5ターン)'); } }
-    if (mv.terrain) { if (B.terrain !== mv.terrain) { B.terrain = mv.terrain; B.terrainUntil = B.turn + 5; T.push('フィールドが変わった(5ターン)'); } }
+    if (mv.weather) { const w = WEATHER[id(mv.weather)]; if (w && B.weather !== w) { const n = this.weatherTurns(side, user, w); B.weather = w; B.weatherUntil = B.turn + n; T.push(`天気が変わった(${n}ターン)`); } }
+    if (mv.terrain) { if (B.terrain !== mv.terrain) { const n = this.item(side, user) === 'terrainextender' ? 8 : 5; B.terrain = mv.terrain; B.terrainUntil = B.turn + n; T.push(`フィールドが変わった(${n}ターン)`); } }
     if (mv.pseudo === 'trickroom') { B.trickroom = !B.trickroom; B.trUntil = B.trickroom ? B.turn + 5 : null; T.push(B.trickroom ? 'トリックルームになった(5ターン)' : 'トリックルームが終わった'); }
     if (mv.pseudo === 'gravity') { B.gravity = true; T.push('じゅうりょく'); }
     // 壁・設置技・おいかぜ
@@ -719,6 +738,10 @@
     }
     // かいふくふうじ(サイコノイズ): 2ターン目の終わりに解ける
     if ((m.vol || []).includes('healblock') && (m.hbN = (m.hbN || 0) + 1) >= 2) { m.vol = m.vol.filter(v => v !== 'healblock'); m.hbN = 0; out.push(`${who}の かいふくふうじが解けた`); }
+    // ちょうはつ・アンコールが解ける(3ターン)。じごくづき: 2ターン
+    for (const [v, n, ja] of [['taunt', 3, 'ちょうはつ'], ['encore', 3, 'アンコール'], ['throatchop', 2, 'じごくづき'], ['disable', 4, 'かなしばり']]) {
+      if ((m.vol || []).includes(v) && (m[v + 'N'] = (m[v + 'N'] || 0) + 1) >= n) { m.vol = m.vol.filter(x => x !== v); m[v + 'N'] = 0; out.push(`${who}の ${ja}が解けた`); }
+    }
     // たこがため: ターンの終わりに ぼうぎょ・とくぼう -1
     if ((m.vol || []).includes('octolock')) out.push(...this.boost(side, m, {def: -1, spd: -1}, true, who, B));
     if (m.roosted) { m.typesNow = m.roostPrev || null; delete m.roostPrev; delete m.roosted; }

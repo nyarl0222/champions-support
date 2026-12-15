@@ -1,5 +1,7 @@
 // 対戦のおすすめの表示(上の対面の表示・おすすめの候補と内訳)
 // (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
+// 押すと説明が出る言葉(「くわしい数字」などの見出し)
+const tl=t=>`<button class="tl" data-act="term" data-q="${esc(t)}">${esc(t)}</button>`;
 const bd=(t,c)=>{const q=String(t).replace(/<[^>]+>/g,'');return X&&X.term&&X.term(q)?`<button class="bd ${c||''}" data-act="term" data-q="${esc(q)}">${t}</button>`:`<span class="bd ${c||''}">${t}</span>`;};
 // 場の状態(天気・フィールド・トリックルーム・壁・設置技)と、残りのターン
 function fieldTags(){
@@ -44,9 +46,9 @@ function renderRecs(){
   if(B.over){renderResult(B);return;}
   if(B.op.active==null){$('mbar').innerHTML=matchBar(null);
     const pr=B.opPred,tot=pr?pr.reduce((a,x)=>a+(x?x.lead:0),0)||1:1;
-    $('recs').innerHTML=`<div class="empty"><h2>相手の先発は?</h2><p class="note">場に出てきた相手のポケモンを押してください。${pr?'先発に出てきそうな順です。':''}</p><div class="chips">${opOrder2(B,'lead').map(i=>{const m=B.op.mons[i];return `<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${pr&&pr[i]?` <small>${pctTxt(pr[i].lead/tot)}</small>`:''}${pr&&pr[i]&&i===opOrder2(B,'lead')[0]?' <span class="badge">いちばんありそう</span>':''}</button>`;}).join('')}</div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>${B.opExit?`相手が${esc(B.opExit)}で交代`:'相手の先発は?'}</h2><p class="note">場に出てきた相手のポケモンを押してください。${pr&&!B.opExit?'先発に出てきそうな順です。':''}</p><div class="chips">${opOrder2(B,'lead').map(i=>{const m=B.op.mons[i];if(B.opExit&&(i===B.opExitIdx||!opCanCome(B,m)))return '';return `<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${pr&&pr[i]?` <small>${pctTxt(pr[i].lead/tot)}</small>`:''}${pr&&pr[i]&&i===opOrder2(B,'lead')[0]?' <span class="badge">いちばんありそう</span>':''}</button>`;}).join('')}</div></div>`;autoOnlyOpp();return;}
   if(B.op.mons[B.op.active].hp<=0){$('mbar').innerHTML=matchBar(null);
-    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンを押してください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${opOrder2(B,'bring').map(i=>{const m=B.op.mons[i];return opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:B.opPred&&B.opPred[i]?` <small>選出 ${pctTxt(B.opPred[i].bring)}</small>`:''}${!m.seen&&B.opPred&&B.opPred[i]&&i===opOrder2(B,'bring').find(j=>!B.op.mons[j].seen&&opCanCome(B,B.op.mons[j]))?' <span class="badge">いちばんありそう</span>':''}</button>`:'';}).join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;return;}
+    $('recs').innerHTML=`<div class="empty"><h2>相手をたおしました</h2><p class="note">次に出てきた相手のポケモンを押してください。${opShown(B).length>=BRING?'(相手が出せるのは、もう見えた3匹だけです)':''}</p><div class="chips">${opOrder2(B,'bring').map(i=>{const m=B.op.mons[i];return opCanCome(B,m)?`<button class="chip pulse" data-act="act" data-s="op" data-i="${i}">${esc(nm(m.species))} ${types(m.species)}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:B.opPred&&B.opPred[i]?` <small>選出 ${pctTxt(B.opPred[i].bring)}</small>`:''}${!m.seen&&B.opPred&&B.opPred[i]&&i===opOrder2(B,'bring').find(j=>!B.op.mons[j].seen&&opCanCome(B,B.op.mons[j]))?' <span class="badge">いちばんありそう</span>':''}</button>`:'';}).join('')}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div>`;autoOnlyOpp();return;}
   const st=engineState(),a=st.me.active,pivot=!!B.pivot&&!a.fainted,forced=a.fainted||pivot,lim=forced?{moves:[],why:[],notes:{}}:myMoveLimits();
   if(lim.recharge){$('mbar').innerHTML=matchBar(null);
     $('recs').innerHTML=`<div class="rhead"><div class="rtl"><span class="tn">ターン ${B.turn}</span><h2>このターン</h2></div><div class="row"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button></div></div><div class="hero" style="--tc:var(--sub)"><div class="hrow"><span>次の行動</span></div><div class="hn">反動で動けない</div><p class="note" style="margin:0">前のターンの${esc(mvn(myActive().last_move))}の反動で、このターンは動けません。相手の行動だけ入れてください。</p><div class="ha"><button class="btn pri big" data-act="use" data-k="recharge" data-id="">次へ(相手の行動を入れる)</button></div></div>`;return;}
@@ -146,11 +148,11 @@ function renderRecs(){
     if(r.tac&&r.tac.kind==='hazard')o.key.push(`これから出てくる相手${r.tac.n}匹に 合計 約<b>${Math.round(r.tac.v/0.7)}%</b>`);
     if(r.egP!=null&&Number.isFinite(r.egP))o.key.push(`最後の1匹どうしの勝率 <b>${Math.round(r.egP*100)}%</b>`);
     // 点数の内訳(プラスほど、その行動のあとの形が良い見込み)。上位勢まねのモデルだけで選んだときの割合も出す
-    if(r.baseP!=null)o.more.push(`上位勢なら選ぶ割合 <b>${pctTxt(r.baseP)}</b>`);
-    if(r.look!=null&&Number.isFinite(r.look))o.more.push(`1ターン先の形勢 <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
-    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.more.push(`2ターン先の形勢 <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
-    if(r.winP!=null&&Number.isFinite(r.winP))o.more.push(`自己対戦での勝率 <b>${Math.round(r.winP*100)}%</b>`);
-    if(r.adv!=null&&Number.isFinite(r.adv)&&Math.abs(r.adv)>=0.01)o.more.push(`最後まで打った試しでの差 <b>${r.adv>=0?'+':''}${Math.round(r.adv*100)}%</b>`);
+    if(r.baseP!=null)o.more.push(`${tl('上位勢なら選ぶ割合')} <b>${pctTxt(r.baseP)}</b>`);
+    if(r.look!=null&&Number.isFinite(r.look))o.more.push(`${tl('1ターン先の形勢')} <b>${r.look>=0?'+':''}${Math.round(r.look)}</b>`);
+    if(r.kind==='switch'&&r.look2!=null&&Number.isFinite(r.look2))o.more.push(`${tl('2ターン先の形勢')} <b>${r.look2>=0?'+':''}${Math.round(r.look2)}</b>`);
+    if(r.winP!=null&&Number.isFinite(r.winP))o.more.push(`${tl('自己対戦での勝率')} <b>${Math.round(r.winP*100)}%</b>`);
+    if(r.adv!=null&&Number.isFinite(r.adv)&&Math.abs(r.adv)>=0.01)o.more.push(`${tl('最後まで打った試しでの差')} <b>${r.adv>=0?'+':''}${Math.round(r.adv*100)}%</b>`);
     return o;
   });
   const useBtn=(r,cls,label)=>`<button class="btn ${cls}" data-act="use" data-k="${r.kind}" data-id="${r.kind==='move'?esc(r.id):r.mi}">${label}</button>`;
@@ -185,11 +187,20 @@ function renderRecs(){
   if(B.intimAsk&&B.intimAsk===op.species&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}の特性は「いかく」だった?<div class="chips" style="margin-top:6px"><button class="chip" data-act="intim" data-v="1">いかくされた(こうげき−1)</button><button class="chip" data-act="intim" data-v="0">されていない</button></div></div>`);
   if(draftOk()&&!S.turnDraft.saved&&!S.turnDraft.dismissed&&formKind!=='turn')banners.push(`<div class="banner">ターン${S.turnDraft.turn-1}の結果が入れかけです<div class="chips" style="margin-top:6px"><button class="chip" data-act="reform">続きから入れる</button><button class="chip" data-act="draftdel">入れないでおく</button></div></div>`);
   if(inf&&inf.combos&&!inf.combos.length)banners.push('<div class="banner">記録に合う相手の型が見つかりません。「相手」の「型の推定」から、入れまちがいの記録を消してください(それまでは型が分からない前提で計算します)。</div>');
+  // はじめての対戦: 使い方を1回だけ出す
+  if(!S.guideBattle&&!B.sample)banners.push(`<div class="info"><b>使い方:</b> いちばん上の「次の行動」がおすすめです。ゲームで行動したら「これにした」を押し、ターンの結果(相手の行動と、ターンの終わりのHP)を入れてください。入れるほど相手の型が絞れて、計算が正確になります。<div class="chips" style="margin-top:6px"><button class="chip" data-act="guidebattle">わかった</button></div></div>`);
+  // おみとおし: 出たときに相手の持ち物が見える(画面に出た持ち物を入れると、計算と型の推定に使う)
+  if(knownAbility('me',me)==='frisk'&&!op.item&&!op.itemGone&&me.turns_in<=1)banners.push(`<div class="banner">おみとおしで相手の持ち物が見えたら、「相手」の「状態・持ち物・特性を直す」で入れてください<div class="chips" style="margin-top:6px"><button class="chip" data-act="panel" data-k="op" data-scroll="1">相手の欄を開く</button></div></div>`);
   if(pw.length)banners.push(`<div class="banner">相手の先制技に注意: ${pw.map(x=>`${esc(mvn(x.move))} ${x.lo}〜${x.hi}`).join('、')}(残りHP ${Math.round(me.hp*mxHP)})</div>`);
-  $('recs').innerHTML=`<div class="rhead"><div class="rtl"><span class="tn">ターン ${B.turn}</span><span class="tmr" data-since="${B.turnAt||''}" aria-label="このターンの経過時間"></span><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2></div><div class="row"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button><button class="btn sm" data-act="endgame">終える</button></div></div>${B.sample?'<p class="info">見本の場面です。選出から対戦を始めると消えます。</p>':''}${pivot?`<p class="banner">${esc(B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</p>`:''}${lim.why.length?`<p class="info"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
+  $('recs').innerHTML=`<div class="rhead"><div class="rtl"><span class="tn">ターン ${B.turn}</span><span class="tmr" data-since="${B.turnAt||''}" aria-label="このターンの経過時間"></span><h2>${pivot?(B.pivot.forced?'入れ替わって出てきたポケモン':'交代先'):forced?'次に出すポケモン':'おすすめ'}</h2></div><div class="row"><button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button><button class="btn sm" data-act="endgame">終える</button></div></div>${B.sample?'<p class="info">見本の場面です。選出から対戦を始めると消えます。</p>':''}${pivot?`<p class="banner">${esc(B.pivot.ee?`${B.pivot.ee}で引っ込みました。出てきたポケモンを選んでください。`:B.pivot.forced?'相手の技で入れ替えられました。出てきたポケモンを選んでください。':mvn(B.pivot.move||'')+'のあとに交代するポケモンを選んでください。')}</p>`:''}${lim.why.length?`<p class="info"><b>${esc(lim.why.join(' ・ '))}</b></p>`:''}${banners.join('')}${hero}<div class="alts">${alts}</div>
    <details class="about"><summary>このおすすめの見方</summary><p class="note">「これにした」を押すと、そのターンの結果を入れる画面が出ます(入れると相手の型を絞り込みます)。メガシンカできるポケモンは、技を選んだターンにメガシンカする前提で、メガシンカ後のタイプ・特性・素早さで計算します。技のダメージ範囲は${inf&&inf.combos.length?'記録から絞り込んだ相手の型':'相手が「無振り〜特化」のどれでも、よく使われる持ち物も含めて'}計算しています。「確定2発」などは、今の相手の残りHPを何回で削りきれるかです。交代先の「出たときに受ける」は、相手の見えた技(足りない分は上位勢がよく使う技)で一番大きいもので、設置技のダメージも含みます。おすすめ度は、上位勢(レート${D.meta&&D.meta.minRating||1250}以上)のリプレイから学んだモデルが、正確なダメージ計算・行動順・交代先の被ダメージと、判明した相手の技・持ち物・特性・型をすべて使って出した点数に、1ターン先の試算(「くわしい数字」の「形勢」)を足したものです。検証では${Math.round(D.valTop1*100)}%の場面で上位勢と同じ行動を選びました。上の「予想」は、同じモデルを相手の立場で動かした、相手の行動の見込みです。</p></details>`;
   setupUsebar();tickTimer();
 }
+// 次に出てくる相手が1匹しかありえないときは、選ぶ手間を省いて入れる(「1つ戻す」で取り消せる)
+function autoOnlyOpp(){const B=S.battle;if(!B||B.over||B.sample||REDO.length)return;const op=B.op.active==null?null:B.op.mons[B.op.active];
+  if(!(B.op.active==null&&B.opExit)&&!(op&&op.hp<=0))return;
+  const ch=document.querySelectorAll('#recs [data-act="act"][data-s="op"]');if(ch.length!==1)return;
+  setTimeout(()=>{const b=document.querySelector('#recs [data-act="act"][data-s="op"]');if(!b)return;const n=b.textContent.trim().split(/\s/)[0];b.click();toast(`相手が出せるのは ${esc(n)} だけなので、入れました`,3000);},30);}
 // おすすめのカードが画面の外に出たら、下に「これにした」を出す(片手で押せるように)
 let USE_IO=null;
 function setupUsebar(){

@@ -22,9 +22,9 @@ function oppFormLite(m){const l=oppSpecLite(m),to=oppPlan(m);if(to){l.species=to
 const inferCache=new Map();
 function inferOf(m){
   if(!m||!m.obs||!m.obs.length)return null;
-  const key=JSON.stringify([m.species,m.item,m.ability,!!m.notChoice,!!m.notAV,m.obs]);
+  const key=JSON.stringify([m.species,m.item,m.ability,!!m.notChoice,!!m.notAV,m.notItems||[],m.obs]);
   if(!inferCache.has(key)){if(inferCache.size>40)inferCache.clear();
-    const run=obs=>K.infer({species:m.species,item:m.item,ability:m.ability,notChoice:!!m.notChoice,notAV:!!m.notAV},obs.map(o=>Object.assign({},o)));
+    const run=obs=>K.infer({species:m.species,item:m.item,ability:m.ability,notChoice:!!m.notChoice,notAV:!!m.notAV,notItems:m.notItems||[]},obs.map(o=>Object.assign({},o)));
     let r=run(m.obs);
     // どの型とも合わないときは、合わない記録を1つ外して推定し直す(新しい記録から試す)
     if(!r.combos.length&&m.obs.length>1){for(let i=m.obs.length-1;i>=0;i--){const r2=run(m.obs.filter((_,j)=>j!==i));if(r2.combos.length){r=r2;r.dropped=i;break;}}}
@@ -135,15 +135,20 @@ function oppPredict(){
     const un=list.filter(x=>x.unseen);
     if(un.length){const bw=x=>{const i=B.op.mons.findIndex(m=>m.species===x.species&&!m.seen);return i>=0&&B.opPred&&B.opPred[i]?B.opPred[i].bring:0;},tot=un.reduce((a,x)=>a+bw(x),0)||1;
       un.forEach(x=>{x.p*=Math.min(1,slots*bw(x)/tot);});const zz=list.reduce((a,x)=>a+x.p,0)||1;list.forEach(x=>{x.p/=zz;});}
+    let choiceP=null;
     // こだわりの見込み: 持ち物が分からない相手が前のターンに技を出していたら、こだわりで固定されている見込みの分だけ、その技に寄せる
-    if(!lockM&&!op.item&&!op.itemGone&&!op.notChoice&&op.last_move&&moves.includes(op.last_move)&&u&&u.items){const nI=u.nItem||u.n||1,pc=u.items.filter(([k])=>CHOICE.has(k)).reduce((a,[,v])=>a+v,0)/nI;
+    if(!lockM&&!op.item&&!op.itemGone&&!op.notChoice&&op.last_move&&moves.includes(op.last_move)&&u&&u.items){
+      // こだわりの見込み: 型の見込み(使った技・メガシンカなどで絞ったもの)の持ち物の割合。なければ使用率
+      const post=oppSetGuess(op),chShare=k=>k&&k.nItem?(k.items||[]).filter(([x])=>CHOICE.has(x)).reduce((a,[,v])=>a+v,0)/k.nItem:0;
+      const pc=post&&post.length?post.reduce((a,x)=>a+x.p*chShare(x.set),0):u.items.filter(([k])=>CHOICE.has(k)).reduce((a,[,v])=>a+v,0)/(u.nItem||u.n||1);
+      choiceP=pc;
       if(pc>=0.05){list=list.map(x=>x.kind==='move'?Object.assign({},x,{p:x.p*(1-pc)+(x.id===op.last_move?pc*list.filter(y=>y.kind==='move').reduce((a,y)=>a+y.p,0):0)}):x);}}
     list.sort((a,b)=>b.p-a.p);
     // ねむり・こおり・まひで動けない見込み(技を選んでも出ない。交代はできる)
     const si=RU.sleepInfo(op),stuck=si&&!moves.some(x=>x==='sleeptalk'||x==='snore')?{p:1-si.pWake,name:'ねむっていて動けない'}:op.status==='frz'?{p:0.75,name:'こおっていて動けない'}:op.status==='par'?{p:1/8,name:'まひで動けない'}:null;
     if(stuck&&stuck.p>0){const k=stuck.p;list=list.map(x=>x.kind==='move'?Object.assign({},x,{p:x.p*(1-k)}):x);
       const pm=list.filter(x=>x.kind==='move').reduce((a,x)=>a+x.p,0)/(1-k)*k;if(pm>0)list.push({kind:'none',name:stuck.name,p:pm});list.sort((a,b)=>b.p-a.p);}
-    return{list,pSwitch:list.filter(x=>x.kind==='switch').reduce((a,x)=>a+x.p,0),pNone:list.filter(x=>x.kind==='none').reduce((a,x)=>a+x.p,0),locked:lockM?{item:op.item,move:lockM,why:lockWhy}:null,noStatus:noSt};
+    return{list,pSwitch:list.filter(x=>x.kind==='switch').reduce((a,x)=>a+x.p,0),pNone:list.filter(x=>x.kind==='none').reduce((a,x)=>a+x.p,0),locked:lockM?{item:op.item,move:lockM,why:lockWhy}:null,noStatus:noSt,choiceP,lastMove:op.last_move};
   }catch(e){console.warn('oppPredict',e);return null;}
 }
 // 状況で威力が変わる技(アプリで分かる分だけ)。order: その技を出す側が先に動くか('first'/'last'/null)

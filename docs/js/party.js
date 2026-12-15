@@ -13,6 +13,7 @@ function renderParty(){
    <label class="f">性格<select data-sel="tnat" data-i="${i}">${Object.keys(D.natures).map(k=>`<option value="${k}" ${t.nature===k?'selected':''}>${esc(natLabel(k))}</option>`).join('')}</select></label>
    <label class="f">持ち物<button class="pickbtn" data-act="titem" data-i="${i}">${esc(itn(t.item))}</button></label>
    ${megas.length?`<label class="f">メガシンカ<select data-sel="tmega" data-i="${i}"><option value="">しない</option>${megas.map(k=>`<option value="${k}" ${t.mega===k?'selected':''}>${esc(nm(k))}</option>`).join('')}</select></label>`:''}</div>
+   <p class="note" style="margin:4px 0 0">能力ポイント: 1つの能力に0〜32、合計66まで。カードでは H=HP・A=こうげき・B=ぼうぎょ・C=とくこう・D=とくぼう・S=すばやさ の後ろに数字で出します。</p>
    <div class="sps">${STATS.map(k=>`<label>${SL[k]}<input type="number" inputmode="numeric" min="0" max="32" value="${t.sp[k]||0}" data-spi="${i}" data-k="${k}" aria-label="${SLN[k]}の能力ポイント"></label>`).join('')}</div>
    ${t.mega?`<div class="mega"><span>メガシンカ後: <b>${esc(nm(t.mega))}</b></span><span class="row" style="gap:4px">${types(t.mega)}<span class="badge">特性 ${esc(abName(sp(t.mega).ab[0]))}</span></span></div>`:''}
    <div class="stats" id="stats-${i}">能力ポイント 合計 ${tot}/66 ・ 実数値${t.mega?'(メガシンカ後)':''} ${STATS.map(k=>SL[k]+statOf(t,form,k)).join(' ')}</div>${bad?'<p class="warn">能力ポイントは1つ32まで、合計66までです。</p>':''}
@@ -20,7 +21,9 @@ function renderParty(){
    <label class="f">役割のメモ(夜の分析で変えない理由など)<textarea data-note="${i}" rows="2" style="width:100%;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 8px;font:inherit;font-size:14px">${esc(t.note||'')}</textarea></label>
    <div><span class="note" style="margin:0">夜の分析で変えないもの(タップで切り替え)</span><div class="chips" style="margin-top:4px">${[t.item].concat(t.moves).filter(Boolean).map(k=>{const on=(t.fix||[]).includes(k);return `<button class="chip ${on?'on':''}" data-act="tfix" data-i="${i}" data-k="${k}">${on?'固定 ':''}${esc(D.moves[k]?mvn(k):itn(k))}</button>`;}).join('')}</div></div>
    ${partyIssues(i)}</div>`;};
-  $('v-party').innerHTML=`<div class="sec"><h2>自分のパーティ</h2></div><p class="note" style="margin-top:0">カードを押すと、技・性格・持ち物・能力ポイントを変えられます(この端末に保存されます)。実数値はメガシンカ後の姿です。</p>
+  // 見本のパーティのままなら、自分のパーティの入れ方を知らせる
+  const isSample=(()=>{try{const a=sampleTeam().map(t=>t.species).join(),b=S.team.map(t=>t.species).join();return a===b;}catch(e){return false;}})();
+  $('v-party').innerHTML=`<div class="sec"><h2>自分のパーティ</h2></div>${isSample?'<p class="info"><b>いまは見本のパーティです。</b>下の「パーティの管理」→「読み込む」に、ゲームやShowdownのパーティの文(Showdown形式)を貼ると、まとめて入ります。1匹ずつなら、カードを押して変えられます。</p>':''}<p class="note" style="margin-top:0">カードを押すと、技・性格・持ち物・能力ポイントを変えられます(この端末に保存されます)。実数値はメガシンカ後の姿です。</p>
   ${partyIssues(null)}
   <div class="cards">${S.team.map(card).join('')}</div>
   <details class="box" data-keep="pmanage" ${kopen('pmanage')}><summary>パーティの管理 <small class="note" style="margin:0">読み込み・書き出し・保存</small></summary>

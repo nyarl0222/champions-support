@@ -48,6 +48,8 @@ function predBox(){
   // 技がしばられている理由・ねむりの起きる見込み
   const op=B&&B.op.active!=null?B.op.mons[B.op.active]:null,si=op?RU.sleepInfo(op):null,why=[];
   if(P&&P.locked&&P.locked.why)why.push(`${P.locked.why}: ${mvn(P.locked.move)}`);if(P&&P.noStatus)why.push(P.noStatus);
+  if(P&&P.choiceP>=0.05&&P.lastMove)why.push(`こだわりの見込み ${pctTxt(P.choiceP)}(その分 ${mvn(P.lastMove)}に寄せています)`);
+  const swT=P&&P.list?P.list.filter(x=>x.kind==='switch').reduce((a,x)=>a+x.p,0):0;if(swT>=0.1&&P.list.filter(x=>x.kind==='switch').length>1)why.push(`交代の見込み 合計 ${pctTxt(swT)}`);
   if(si)why.push(si.pWake>=1?'ねむり: このターンは必ず起きる':si.pWake>0?`ねむり: このターンに起きる確率 ${pctTxt(si.pWake)}`:'ねむり: このターンは起きない');
   const wl=why.length?`<p class="note" style="margin:0 0 4px">${esc(why.join(' ・ '))}</p>`:'';
   if(!L.length&&!st&&!wl)return '';

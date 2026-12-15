@@ -48,8 +48,12 @@ function makeRecord(B,result,auto){
     my:B.me.mons.map(m=>({s:S.team[m.slot].species,mega:m.mega?m.species:null,hp:r2(m.hp),out:!!m.seen})),
     op6:S.opp6.filter(Boolean),opLead:B.opLead||null,
     op:opShown(B).map(m=>({s:m.base||m.species,mega:m.mega?m.species:null,hp:r2(m.hp),moves:m.moves.slice(),item:m.item||null,ability:m.ability||null})),
-    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40),first:firstKO(B)};
+    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40),first:firstKO(B),pred:predScore(B)};
 }
+// 相手の予想が当たったか: 先発(いちばんありそうなもの)、選出(上位3匹のうち出てきた数)、行動(ターンごとの1位)
+function predScore(B){const pr=B.opPred;if(!pr)return B.predAct?{act:B.predAct}:null;const ix=B.op.mons.map((_,i)=>i);
+  const lead=ix.reduce((a,i)=>(pr[i]&&pr[i].lead)>(pr[a]&&pr[a].lead)?i:a,0),top3=ix.slice().sort((a,b)=>(pr[b]?pr[b].bring:0)-(pr[a]?pr[a].bring:0)).slice(0,3);
+  return{lead:B.opLead?B.op.mons[lead].species===B.opLead:null,bring:opShown(B).length>=3?top3.filter(i=>B.op.mons[i].seen).length:null,act:B.predAct||null};}
 // 先に1匹倒したのはどちらか('me' = 自分が先に倒した、'op' = 先に倒された)。対戦の流れの記録から
 function firstKO(B){for(const e of B.log||[]){const t=e.s||'';if(/たおされた/.test(t))return 'op';if(/たおした/.test(t))return 'me';}return null;}
 function saveRecord(result,auto){const B=S.battle;const r=makeRecord(B,result,auto);B.recId=r.id;B.recDeleted=false;S.records=(S.records||[]).filter(x=>x.id!==r.id).concat(r).slice(-300);askPersist();return r;}
@@ -117,7 +121,7 @@ function rangeLine(n,w){
   const z=1.96,ph=w/n,den=1+z*z/n,c=(ph+z*z/(2*n))/den,h=z*Math.sqrt(ph*(1-ph)/n+z*z/(4*n*n))/den;
   const lf=[];for(let i=1;i<1000;i++){const x=i/1000;lf.push([x,w*Math.log(x)+(n-w)*Math.log(1-x)]);}
   const mx=Math.max(...lf.map(v=>v[1]));let a=0,t=0;for(const [x,l] of lf){const f=Math.exp(l-mx);t+=f;if(x>=GOAL)a+=f;}
-  return `<p class="note" style="margin:2px 0">本当の勝率の幅(95%): ${pctTxt(Math.max(0,c-h))}〜${pctTxt(Math.min(1,c+h))} ・ 目標(${pctTxt(GOAL)})以上の見込み ${pctTxt(t?a/t:0)}</p>`;
+  return `<p class="note" style="margin:2px 0">${tl('本当の勝率の幅')}(95%): ${pctTxt(Math.max(0,c-h))}〜${pctTxt(Math.min(1,c+h))} ・ 目標(${pctTxt(GOAL)})以上の見込み ${pctTxt(t?a/t:0)}</p>`;
 }
 // くわしい戦績: おすすめどおりの試合とそうでない試合、勝ち方・負け方、パーティ別・月別、苦手な相手への先発
 function recDetails(R,tough){
@@ -131,6 +135,10 @@ function recDetails(R,tough){
     h+=`<h4>おすすめどおりに動いたか</h4>${row('全部おすすめ1位',fol)}${row('1位以外も選んだ',dev)}`;
     const dl=R.filter(r=>r.result==='lose').flatMap(r=>(r.dec||[]).filter(d=>!d.forced&&d.rank>1));
     if(dl.length)h+=`<p class="note">負けた試合で1位以外を選んだターン: ${dl.slice(-5).map(d=>`${esc(d.pick)}(1位は${esc(d.top)})`).join('、')}</p>`;}
+  // 相手の予想が当たった割合(先発・選出・行動)
+  const P=R.map(r=>r.pred).filter(Boolean),ld=P.filter(p=>p.lead!=null),br=P.filter(p=>p.bring!=null),ac=P.filter(p=>p.act&&p.act[1]);
+  if(ld.length>=2||ac.length>=2){const a=ac.reduce((x,p)=>[x[0]+p.act[0],x[1]+p.act[1]],[0,0]);
+    h+=`<h4>相手の予想が当たった割合</h4>${ld.length?`<div class="thr"><span>先発(いちばんありそう)</span><b>${pctTxt(ld.filter(p=>p.lead).length/ld.length)} <small class="note" style="margin:0">${ld.length}戦</small></b></div>`:''}${br.length?`<div class="thr"><span>選出(上位3匹のうち)</span><b>${(br.reduce((x,p)=>x+p.bring,0)/br.length).toFixed(1)}匹 <small class="note" style="margin:0">${br.length}戦</small></b></div>`:''}${a[1]?`<div class="thr"><span>次の行動(1位)</span><b>${pctTxt(a[0]/a[1])} <small class="note" style="margin:0">${a[1]}ターン</small></b></div>`:''}`;}
   // 先に倒したか・倒されたか、負けたときに倒せた数
   const fk=R.filter(r=>r.first);
   if(fk.length>=2)h+=`<h4>勝ち方・負け方</h4>${row('先に1匹倒した試合',fk.filter(r=>r.first==='me'))}${row('先に1匹倒された試合',fk.filter(r=>r.first==='op'))}`;
@@ -203,6 +211,8 @@ function switchOutFx(side,m,toEv){
   const ab=knownAbility(side,m)||(side==='op'?likelyAbility('op',m):null),who=`${side==='me'?'自分':'相手'}の${nm(m.species)}`;
   if(ab==='regenerator'&&m.hp<1){if(toEv)toEv(1/3);else m.hp=Math.min(1,m.hp+1/3);addLog(`${who}: さいせいりょくで回復`);}
   if(ab==='naturalcure'&&m.status){m.status=null;addLog(`${who}: しぜんかいふくで状態異常が治った`);}
+  // マイティチェンジ(イルカマン): 1回引っ込むと マイティフォルムになる(対戦の終わりまで)
+  if(ab==='zerotohero'&&m.species==='palafin'&&sp('palafinhero')){m.species='palafinhero';addLog(`${who}: マイティチェンジで マイティフォルムに`);}
 }
 function useAction(kind,id){
   pushHist();

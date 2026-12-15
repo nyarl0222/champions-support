@@ -50,7 +50,7 @@ function openBulk(){formKind='bulk';$('fmT').textContent='相手の6匹をまと
 let RECENT6=[];
 function bulkPreview(){const r=bulkParse($('bulkT').value);$('bulkP').innerHTML=r.list.map(x=>`<span class="chip">${esc(nm(x))}</span>`).join('')+(r.bad.length?`<span class="note" style="margin:0">わからない: ${esc(r.bad.join(' '))}</span>`:'');}
 function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fErr').textContent='ポケモンの名前を読み取れませんでした';return;}
-  S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}
+  S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();if(typeof scrollToPick==='function')scrollToPick();}
 const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});
   return pool.map(k=>({id:k,label:mvn(k),right:(sh[k]?`<small class="note" style="margin:0">使用率 ${pctTxt(sh[k])}</small> `:'')+tchip(D.moves[k].type),key:kata(mvn(k))+' '+k,w:sh[k]||0})).sort((a,b)=>b.w-a.w||a.label.localeCompare(b.label,'ja'));};
@@ -61,7 +61,7 @@ let formKind=null,formCtx=null;
 const num=id=>{const v=$(id)&&$(id).value;return v===''||v==null?NaN:+v;};
 function opItemSelect(id,mid){
   const m=D.moves[mid]||{},berry=RESIST[m.type];
-  return `<label class="f">相手の持ち物が発動した<select id="${id}"><option value="">なし・わからない</option><option value="focussash">きあいのタスキで耐えた</option><option value="airballoon">ふうせん(効かなかった・割れた)</option>${berry&&D.items[berry]?`<option value="${berry}">${esc(itn(berry))}でダメージが減った</option>`:''}</select></label>`;
+  return `<label class="f">相手の持ち物が発動した<select id="${id}"><option value="">なし・わからない</option><option value="focussash">きあいのタスキで耐えた</option><option value="airballoon">ふうせん(効かなかった・割れた)</option><option value="redcard">レッドカード(自分が入れ替えられた)</option><option value="weaknesspolicy">じゃくてんほけん(相手のこうげき・とくこう+2)</option><option value="rockyhelmet">ゴツゴツメット(自分が削れた)</option>${berry&&D.items[berry]?`<option value="${berry}">${esc(itn(berry))}でダメージが減った</option>`:''}</select></label>`;
 }
 function oppMoveOptions(op){
   const u=usageOf(op.species),dmg=x=>D.moves[x]&&D.moves[x].cat!=='Status';
@@ -112,7 +112,8 @@ function applyOpItem(o,op,it,mid){
   o.opItem=it;op.item=it;
   if(it==='focussash')o.endured=true;
   const ground=D.moves[mid]&&D.moves[mid].type==='Ground';
-  if(isConsumable(it)&&!(it==='airballoon'&&ground))op.itemGone=true;
+  // じゃくてんほけんは、受けたときの効果(rules.js の onHit)で能力を上げてから使い切る
+  if(isConsumable(it)&&!(it==='airballoon'&&ground)&&it!=='weaknesspolicy')op.itemGone=true;
 }
 function addDefObs(op,mid,b,a,crit,it){
   const o=snapshot('def',{move:mid,crit,before:b,after:a});

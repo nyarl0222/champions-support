@@ -82,6 +82,8 @@
       if (!item && !s.mega && !k.mega) {
         if (m.notChoice) w *= Math.max(0.02, 1 - share(k, CH));
         if (m.notAV) w *= Math.max(0.02, 1 - share(k, AV));
+        // 対戦の様子から、持っていないと分かった持ち物(いのちのたま・たべのこし・ふうせん・ゴツゴツメットなど)
+        if (m.notItems && m.notItems.length) w *= Math.max(0.02, 1 - share(k, new Set(m.notItems)));
       }
       // 使っていない、よく使われる技(その型で6割以上): 技を使った回数が多いほど、持っていない見込みが上がる
       if (m.acts >= 2 && moves.length < 4) {
@@ -280,6 +282,8 @@
     if (aab === 'compoundeyes') a *= 1.3;
     if (aab === 'hustle' && m.cat === 'Physical') a *= 0.8;
     if (att.spec.item === 'widelens') a *= 1.1;
+    // ひかりのこな・のんきのおこう(相手の持ち物): 命中が0.9倍
+    if (def.spec.item === 'brightpowder' || def.spec.item === 'laxincense') a *= 0.9;
     return Math.min(1, a);
   };
   // 急所に当たる確率(必ず急所の技は、計算機がもう急所で計算しているので0)

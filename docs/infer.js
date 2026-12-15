@@ -285,6 +285,7 @@
   P.ruledOut = function (opp, it) {
     if (opp.notChoice && /^choice/.test(it)) return true;
     if (opp.notAV && it === 'assaultvest') return true;
+    if (opp.notItems && opp.notItems.includes(it)) return true;
     return false;
   };
   // 持ち物のうち、その記録の計算に関係するものだけを区別する(関係ないものは「なし」と同じ)
