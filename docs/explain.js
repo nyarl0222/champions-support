@@ -94,6 +94,29 @@
   const P = Explainer.prototype;
 
   // ---------- 名前 ----------
+  // 技の効果を短く(追加効果・能力の変化・状態異常・回復・反動・交代)
+  const BNJ = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ', accuracy: '命中', evasion: '回避'}, STJ = {brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
+  const bText = b => Object.entries(b).map(([k, v]) => `${BNJ[k] || k}${v > 0 ? '+' : ''}${v}`).join('・');
+  P.secText = function (x) {
+    const c = x.c >= 100 ? '' : `${x.c}%で `;
+    if (x.b) return c + '相手の' + bText(x.b);
+    if (x.sb) return c + '自分の' + bText(x.sb);
+    if (x.st) return c + '相手が' + (STJ[x.st] || x.st);
+    if (x.v === 'flinch') return c + '相手がひるむ';
+    if (x.v === 'confusion') return c + '相手がこんらん';
+    return '';
+  };
+  P.effText = function (m) {
+    const L = [];
+    if (m.selfBoost) L.push('使うと自分の' + bText(m.selfBoost));
+    if (m.boosts) L.push((m.target === 'self' ? '自分の' : '相手の') + bText(m.boosts));
+    if (m.status) L.push('相手を' + (STJ[m.status] || m.status) + 'にする');
+    if (m.drain) L.push('与えたダメージの一部を回復');
+    else if (m.heal) L.push('HPを回復');
+    if (m.recoil) L.push('与えたダメージの一部を反動で受ける');
+    if (m.selfSwitch) L.push('使ったあと交代する');
+    return L;
+  };
   P.sn = function (id) { const s = this.D.species[id]; return s ? s.ja : String(id || '?'); };
   P.mn = function (id) { const m = this.D.moves[id]; return m ? m.ja : String(id || '?'); };
   P.inm = function (id) { const it = this.D.items[id]; return it ? it.ja : 'なし'; };
@@ -257,6 +280,7 @@
   };
 
   // 確定数: 今の残りHP(%)を、1回のダメージの範囲(%)で何回で削りきるか
+  const HAZ = new Set(['stealthrock', 'spikes', 'toxicspikes', 'stickyweb']);
   const hitsLabel = (lo, hi, hp) => {
     if (!(hi > 0)) return '';
     const a = Math.ceil(hp / hi - 1e-9), b = Math.ceil(hp / Math.max(lo, 1e-9) - 1e-9);
@@ -396,17 +420,62 @@
       return {html: p(`<b>${esc(this.tn(t))}</b>の技は:`) + list([`抜群: ${this.tl(c.x2) || 'なし'}`, `いまひとつ: ${this.tl(c.half) || 'なし'}`, `効かない: ${this.tl(c.zero) || 'なし'}`]) +
         p(`${esc(this.tn(t))}タイプのポケモンは:`) + list([`弱点: ${this.tl(def.x2) || 'なし'}`, `半分: ${this.tl(def.half) || 'なし'}`, `効かない: ${this.tl(def.zero) || 'なし'}`]), chips};
     }
+    const T = ctx.tools, sp2 = ent.species[1];
+    // 設置技を受ける割合: 「リザードンのステルスロックのダメージは?」
+    if (T && sp && ent.moves.length && HAZ.has(ent.moves[0]) && /ダメ|削|けず|何%|なん%|受け|効く|どれくらい/.test(q)) { const h = T.hazard(ent.moves[0], sp); if (h) { mem.species = sp; return {html: p(`<b>${esc(this.sn(sp))}</b>が出てきたときの<b>${esc(this.mn(ent.moves[0]))}</b>: ${h.pct ? `HPの <b>${h.pct}%</b>` : ''}${h.note ? esc((h.pct ? '。' : '') + h.note) : ''}`) + mini('あつぞこブーツを持っていれば受けません。'), chips}; } }
+    // ダメージ: 「AのBでCは何%?」「AでCは何発?」(自分のパーティにいれば入れた型、いなければよくある型)
+    if (T && sp && sp2 && (ent.moves.length || /ダメ|何%|なん%|何パー|確定|乱数|耐え|何発|なんぱつ|削|から.*へ|へは|→/.test(q))) {
+      mem.species = sp2;
+      const fmt = (x, mid) => `${esc(this.mn(mid))}: <b>${Math.floor(x.lo)}〜${Math.ceil(x.hi)}%</b>${hitsLabel(x.lo, x.hi, 100) ? `(${hitsLabel(x.lo, x.hi, 100)})` : ''}${x.acc != null && x.acc < 0.995 ? ` 命中${Math.round(x.acc * 100)}%` : ''}`;
+      if (ent.moves.length) { const r = T.calc(sp, sp2, ent.moves[0]); if (r) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>`) + list([fmt(r, ent.moves[0])]) + mini(`${esc(this.sn(sp))}(${esc(r.a)})/ ${esc(this.sn(sp2))}(${esc(r.b)})。天気・フィールド・能力変化なしの計算です。`), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`, `${this.sn(sp)}と${this.sn(sp2)}どっちが速い?`]}; }
+      const b = T.best(sp, sp2, 3);
+      if (b.length) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>(よく使う技のうち、よく効く順)`) + list(b.map(x => fmt(x, x.mid))) + mini('天気・フィールド・能力変化なしの計算です。技の名前も入れると、その技だけ計算します。'), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`]};
+    }
+    // 素早さくらべ: 2匹とも最速・準速・無振りで
+    if (sp && sp2 && /素早|すばや|スバヤ|速い|はやい|ハヤイ|遅い|おそい|先に動|抜け|ぬけ/.test(q + n)) {
+      const K = this.K, f = {}, v = (s, nat, pt) => K.speed({species: s, nature: nat, sp: {spe: pt}, item: null}, f, {});
+      const row = s => `${esc(this.sn(s))}: 最速 <b>${v(s, 'timid', 32)}</b> ・ 準速 ${v(s, 'serious', 32)} ・ 無振り ${v(s, 'serious', 0)}(種族値 ${this.D.species[s].bs.spe})`;
+      const a = v(sp, 'timid', 32), b = v(sp2, 'timid', 32), ja = v(sp, 'serious', 32), jb = v(sp2, 'serious', 32);
+      const ver = a === b ? '最速どうしなら同じ速さ(どちらが先かは半々)です。' : `最速どうしなら <b>${esc(this.sn(a > b ? sp : sp2))}</b> が先に動きます。${(ja > jb) !== (a > b) || ja === jb ? '準速どうしだと入れかわることがあります。' : ''}`;
+      return {html: p(ver) + list([row(sp), row(sp2)]) + mini('こだわりスカーフは1.5倍、おいかぜは2倍、まひは半分です。トリックルームでは遅い方が先です。'), chips};
+    }
+    // 対策: 自分のパーティの誰が1対1で勝てるか
+    if (T && sp && /対策|勝てる|かてる|カテル|強い|つよい|受け|誰で|だれで|何で|なにで/.test(q) && ctx.team && ctx.team.length) {
+      mem.species = sp;
+      const R = T.counters(sp), w = R.filter(x => x.d.win >= 1), l = R.filter(x => x.d.win < 1);
+      const line = x => `${esc(this.sn(x.species))}: ${x.d.win >= 1 ? '勝てる' : x.d.win === 0.5 ? '五分' : '負ける'}(${x.d.nA < 99 ? `${x.d.nA}発で倒せる` : '倒しにくい'}・${x.d.nB < 99 ? `${x.d.nB}発で倒される` : '倒されにくい'}${x.d.first === 1 ? '・先に動ける' : x.d.first === 0 ? '・相手が先' : ''})`;
+      return {html: p(`あなたのパーティで <b>${esc(this.sn(sp))}</b>(よくある型)に1対1で勝てるのは ${w.length ? w.map(x => `<b>${esc(this.sn(x.species))}</b>`).join('・') : 'いません'}。`) + list(w.concat(l).map(line)) + mini('ダメージ計算だけの見方です(交代・積み技・持ち物の発動は入っていません)。'), chips: [`${this.sn(sp)}の弱点は?`, `${this.sn(sp)}の型は?`]};
+    }
     if (sp && /素早|すばや|スバヤ|速さ|はやさ|ハヤサ|何族|何属/.test(q + n)) {
       const s = this.D.species[sp], K = this.K, f = {};
       const v = (nat, pt, it) => K.speed({species: sp, nature: nat, sp: {spe: pt}, item: it || null}, f, {});
       return {html: p(`<b>${esc(s.ja)}</b>の素早さ(Lv50): 種族値 ${s.bs.spe}`) + list([`最速(32振り・性格↑): <b>${v('timid', 32)}</b>`, `準速(32振り・補正なし): ${v('serious', 32)}`, `無振り: ${v('serious', 0)}`, `最遅(0・性格↓): ${v('brave', 0)}`, `最速スカーフ: ${v('timid', 32, 'choicescarf')}`]), chips};
     }
     if (sp) { mem.species = sp; return {html: this.dex(sp), chips}; }
+    // パーティの弱点: 抜群をとられるタイプごとの数
+    if (/パーティ|チーム|ぱーてぃ/.test(q) && /弱点|じゃくてん|ジャクテン|苦手|にがて|ニガテ|穴|重い/.test(q) && ctx.team && ctx.team.length) {
+      const rows = ATK_TYPES.map(at => { const e = ctx.team.map(t => { const s = this.D.species[t.species]; return this.eff(at, s.types, t.ability); }); return {at, weak: e.filter(x => x >= 2).length, x4: e.filter(x => x >= 4).length, res: e.filter(x => x < 1).length}; }).filter(r => r.weak >= 2 && r.weak > r.res).sort((a, b) => b.weak - a.weak || a.res - b.res);
+      return {html: rows.length ? p('あなたのパーティで、抜群をとられやすいタイプ:') + list(rows.slice(0, 5).map(r => `${esc(this.tn(r.at))}: 抜群 <b>${r.weak}匹</b>${r.x4 ? `(4倍 ${r.x4}匹)` : ''}・受けられる ${r.res}匹`)) + mini('メガシンカでタイプや特性が変わるポケモンは、メガシンカ前の姿で数えています。') : p('2匹以上に抜群で、受けられるポケモンより多いタイプはありません。'), chips};
+    }
     if (MEGA_RE.test(n) && ctx.view === 'party' && ctx.team) {
       const L = ctx.team.filter(t => t.mega).map(t => `${esc(this.sn(t.species))} → <b>${esc(this.sn(t.mega))}</b>: ` + this.megaDiff(t.species, t.mega, t.ability).join('、'));
       return {html: L.length ? p('あなたのパーティのメガシンカ:') + list(L) + mini('1回の対戦でメガシンカできるのは1匹だけです。') : p('今のパーティには、メガストーンを持ったポケモンがいません。'), chips};
     }
-    if (ent.moves.length) { const m = this.D.moves[ent.moves[0]]; return {html: p(`<b>${esc(m.ja)}</b>: ${esc(this.tn(m.type))}タイプ・${m.cat === 'Physical' ? '物理' : m.cat === 'Special' ? '特殊' : '変化'}${m.bp ? `・威力 ${m.bp}` : ''}${m.acc === true || !m.acc ? '' : `・命中 ${m.acc}`}${m.pri ? `・優先度 ${m.pri > 0 ? '+' : ''}${m.pri}` : ''}`), chips}; }
+    if (ent.moves.length) {
+      const mid = ent.moves[0], m = this.D.moves[mid], T = ctx.tools;
+      // 設置技のダメージ: ポケモンの名前があれば、そのポケモンが受ける割合
+      if (T && HAZ.has(mid) && /ダメ|削|けず|何%|なん%|受け|効く/.test(q) && sp) { const h = T.hazard(mid, sp); if (h) return {html: p(`<b>${esc(this.sn(sp))}</b>が出てきたときの<b>${esc(m.ja)}</b>: ${h.pct ? `HPの <b>${h.pct}%</b>` : ''}${h.note ? esc((h.pct ? '。' : '') + h.note) : ''}`), chips}; }
+      if (T && mid === 'stealthrock' && /ダメ|削|けず|何%|なん%/.test(q)) return {html: p('<b>ステルスロック</b>のダメージは、いわタイプの相性で決まります:') + list(['ふつう: 12.5%(1/8)', '抜群(2倍): 25%', '4倍: 50%', 'いまひとつ: 6.25%', '1/4: 3.125%']) + mini('ポケモンの名前を入れると、そのポケモンの割合を出します(例: リザードンのステルスロックのダメージは?)。'), chips};
+      // 技の説明: タイプ・分類・威力・命中(必ず当たる)・優先度・接触・追加効果・アプリが知っている決まりごと
+      const fx = m.fx || {}, sec = (fx.sec || []).map(x => this.secText(x)).filter(Boolean), note = T && T.moveNote ? T.moveNote(mid) : '';
+      const acc = m.acc === true || !m.acc || m.acc >= 101 ? '必ず当たる' : `命中 ${m.acc}`;
+      const L = [`${this.tn(m.type)}タイプ・${m.cat === 'Physical' ? '物理' : m.cat === 'Special' ? '特殊' : '変化'}${m.bp ? `・威力 ${m.bp}` : ''}・${acc}${m.pri ? `・優先度 ${m.pri > 0 ? '+' : ''}${m.pri}` : ''}${(m.flags || []).includes('contact') ? '・接触' : ''}`];
+      const eff = this.effText(m);
+      if (eff.length) L.push(eff.join('、'));
+      if (sec.length) L.push('追加効果: ' + sec.join('、'));
+      if (note) L.push(note);
+      return {html: p(`<b>${esc(m.ja)}</b>`) + list(L.map(esc)), chips};
+    }
     return null;
   };
 

@@ -78,7 +78,20 @@ function drawChat(chips){
   $('chatChips').innerHTML=(chips||[]).map(c=>`<button class="chip" data-act="cask" data-q="${esc(c)}">${esc(c)}</button>`).join('');
   const L=$('chatLog');L.scrollTop=L.scrollHeight;
 }
-const chatCtx=()=>({view:view(),battle:view()==='battle'&&S.battle?LAST:null,pick:view()==='pick'?LASTPICK:null,team:S.team,valTop1:D.valTop1});
+// 「AIに聞く」で使う計算。対戦の外でも、ダメージ・素早さ・対策・パーティの弱点・設置技を答えられるように
+// (自分のパーティにいるポケモンは入れた型、ほかは上位勢でいちばん多い型で計算する)
+const CHAT_TOOLS={
+  F:{weather:null,terrain:null,trickroom:false,meConds:{},opConds:{}},
+  side(sid){const t=S.team.find(t=>t.species===sid||t.mega===sid);if(t){const a=AN.mySide([t])[0];return{s:a.s,mv:a.mv,mine:true};}const o=AN.oppSide(sid);return{s:o.s,mv:o.mv,mine:false};},
+  setText(x){const s=x.s.spec,n=D.natures[s.nature],v=s.sp||{},L=['hp','atk','def','spa','spd','spe'].map((k,i)=>v[k]?'HABCDS'[i]+v[k]:'').filter(Boolean).join(' ');return `${x.mine?'あなたの型':'よくある型'}: ${n?n.ja:''}${L?' '+L:''}${s.item?' @'+itn(s.item):''}`;},
+  calc(a,b,mid){const A=this.side(a),Bd=this.side(b),h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{lo:h.min,hi:h.max,ko:h.ko,acc:h.acc,a:this.setText(A),b:this.setText(Bd)}:null;},
+  best(a,b,n){const A=this.side(a),Bd=this.side(b);return A.mv.map(mid=>{const h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{mid,lo:h.min,hi:h.max,ko:h.ko}:null;}).filter(x=>x&&x.hi>0).sort((x,y)=>y.hi-x.hi).slice(0,n||3);},
+  counters(sid){const o=AN.oppSide(sid);return AN.mySide(S.team).map(a=>({species:a.t.species,d:AN.duel(a,o)}));},
+  hazard(mid,sid){const ty=sp(sid).types,hp=RU.grounded('op',{species:sid,hp:1,vol:[]},null);
+    if(mid==='stealthrock'){const e=RU.eff('Rock',ty);return{pct:12.5*e,e};}if(mid==='spikes')return{pct:hp?12.5:0,note:hp?'1回なら1/8。2回で1/6、3回で1/4':'浮いているので受けない'};if(mid==='toxicspikes')return{pct:0,note:hp?'どく(2回まくと もうどく)。どくタイプが出ると消える':'浮いているので受けない'};if(mid==='stickyweb')return{pct:0,note:hp?'すばやさ -1':'浮いているので受けない'};return null;},
+  moveNote(mid){try{const n=RU.check(mid,'me',{species:'pikachu',hp:1,vol:[],boosts:{}},null,null);return n&&n.note||'';}catch(e){return '';}},
+};
+const chatCtx=()=>({view:view(),battle:view()==='battle'&&S.battle?LAST:null,pick:view()==='pick'?LASTPICK:null,team:S.team,valTop1:D.valTop1,tools:CHAT_TOOLS});
 function ask(q){
   q=String(q||'').trim();if(!q)return;
   let r;
