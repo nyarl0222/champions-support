@@ -298,3 +298,61 @@ select,input[type=search],input[type=number],input[type=file]{min-height:44px;bo
 .msg .mini{font-size:12px;color:var(--sub)}
 .chatin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:6px}
 .chatin input{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:0 12px;font-size:16px}
+
+/* ---------- 追加の部品 ---------- */
+/* 用語のバッジ(押すと説明) */
+button.bd,button.conf{font:inherit;font-size:12px;font-weight:800;cursor:help;line-height:1.6}
+button.bd{border-style:solid}
+button.conf{border:0}
+.tip{position:fixed;z-index:70;background:var(--ink);color:var(--card);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.6;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.tip b{color:inherit;margin-right:4px}
+/* 上の2枚: 削れる幅・何発・場の状態 */
+.hpbar{position:relative}
+.hpbar .cut,.hpbar .cut2{position:absolute;top:0;bottom:0;display:block}
+.hpbar .cut{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--acc) 75%,transparent) 0 3px,transparent 3px 6px)}
+.hpbar .cut2{background:color-mix(in srgb,var(--acc) 55%,var(--card))}
+.mx2{font-size:11px;font-weight:800;color:var(--acc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx2.bad{color:var(--low)}
+.fbar{grid-column:1/-1;display:flex;gap:4px;flex-wrap:wrap;font-size:11px;font-weight:800}
+.fbar span{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:0 8px;line-height:1.8}
+/* 経過時間 */
+.tmr{font-size:12px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
+.tmr:empty{display:none}
+.tmr.long{color:var(--acc)}
+h2 .tmr{margin-left:6px}
+/* 下に固定する「これにした」 */
+.usebar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:18;padding:8px max(14px,env(safe-area-inset-left,0px));background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line)}
+.usebar .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.usebar .ub{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.usebar .btn{min-height:48px;padding:0 20px}
+/* 「なぜ?」をその場で */
+.whyin{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px;padding:6px 12px 10px;font-size:14px;line-height:1.65;box-shadow:var(--sh)}
+.whyin p{margin:6px 0}.whyin ul{margin:4px 0;padding-left:1.2em}
+.whyin .tag{font-size:11px;font-weight:700;border-radius:6px;padding:0 5px;background:var(--accs);color:var(--acc);white-space:nowrap}
+.whyin .mini{font-size:12px;color:var(--sub)}
+.alts .whyin{margin-top:-2px}
+/* 相手の欄: 次の行動の予想・ほかの型 */
+.prd{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:14px;padding:3px 0}
+.prd span:first-child{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prd b{text-align:right}
+.osets{margin:4px 0 0}.osets>summary{font-size:13px;color:var(--sub);min-height:40px}
+/* 選出: 勝てる相手・くらべる・案内 */
+.pkm>.rwin{display:block;font-size:12px;color:var(--ok);font-weight:700;grid-column:2}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.cmp:first-of-type{border-top:0}
+.guide{border-color:color-mix(in srgb,var(--acc) 40%,var(--line))}
+.guide ol{margin:0 0 6px;padding-left:1.3em;display:grid;gap:4px;font-size:14px}
+/* 右上: 電波なし・データが古い */
+.ver.off i{background:var(--sub)}
+.ver.old i{background:var(--mid)}
+/* 横向きのスマホ: おすすめと欄を左右に並べる */
+@media (orientation:landscape) and (min-width:640px) and (max-height:540px){
+  .layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .layout>.recs{position:sticky;top:8px;max-height:calc(100dvh - 72px);overflow:auto;padding:2px 4px 8px;margin:-2px -4px 0}
+  .mbar{position:static}
+  .tabs a,.tabs button{min-height:50px;flex-direction:row;gap:6px}
+  .tabs svg{padding:2px 8px}
+  body{padding-bottom:calc(60px + env(safe-area-inset-bottom,0px))}
+  .actbar,.usebar{bottom:calc(50px + env(safe-area-inset-bottom,0px))}
+  .hn{font-size:22px}
+}

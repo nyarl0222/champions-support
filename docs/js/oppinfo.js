@@ -47,8 +47,9 @@ function inferBox(m){
     else t=o.first==='op'?'相手が先に動いた':'自分が先に動いた';
     if(o.crit)t+='(急所)';if(o.opItem&&o.opItem!=='_none')t+=`(${esc(itn(o.opItem))})`;if(o.endured)t+='(耐えた)';
     if(o.dHP)t+=`(回復・反動の量から ${o.dHP[0]}${o.dHP[1]>=9999?'以上':o.dHP[1]!==o.dHP[0]?'〜'+o.dHP[1]:''} ダメージ)`;
-    if(inf0&&inf0.dropped===i)t=`<s>${t}</s> <b class="warn" style="font-size:12px">ほかの記録と合わないので使っていません</b>`;
+    if(inf0&&(inf0.dropped===i||inf0.dropped2===i))t=`<s>${t}</s> <b class="warn" style="font-size:12px">ほかの記録と合わないので使っていません(入れまちがい・急所の入れ忘れかも)</b>`;
     return `<div class="obs"><span>${t}</span><button class="btn sm" data-act="delobs" data-i="${i}" aria-label="この記録を消す">消す</button></div>`;}).join('');
+  const wnote=inf0&&inf0.widened?'<p class="info">記録がどの型ともぴったり合わないので、記録のずれを少し広げて、いちばん近い型で計算しています。入れまちがいの記録があれば消してください。</p>':'';
   let body='<p class="note">「これにした」のあとにターンの結果を入れるか、下のボタンで記録すると、性格・能力ポイント・持ち物を絞り込みます。</p>';
   if(inf){
     const sm=K.summarize(inf);
@@ -71,7 +72,7 @@ function inferBox(m){
       body=`${repTxt?`<p style="margin:4px 0 8px">計算に使っている型: <b>${repTxt}</b></p>`:''}${lines}<div class="infr"><span>持ち物</span><b>${items.join(' / ')}</b></div>${ab}<p class="note">記録に合う型の範囲です。「特化」は32振り+性格で上昇、「準特化」は32振りで補正なし。計算には、この中で標準にいちばん近い型を使っています。</p>`;
     }
   }
-  return `<h4>ダメージから分かった能力${m.obs&&m.obs.length?`(記録 ${m.obs.length}件)`:''}</h4>${body}
+  return `<h4>ダメージから分かった能力${m.obs&&m.obs.length?`(記録 ${m.obs.length}件)`:''}</h4>${wnote}${body}
    <div class="chips" style="margin:6px 0"><button class="chip" data-act="rec" data-k="def">自分の攻撃を記録</button><button class="chip" data-act="rec" data-k="off">相手の攻撃を記録</button><button class="chip" data-act="rec" data-k="spe">行動順を記録</button></div>${obs}`;
 }
 // 相手の型の見込み: 型(メガ・物理・特殊…)ごとに、どれくらいありそうか、持ち物・技・振り方(全プレイヤーの使用率の統計か、対戦の記録から)
@@ -81,7 +82,7 @@ function setBox(m){
   const post=oppSetGuess(m);if(!post)return usageBox(m);
   const seen=new Set(m.moves),tot=post.reduce((a,x)=>a+x.set.n,0);
   const top=post.filter((x,i)=>i===0||x.p>=0.05).slice(0,3);
-  const cards=top.map((x,i)=>{const k=x.set;
+  const card=(x,i)=>{const k=x.set;
     // 使い方から持っていないと分かった持ち物(違う技を続けて使った → こだわりではない、など)は消し線
     const gone=it=>(m.notChoice&&CHOICE.has(it))||(m.notAV&&it==='assaultvest');
     const items=k.nItem?k.items.slice(0,3).map(([it,c])=>gone(it)?`<s>${esc(itn(it))} ${pctTxt(c/k.nItem)}</s>`:`${esc(itn(it))} ${pctTxt(c/k.nItem)}`).join(' / '):'まだ見えていない';
@@ -90,7 +91,9 @@ function setBox(m){
       return f>=0.08?`<button class="chip" data-act="umove" data-id="${esc(id)}">${esc(mvn(id))} <small>${pctTxt(f)}</small></button>`:'';}).join('');
     return `<div class="setc${i===0?' best':''}"><div class="sh"><b>${esc(setLabel(k))}</b><span>${pctTxt(x.p)}</span></div>
       <div class="meter"><i style="width:${(x.p*100).toFixed(0)}%;background:${i===0?'var(--acc)':'var(--sub)'}"></i></div>
-      <p class="note" style="margin:6px 0 4px">持ち物${k.src==='stats'||k.src==='ingame'?'':'(見えた分)'}: ${items}</p>${spr?`<p class="note" style="margin:0 0 4px">振り方: ${spr}</p>`:''}<div class="chips">${mv}</div></div>`;}).join('');
+      <p class="note" style="margin:6px 0 4px">持ち物${k.src==='stats'||k.src==='ingame'?'':'(見えた分)'}: ${items}</p>${spr?`<p class="note" style="margin:0 0 4px">振り方: ${spr}</p>`:''}<div class="chips">${mv}</div></div>`;};
+  // いちばんありそうな型だけ開いて出す。ほかの型は畳む
+  const cards=card(top[0],0)+(top.length>1?`<details class="osets" data-keep="osets" ${kopen('osets')}><summary>ほかの型(${top.slice(1).map(x=>`${esc(setLabel(x.set))} ${pctTxt(x.p)}`).join('・')})</summary>${top.slice(1).map((x,j)=>card(x,j+1)).join('')}</details>`:'');
   const why=[];if(m.moves.length)why.push('使ってきた技');if(m.item)why.push('持ち物');
   if(!m.mega&&!megaUsed('op')&&m.moves.length&&!m.item&&post.some(x=>x.set.mega))why.push('メガシンカせずに攻撃したこと');
   const s0=post[0].set.src;

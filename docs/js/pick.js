@@ -71,6 +71,7 @@ function pickExtras(res){
   const PM=pickMatrix();if(!PM||!S.pick)return '';
   const sel=S.pick.sel,lead=S.pick.lead,op=PM.op,r=oppPickResult(),pc=x=>Math.round(x*100)+'%';
   let h='';
+  h+=compareBox(PM);
   // 相手の選出の予想(相手の立場で選出のモデルを動かす)
   if(r){const tot=r.lead.reduce((a,b)=>a+b,0)||1;
     h+=`<div class="box"><h3>相手の選出の予想</h3><div class="chips">${r.order.map(j=>`<span class="chip ${r.top.includes(j)?'on':''}">${esc(nm(op[j]))} <small>${pc(r.bring[j])}${r.top.includes(j)?'':''}</small></span>`).join('')}</div>
@@ -95,6 +96,22 @@ function pickExtras(res){
   // 自分の戦績から
   h+=recordsForPick();
   return h;
+}
+// 選出をくらべる: いまの選出と、ほかの見方の上位(1対1で勝てる相手の数・勝てない相手・あなたの戦績)
+function compareBox(PM){
+  if(!PM||!S.pick||S.pick.sel.length!==3)return '';
+  const key=o=>o.slots[0]+':'+o.slots.slice(1).sort().join();
+  const cur={slots:[S.pick.lead].concat(S.pick.sel.filter(i=>i!==S.pick.lead)),label:'いまの選出'};
+  const rows=[cur],seen=new Set([key(cur)]);
+  const pr=pickResult();if(pr&&pr.pickWin)pr.pickWin.slice(0,2).forEach((o,j)=>{if(!seen.has(key(o))){seen.add(key(o));rows.push({slots:o.slots,label:'自己対戦で勝てる',act:`data-act="pickopt" data-i="${j}"`});}});
+  coveragePicks().slice(0,6).forEach((o,j)=>{if(rows.length<4&&!seen.has(key(o))){seen.add(key(o));rows.push({slots:o.slots,label:'相性で選ぶと',act:`data-act="covpick" data-i="${j}"`});}});
+  if(rows.length<2)return '';
+  const n=PM.op.length;
+  return `<div class="box"><h3>選出をくらべる</h3>${rows.map(o=>{const none=PM.op.map((_,j)=>j).filter(j=>!o.slots.some(i=>PM.M[i][j].win>=1));
+    return `<div class="cmp"><div><b>${esc(nm(S.team[o.slots[0]].species))}</b>先発・${o.slots.slice(1).map(k=>esc(nm(S.team[k].species))).join('・')} <small class="note" style="margin:0">${o.label}</small>${recWL(o.slots)}
+      <div class="rmeta"><span>1対1で勝てる相手 <b>${n-none.length}/${n}</b></span>${none.length?`<span>勝てない: ${esc(none.map(j=>nm(PM.os[j].f.species)).join('・'))}</span>`:''}</div></div>
+      ${o.act?`<button class="btn sm" ${o.act}>これにする</button>`:'<span class="badge g">いま</span>'}</div>`;}).join('')}
+    <p class="note">「1対1で勝てる」は、ダメージ計算だけの見方です(交代や積み技は入っていません)。</p></div>`;
 }
 // 戦績から: この3匹の選出の戦績と、相手の6匹に3匹以上同じポケモンがいた対戦の戦績
 function recordsForPick(){
@@ -135,11 +152,12 @@ function renderPick(){
       :`<p class="info">${esc(nm(S.team[mn.mon].species))}(メガシンカ)は、この相手にはかなり不利なので、メガシンカなしの選出にしています。</p>`;
     const pwBox=res.pickWin?`<div class="box" style="margin:0 0 10px"><h3>自己対戦で勝てる選出</h3>${res.pickWin.slice(0,3).map((o,j)=>`<div class="obs"><span><b>${j+1}.</b> ${esc(nm(S.team[o.slots[0]].species))}先発・${o.slots.slice(1).map(k=>esc(nm(S.team[k].species))).join('・')} <b>${pctTxt(o.p)}</b>${recWL(o.slots)}</span><button class="btn sm" data-act="pickopt" data-i="${j}">これにする</button></div>`).join('')}<p class="note">このパーティで、いろいろな相手の6匹に全部の選出(3匹と先発)を戦わせた自己対戦から学んだ勝率の見込みです(ボット同士の数字で、相手のポケモンが分かっている分だけで計算)。下のバーは、上位勢の選出をまねたモデルの選ばれやすさです。</p></div>`:'';
     const unk=res.unknown&&res.unknown.length?`<p class="info">自己対戦の相手に少なかったため、このモデルが考えに入れていない相手: <b>${res.unknown.map(x=>esc(nm(x))).join('・')}</b>。下の「相性で選ぶと」も見てください。</p>`:'';
-    list=res.order.map(i=>{const t=S.team[i],on=S.pick.sel.includes(i),ld=S.pick.lead===i;
+    const PM=pickMatrix(),winsOf=i=>PM?PM.op.map((_,j)=>j).filter(j=>PM.M[i][j].win>=1).map(j=>nm(PM.os[j].f.species)):[];
+    list=res.order.map(i=>{const t=S.team[i],on=S.pick.sel.includes(i),ld=S.pick.lead===i,w=on?winsOf(i):[];
       return `<div class="pk ${on?'sel':''}"><button class="pkm" data-act="psel" data-i="${i}" aria-pressed="${on}" aria-label="${esc(nm(t.species))}を${on?'外す':'選ぶ'}"><span class="ck2">${on?'✓':''}</span>
       <span class="nm">${esc(nm(t.species))} ${types(t.species)} ${t.mega?'<span class="badge g">メガ</span>':''}</span>
       <span class="meter"><i style="width:${(res.r.bring[i]*100).toFixed(0)}%;background:${on?'var(--acc)':'var(--sub)'}"></i></span>
-      <span class="rmeta"><span>選ばれやすさ <b>${(res.r.bring[i]*100).toFixed(0)}%</b></span><span>先発らしさ <b>${(res.r.lead[i]*100).toFixed(0)}%</b></span></span></button>
+      <span class="rmeta"><span>選ばれやすさ <b>${(res.r.bring[i]*100).toFixed(0)}%</b></span><span>先発らしさ <b>${(res.r.lead[i]*100).toFixed(0)}%</b></span></span>${on&&PM?`<span class="rwin">${w.length?`1対1で勝てる: ${esc(w.join('・'))}`:'1対1で勝てる相手はいない'}</span>`:''}</button>
       <div class="pact">${on?`<button class="btn sm ${ld?'on':''}" data-act="plead" data-i="${i}" ${ld?'aria-pressed="true"':''}>${ld?'先発':'先発に'}</button>`:''}</div></div>`;}).join('');
     list=pwBox+unk+megaMsg+`<div class="recs">${list}</div>`;
   }
@@ -149,10 +167,12 @@ function renderPick(){
   const ready=S.pick&&S.pick.sel.length===3&&S.pick.sel.includes(S.pick.lead);
   const nOp=S.opp6.filter(Boolean).length;
   const who=S.pick&&S.pick.sel.length?(ready?`先発 <b>${esc(nm(S.team[S.pick.lead].species))}</b><br>${S.pick.sel.filter(i=>i!==S.pick.lead).map(i=>esc(nm(S.team[i].species))).join('・')}`:`3匹を選んでください(${S.pick.sel.length}/3)`):'相手を入れると選出が出ます';
-  $('v-pick').innerHTML=`<div class="sec"><h2>相手の6匹</h2><div class="row"><button class="btn sm" data-act="bulk">名前でまとめて入れる</button><button class="btn sm" data-act="oppclear">クリア</button></div></div>${S.sampleOpp?'<p class="note">見本: 上位の対戦でよく見た6匹を入れてあります。枠を押すと入れ替えられます。</p>':''}
+  const guide=S.guideDone?'':`<div class="box guide"><h3>使い方(3つだけ)</h3><ol><li><b>パーティ</b>: 自分の6匹を入れます(見本が入っています)。</li><li><b>選出</b>: 相手の6匹を入れると、おすすめの3匹と先発が出ます。「この3匹で始める」で対戦へ。</li><li><b>対戦</b>: いちばん上のおすすめを見て、行動したら「これにした」。ターンの結果(相手の行動とHP)を入れると、相手の型を絞り込んで次のおすすめが出ます。</li></ol><p class="note">バッジ(「確定2発」など)を押すと、ことばの説明が出ます。</p><button class="btn pri sm" data-act="guideok">わかった</button></div>`;
+  $('v-pick').innerHTML=`${guide}<div class="sec"><h2>相手の6匹 <span class="tmr" data-since="${S.pickAt&&!(S.battle&&!S.battle.over)?S.pickAt:''}" aria-label="選出の経過時間"></span></h2><div class="row"><button class="btn sm" data-act="bulk">名前でまとめて入れる</button><button class="btn sm" data-act="oppclear">クリア</button></div></div>${S.sampleOpp?'<p class="note">見本: 上位の対戦でよく見た6匹を入れてあります。枠を押すと入れ替えられます。</p>':''}
    <div class="slots">${opSlots}</div>
    <div class="sec"><h2>あなたの選出</h2></div>${pickModelNote()}${nOp&&nOp<6?`<p class="warn">相手は${nOp}匹だけ入っています。入っていない相手は、選出の計算に入りません。</p>`:''}${list}${pickWarn()}
    <p class="note">${res&&res.pickWin?'おすすめは、このパーティ専用の選出の勝率モデル(自己対戦)で選んでいます。':'上位プレイヤーの選出をまねたモデルです(検証では3匹中平均2匹が上位勢と一致)。'}押すと選ぶ・外すを切り替えられます。メガストーンを持つポケモンは、かなり不利な相手でなければ選出に入れます。</p>
    ${res?`<h2>選出の分析</h2>${pickExtras(res)}`:''}
    <div class="actpad"></div><div class="actbar"><div class="in"><div class="who3">${who}</div><button class="btn pri big" data-act="start" ${ready?'':'disabled'}>この3匹で始める</button></div></div>`;
+  tickTimer();
 }

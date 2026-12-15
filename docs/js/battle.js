@@ -28,6 +28,12 @@ function inferOf(m){
     let r=run(m.obs);
     // どの型とも合わないときは、合わない記録を1つ外して推定し直す(新しい記録から試す)
     if(!r.combos.length&&m.obs.length>1){for(let i=m.obs.length-1;i>=0;i--){const r2=run(m.obs.filter((_,j)=>j!==i));if(r2.combos.length){r=r2;r.dropped=i;break;}}}
+    // 1つ外しても合わなければ、2つ外す(新しい記録から、最近の8件まで)
+    if(!r.combos.length&&m.obs.length>2){const n=m.obs.length,lo=Math.max(0,n-8);
+      out:for(let i=n-1;i>=lo;i--)for(let j=i-1;j>=lo;j--){const r2=run(m.obs.filter((_,k)=>k!==i&&k!==j));if(r2.combos.length){r=r2;r.dropped=i;r.dropped2=j;break out;}}}
+    // それでも合わなければ、記録のずれ(HPの%の丸め・読みまちがい)を広げて、いちばん近い型を使う
+    if(!r.combos.length){const wide=m.obs.map(o=>o.kind==='def'?Object.assign({},o,{tol:(o.tol||1)+3}):o.kind==='off'?Object.assign({},o,{tolHP:(o.tolHP||1)+4}):o.kind==='hp'?Object.assign({},o,{tol:(o.tol||1)+2}):o);
+      const r3=run(wide);if(r3.combos.length){r=r3;r.widened=true;}}
     inferCache.set(key,r);}
   return inferCache.get(key);
 }

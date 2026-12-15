@@ -6,15 +6,16 @@ document.addEventListener('click',ev=>{
   if(ev.target===$('sheet')||ev.target===$('shX')){closeSheet();return;}
   if(ev.target===$('form')){closeForm();return;}
   if(ev.target===$('chat')){closeLayer('chat');return;}
+  const tp=$('tip');if(tp&&!ev.target.closest('#tip')&&!ev.target.closest('[data-act="term"]'))tp.remove();
   const el=ev.target.closest('[data-act]');if(!el)return;
   const act=el.dataset.act,i=+el.dataset.i,B=S.battle;
   if(act==='opp')openOppSlot(i);
-  else if(act==='oppclear'){S.opp6=Array(6).fill(null);S.sampleOpp=false;S.pick=null;rerender();}
+  else if(act==='oppclear'){S.opp6=Array(6).fill(null);S.sampleOpp=false;S.pick=null;S.pickAt=null;rerender();}
   else if(act==='psel'){const p=S.pick;if(!p.sel.includes(i)&&p.sel.length>=3){toast('もう3匹選んでいます。入れ替えるときは、先に1匹外してください',2500);return;}p.auto=false;if(p.sel.includes(i))p.sel=p.sel.filter(x=>x!==i);else p.sel.push(i);if(!p.sel.includes(p.lead))p.lead=p.sel[0];buzz();rerender();}
   else if(act==='plead'){S.pick.lead=i;S.pick.auto=false;rerender();}
-  else if(act==='start'){startBattle(false);S.hist=[];save();location.hash='#battle';}
+  else if(act==='start'){startBattle(false);S.hist=[];S.pickAt=null;save();location.hash='#battle';}
   else if(act==='newgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';}
-  else if(act==='turn'){B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
+  else if(act==='turn'){pushHist('turn');B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
   else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null;if(P.active!=null&&P.active!==i){switchOutFx(side,P.mons[P.active]);releaseTraps(side);resetMon(P.mons[P.active]);}
     if(P.active!==i){if(first)B.opLead=P.mons[i].species;P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
       if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);}
@@ -37,10 +38,10 @@ document.addEventListener('click',ev=>{
   else if(act==='trev'){const k=el.dataset.k,v=el.dataset.v;
     if(v==='__other')openSheet('相手の持ち物',itemItems(),x=>{if(formCtx)formCtx.rev.item=x==='_none'?null:x;setTimeout(drawTurnForm,50);});
     else{formCtx.rev[k]=formCtx.rev[k]===v?null:v;drawTurnForm();}}
-  else if(act==='boost'){const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.boosts[k]=Math.max(-6,Math.min(6,(m.boosts[k]||0)+(+el.dataset.d)));rerender();}
-  else if(act==='vol'){const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.vol=m.vol.includes(k)?m.vol.filter(x=>x!==k):m.vol.concat(k);rerender();}
-  else if(act==='cond'){const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1;if(n>=mx)delete c[k];else c[k]=n+1;rerender();}
-  else if(act==='tr'){B.trickroom=!B.trickroom;rerender();}
+  else if(act==='boost'){pushHist('boost-'+el.dataset.s);const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.boosts[k]=Math.max(-6,Math.min(6,(m.boosts[k]||0)+(+el.dataset.d)));rerender();}
+  else if(act==='vol'){pushHist('vol');const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.vol=m.vol.includes(k)?m.vol.filter(x=>x!==k):m.vol.concat(k);rerender();}
+  else if(act==='cond'){pushHist('cond');const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1;if(n>=mx)delete c[k];else c[k]=n+1;rerender();}
+  else if(act==='tr'){pushHist();B.trickroom=!B.trickroom;rerender();}
   else if(act==='nomega'){B.noMega=!B.noMega;rerender();}
   else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:'smooth',block:'start'});}}
   else if(act==='settings')openSettings();
@@ -48,20 +49,20 @@ document.addEventListener('click',ev=>{
   else if(act==='qfill'){const t=$(el.dataset.t);if(t){t.value=el.dataset.v;t.dispatchEvent(new Event('input',{bubbles:true}));}}
   else if(act==='bulk')openBulk();
   else if(act==='bulkgo')saveBulk();
+  else if(act==='opp6set'){const o=RECENT6[i];if(o){S.opp6=o.slice(0,6);S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}}
+  else if(act==='guideok'){S.guideDone=true;rerender();}
   else if(act==='pedit'){PARTY_OPEN=PARTY_OPEN===i?null:i;renderParty();}
-  else if(act==='addmove'){const m=oppActive();openSheet('使ってきた技',moveItems(sp(m.base).pool||[],m.species),k=>{if(!m.moves.includes(k))m.moves.push(k);m.last_move=k;rerender();});}
-  else if(act==='unmove'){const m=oppActive();m.moves=m.moves.filter(x=>x!==el.dataset.id);if(m.last_move===el.dataset.id)m.last_move=null;rerender();}
+  else if(act==='addmove'){const m=oppActive();openSheet('使ってきた技',moveItems(sp(m.base).pool||[],m.species),k=>{pushHist();if(!m.moves.includes(k))m.moves.push(k);m.last_move=k;rerender();});}
+  else if(act==='unmove'){pushHist();const m=oppActive();m.moves=m.moves.filter(x=>x!==el.dataset.id);if(m.last_move===el.dataset.id)m.last_move=null;rerender();}
   else if(act==='oitem'){const m=oppActive();openSheet('相手の持ち物',itemItems(),k=>{pushHist();m.item=k==='_none'?null:k;m.itemGone=false;rerender();});}
   else if(act==='rec')openForm(el.dataset.k);
-  else if(act==='fclose')closeForm();
+  else if(act==='fclose'){if(formKind==='turn'&&S.turnDraft)S.turnDraft.dismissed=true;closeForm();}
   else if(act==='fsave')saveForm();
   else if(act==='fspe'){oppActive().obs.push(snapshot('spe',{first:el.dataset.k}));S.battle.sample=false;closeForm();rerender();}
   else if(act==='delobs'){pushHist();oppActive().obs.splice(i,1);rerender();}
-  else if(act==='use'){buzz();
-    if(LAST&&LAST.cands&&B&&!B.sample&&el.dataset.k!=='recharge'){const cs=LAST.cands,k=el.dataset.k,id=el.dataset.id;
-      const j=cs.findIndex(c=>k==='move'?(c.kind==='move'&&c.id===id):(c.kind==='switch'&&String(c.mi)===String(id)));
-      if(j>=0)B.dec=(B.dec||[]).concat({t:B.turn,top:cs[0].name,pick:cs[j].name,rank:j+1,p:Math.round(cs[j].p*1000)/1000,forced:!!LAST.forced}).slice(-80);}
-    const ctx=useAction(el.dataset.k,el.dataset.id);rerender();if(ctx&&oppActive()&&!S.battle.over)openTurnForm(ctx);}
+  else if(act==='use'){buzz();doUse(el.dataset.k,el.dataset.id);}
+  else if(act==='reform'){const t=$('toast');if(t)t.remove();if(!reopenTurn())toast('入れ直せませんでした(ほかの操作をしたあとです)。「1つ戻す」を使ってください',3000);}
+  else if(act==='draftdel'){S.turnDraft=null;rerender();}
   else if(act==='covpick'){const o=coveragePicks()[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();}}
   else if(act==='pickopt'){const pr=pickResult(),o=pr&&pr.pickWin&&pr.pickWin[+el.dataset.i];if(o){S.pick={sel:o.slots.slice(),lead:o.slots[0],auto:false};rerender();}}
   else if(act==='nextgame'){S.battle=null;S.pick=null;S.hist=[];save();location.hash='#pick';rerender();}
@@ -84,7 +85,9 @@ document.addEventListener('click',ev=>{
   else if(act==='upd')checkUpdate(true);
   else if(act==='updnow')applyUpdate();
   else if(act==='cask')ask(el.dataset.q);
-  else if(act==='why'){const c=LAST&&LAST.cands[i];if(c)openChat((c.kind==='move'?mvn(c.id):nm(c.mon.species))+'はなぜ?');}
+  else if(act==='why')toggleWhy(el,i);
+  else if(act==='whychat'){const c=LAST&&LAST.cands[i];if(c)openChat(whyQ(c));}
+  else if(act==='term')showTip(el,el.dataset.q);
   else if(act==='undo'){undo();rerender();}
   else if(act==='umove'){const m=oppActive();const k=el.dataset.id;if(!m.moves.includes(k))m.moves.push(k);rerender();}
   else if(act==='imp')openImport();
@@ -102,10 +105,41 @@ document.addEventListener('click',ev=>{
     S.teams=(S.teams||[]).filter(x=>x.name!==name).concat({name:name.slice(0,30),team:JSON.parse(JSON.stringify(S.team)),at:Date.now()}).slice(-10);rerender();toast('保存しました',1500);}
   else if(act==='teamload'){const x=(S.teams||[])[i];if(x&&confirm(`「${x.name}」を呼び出しますか?(いまのパーティは置きかわります)`)){S.team=JSON.parse(JSON.stringify(x.team));S.pick=null;PARTY_OPEN=null;rerender();}}
   else if(act==='teamdel'){const x=(S.teams||[])[i];if(x&&confirm(`「${x.name}」を消しますか?`)){S.teams.splice(i,1);rerender();}}
+  else if(act==='shareurl')shareTeam();
   else if(act==='expnotes')openNotesExport();
   else if(act==='impnotes')openNotesImport();
   else if(act==='notesimpok'){const r=importNotes($('fTxt').value);if(typeof r==='string'){$('fErr').textContent=r;return;}closeForm();rerender();toast(`${r}匹にメモ・固定を入れました`,3000);}
 });
+// 「なぜ?」: AIに聞くと同じ答えを、カードのすぐ下に開く(もう一度押すと閉じる)
+const whyQ=c=>(c.kind==='move'?mvn(c.id):nm(c.mon.species))+'はなぜ?';
+function toggleWhy(el,i){
+  const card=el.closest('.hero,.alt');if(!card)return;const nx=card.nextElementSibling;
+  if(nx&&nx.classList.contains('whyin')){const same=nx.dataset.i===String(i);nx.remove();if(same)return;}
+  const c=LAST&&LAST.cands[i];if(!c)return;let r;
+  try{r=X.answer(whyQ(c),chatCtx());}catch(e){console.warn('why',e);r={html:'<p>うまく説明できませんでした。</p>'};}
+  card.insertAdjacentHTML('afterend',`<div class="whyin" data-i="${i}">${r.html}<div class="row"><button class="btn sm" data-act="whychat" data-i="${i}">AIに聞くで続ける</button><button class="btn sm" data-act="whyclose">閉じる</button></div></div>`);
+}
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act="whyclose"]');if(b){const w=b.closest('.whyin');if(w)w.remove();}});
+// 用語の説明を、押したところの近くに出す
+function showTip(el,q){
+  const old=$('tip');if(old){const same=old.dataset.q===q;old.remove();if(same)return;}
+  const t=X.term&&X.term(q);if(!t)return;
+  const r=el.getBoundingClientRect(),w=Math.min(320,innerWidth-24);
+  document.body.insertAdjacentHTML('beforeend',`<div class="tip" id="tip" role="tooltip" data-q="${esc(q)}" style="width:${w}px"><b>${esc(t.term)}</b> ${esc(t.text)}</div>`);
+  const tip=$('tip');tip.dataset.y=scrollY;const left=Math.max(12,Math.min(innerWidth-w-12,r.left+r.width/2-w/2));let top=r.bottom+8;if(top+tip.offsetHeight>innerHeight-80)top=Math.max(8,r.top-tip.offsetHeight-8);
+  tip.style.left=left+'px';tip.style.top=top+'px';
+}
+addEventListener('scroll',()=>{const t=$('tip');if(t&&Math.abs(scrollY-(+t.dataset.y||0))>60)t.remove();},{passive:true});
+// 行動を決める(「これにした」「これ」)。おすすめの何位を選んだかを残して、ターンの結果を入れる画面を開く
+function doUse(k,id){
+  const B=S.battle;if(!B)return null;
+  if(LAST&&LAST.cands&&!B.sample&&k!=='recharge'){const cs=LAST.cands;
+    const j=cs.findIndex(c=>k==='move'?(c.kind==='move'&&c.id===id):(c.kind==='switch'&&String(c.mi)===String(id)));
+    if(j>=0)B.dec=(B.dec||[]).concat({t:B.turn,top:cs[0].name,pick:cs[j].name,rank:j+1,p:Math.round(cs[j].p*1000)/1000,forced:!!LAST.forced}).slice(-80);}
+  const ctx=useAction(k,id);rerender();
+  if(ctx&&oppActive()&&!S.battle.over){ctx.k=k;ctx.id=id;openTurnForm(ctx);}
+  return ctx;
+}
 // 夜の分析(GitHubの pipeline/teams)に置く2つのファイル: パーティ(Showdown形式)と、役割のメモ(変えない持ち物・技)
 function notesJSON(){const fixed={},roles={};S.team.forEach(t=>{if((t.fix||[]).length)fixed[t.species]=t.fix.slice();if(t.note)roles[t.species]=t.note;});
   return JSON.stringify({memo:'パーティの役割(分析で変えないもの)。fixed: ポケモンごとに変えない持ち物・技のID',fixed,roles,oneMega:oneMegaOn()},null,2);}
@@ -151,6 +185,7 @@ document.addEventListener('change',ev=>{
   if(el.dataset&&el.dataset.sel==='onemega'){S.oneMega=el.checked;S.pick=null;rerender();return;}
   if(el.dataset&&el.dataset.spi!=null){const t=S.team[+el.dataset.spi];t.sp[el.dataset.k]=Math.max(0,Math.min(32,Math.round(+el.value||0)));rerender();return;}
   const s=el.closest('[data-sel]');if(!s)return;const k=s.dataset.sel,B=S.battle,v=s.value||null;
+  if(B&&['status','ability','weather','terrain'].includes(k))pushHist();
   if(k==='status'){const P=B[s.dataset.s];P.mons[P.active].status=v;}
   else if(k==='mega'){pushHist();const side=s.dataset.s,P=B[side],m=P.mons[P.active];
     if(v){if(side==='op')applyOppMega(m,v);else{m.species=v;m.mega=true;}entryEffects(side,m,true);}
@@ -166,10 +201,10 @@ document.addEventListener('input',ev=>{
   if(ev.target.id==='shQ'){drawSheet();return;}
   if(ev.target.id==='bulkT'){bulkPreview();return;}
   const id=ev.target.id,TW={tOR:'tOA',tOA:'tOR',tMR:'tMA',tMA:'tMR'};
-  if(TW[id]){const o=$(TW[id]);if(o&&ev.target.value!=='')o.value=ev.target.value;if(formCtx&&formKind==='turn'){formCtx.touched[id[1]==='O'?'op':'me']=true;schedTurnPreview();}return;}
+  if(TW[id]){const o=$(TW[id]);if(o&&ev.target.value!=='')o.value=ev.target.value;if(formCtx&&formKind==='turn'){formCtx.touched[id[1]==='O'?'op':'me']=true;schedTurnPreview();saveTurnDraft();}return;}
   if((id==='tOB'||id==='tMB')&&formCtx&&formKind==='turn'){clearTimeout(formCtx.redrawT);formCtx.redrawT=setTimeout(()=>{if(formKind==='turn')drawTurnForm();},250);return;}
   const ds=ev.target.dataset||{},side=ds.hp||ds.hpn;if(!side)return;
-  const P=S.battle[side],m=P.mons[P.active],mx=+ev.target.max;let v=+ev.target.value;if(ev.target.value===''||!(v>=0))return;v=Math.min(mx,Math.round(v));const h=v/mx;m.hp=h;
+  const P=S.battle[side],m=P.mons[P.active],mx=+ev.target.max;let v=+ev.target.value;if(ev.target.value===''||!(v>=0))return;v=Math.min(mx,Math.round(v));const h=v/mx;pushHist('hp-'+side);m.hp=h;
   $('hpb-'+side).style.width=(h*100)+'%';$('hpb-'+side).style.background=hpCol(h);
   const twin=document.querySelector(ds.hp?`[data-hpn="${side}"]`:`[data-hp="${side}"]`);if(twin)twin.value=v;
   renderRecs();save();
@@ -177,7 +212,7 @@ document.addEventListener('input',ev=>{
 // 押せる箱(パーティのカードなど)は、Enter・スペースでも押せるようにする
 document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('[role="button"][data-act]')){ev.preventDefault();ev.target.click();}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const id=layers[layers.length-1];if(id==='sheet')closeSheet();else if(id==='form')closeForm();else if(id)closeLayer(id);}});
-window.addEventListener('hashchange',show);
+window.addEventListener('hashchange',()=>{if(S)readTeamHash();show();});
 
 // 動作確認用(端末の中の状態を読むだけ)
 window.__app={get S(){return S;},get LAST(){return LAST;},rerender:()=>rerender(),
