@@ -10,7 +10,7 @@ function sideBox(side){
     const mx=isOp?100:maxHPOf(S.team[a.slot],a.species),cur=Math.round(a.hp*mx);
     const anyBoost=Object.values(a.boosts).some(v=>v);
     const myItem=isOp?'':S.team[a.slot].item;
-    const lock=isOp&&CHOICE.has(a.item)&&!a.itemGone&&a.last_move?`<p class="note"><b>${esc(itn(a.item))}で${esc(mvn(a.last_move))}に固定中</b></p>`:'';
+    const lk=isOp?lockedOf('op',a):null,lock=lk?`<p class="note"><b>${esc(lk.text)}: ${esc(mvn(lk.move))}</b></p>`:'';
     const pl=isOp?oppPlan(a):myPlan(a);
     let megaLine='';
     if(pl)megaLine=`<div class="mega"><span>${isOp?`このターンに<b>${esc(nm(pl))}</b>にメガシンカする見込み(メガシンカする型の見込み ${pctTxt(oppMegaP(a))})`:`このターンに<b>${esc(nm(pl))}</b>にメガシンカする前提`}</span><span class="row" style="gap:4px">${types(pl)}<span class="badge">特性 ${esc(abName(sp(pl).ab[0]))}</span></span><span class="note" style="margin:0">ダメージ・素早さはメガシンカ後で計算しています</span></div>`;
@@ -58,10 +58,10 @@ function predBox(){
 }
 function fieldBox(){
   const B=S.battle;
-  const cond=side=>Object.entries(CO).map(([k,v])=>{const n=B[side].conds[k]||0;return `<button class="chip ${n?'on':''}" data-act="cond" data-s="${side}" data-k="${k}">${v}${k==='spikes'&&n?' ×'+n:''}</button>`;}).join('');
+  const cond=side=>Object.entries(CO).map(([k,v])=>{const n=B[side].conds[k]||0;return `<button class="chip ${n?'on':''}" data-act="cond" data-s="${side}" data-k="${k}">${v}${(k==='spikes'||k==='toxicspikes')&&n?' ×'+n:''}</button>`;}).join('');
   return `<div class="box panel"><div class="grid2" style="margin-top:0"><label class="f">天気<select data-sel="weather"><option value="">なし</option>${Object.entries(WE).map(([k,v])=>`<option value="${k}" ${B.weather===k?'selected':''}>${v}</option>`).join('')}</select></label>
    <label class="f">フィールド<select data-sel="terrain"><option value="">なし</option>${Object.entries(TE).map(([k,v])=>`<option value="${k}" ${B.terrain===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
-   <div class="chips" style="margin-top:8px"><button class="chip ${B.trickroom?'on':''}" data-act="tr">トリックルーム</button></div>
+   <div class="chips" style="margin-top:8px"><button class="chip ${B.trickroom?'on':''}" data-act="tr">トリックルーム</button><button class="chip ${B.gravity?'on':''}" data-act="grav">じゅうりょく</button></div>
    <h4>自分の側(壁・設置技)</h4><div class="chips">${cond('me')}</div>
    <h4>相手の側(壁・設置技)</h4><div class="chips">${cond('op')}</div>
    <h4>ターン</h4><div class="row"><button class="btn sm" data-act="turn" data-d="-1" aria-label="ターンを戻す">−</button><b>ターン ${B.turn}</b><button class="btn sm" data-act="turn" data-d="1" aria-label="ターンを進める">＋</button><span style="flex:1"></span><button class="btn sm" data-act="newgame">この対戦をやめて新しく始める</button></div></div>`;

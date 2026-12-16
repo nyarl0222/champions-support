@@ -234,13 +234,17 @@ function importRecords(txt){
   S.records=[...have.values()].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))).slice(-300);
   return {add,total:S.records.length};
 }
-// 引っ込めたときに消えるもの(能力変化・状態変化・タイプや特性の変化・もうどくのカウントなど)。ねむりのカウントと、ふんどのこぶしの回数は残る
-function resetMon(m){m.transformInto=null;m.tfSet=null;m.tfFrom=null;m.boosts={};m.vol=[];m.last_move=null;m.turns_in=1;m.typesNow=null;m.abilityNow=null;m.proteanUsed=false;m.roosted=false;m.roostPrev=null;m.toxN=0;m.trapN=0;m.stockpile=0;m.lastIn=null;m.droppedTurn=null;m.lock=null;m.recharge=false;}
+// 引っ込めたときに消えるもの(能力変化・状態変化・タイプや特性の変化・もうどくのカウント・ふんどのこぶしの回数など。チャンピオンズでは引っ込むと回数も0に戻る)。ねむりのカウントは残る
+function resetMon(m){m.transformInto=null;m.tfSet=null;m.tfFrom=null;m.boosts={};m.vol=[];m.last_move=null;m.turns_in=1;m.typesNow=null;m.abilityNow=null;m.proteanUsed=false;m.roosted=false;m.roostPrev=null;m.toxN=0;m.trapN=0;m.stockpile=0;m.lastIn=null;m.droppedTurn=null;m.lock=null;m.recharge=false;
+  m.hitN=0;m.metronomeN=0;m.disableMove=null;m.encoreMove=null;m.choiceFree=false;m.movedTurn=null;m.lastFailed=false;m.perishN=0;m.subHP=null;m.confN=0;m.justIn=false;m.ubOff=!!m.itemGone||m.itemNow===null; // かるわざ: 引っ込むと終わる(持ち物がないまま出ても 速くならない)
+  // ギルガルドは シールドフォルム、モルペコは まんぷくもように戻る
+  if(m.species==='aegislashblade')m.species='aegislash';if(m.species==='morpekohangry')m.species='morpeko';
+  for(const k of['taunt','encore','disable','throatchop','syrupbomb','magnetrise','yawn'])m[k+'N']=0;m.hbN=0;}
 // バインド・にげられない状態は、かけた側が引っ込んだり倒れたりすると解ける
 function releaseTraps(side){
   const B=S.battle,fs=side==='me'?'op':'me',P=B[fs];if(P.active==null)return;const f=P.mons[P.active];
   const had=(f.vol||[]).some(v=>v==='partiallytrapped'||v==='trapped'||v==='octolock');
-  f.vol=(f.vol||[]).filter(v=>v!=='partiallytrapped'&&v!=='trapped'&&v!=='octolock');
+  f.vol=(f.vol||[]).filter(v=>v!=='partiallytrapped'&&v!=='trapped'&&v!=='octolock'&&v!=='syrupbomb');
   if(had)addLog(`${fs==='me'?'自分':'相手'}の${nm(f.species)}: バインド・にげられない状態が解けた`);
 }
 // 交代できるか(交代はメガシンカより先なので、相手がこのターンにメガシンカしても、かげふみは次のターンから)
@@ -257,24 +261,34 @@ function switchOutFx(side,m,toEv){
 }
 function useAction(kind,id){
   pushHist();
-  const B=S.battle,me=B.me,a=me.mons[me.active],pv=B.pivot,forced=a.hp<=0||!!pv;B.sample=false;
+  const B=S.battle,me=B.me,a=me.mons[me.active],pv=B.pivot,forced=a.hp<=0||!!pv;B.sample=false;B.preMega=null;B.preSw=null;
   finishMyMove();
   if(kind==='recharge'){a.recharge=false;addLog(`自分: ${nm(a.species)}は反動で動けない`);advance();return {myKind:'none'};}
   if(kind==='move'){
-    const pl=myPlan(a);addLog(`自分: ${nm(a.species)}の${mvn(id)}${pl?`(${nm(pl)}にメガシンカ)`:''}`);
-    if(pl){a.species=pl;a.mega=true;a.typesNow=null;a.abilityNow=null;entryEffects('me',a,true);}
+    const pl=myPlan(a),fast=pl?fasterSide():null;addLog(`自分: ${nm(a.species)}の${mvn(id)}${pl?`(${nm(pl)}にメガシンカ)`:''}`);
+    // メガシンカの前の状態を残しておく(相手がこのターンに交代していたら、相手が出てきたあとにメガシンカするので、入れ直すため: redoMyMega)
+    if(pl){const n0=(B.log||[]).length,pre={mi:me.active,to:pl,fast,m:JSON.stringify(a),w:[B.weather,B.weatherUntil,B.terrain,B.terrainUntil]};
+      a.species=pl;a.mega=true;a.typesNow=null;a.abilityNow=null;a.proteanUsed=false;entryEffects('me',a,true);pre.logs=(B.log||[]).slice(n0).map(x=>x.s);B.preMega=pre;}
     // 溜める技: パワフルハーブがあればすぐ攻撃(ハーブはなくなる)
     const charged=RU.needsCharge(id,'me',a,B),noHerb=RU.needsCharge(id,'me',Object.assign({},a,{itemNow:null}),B);
     if(noHerb&&!charged&&myItem(a)==='powerherb'){a.itemNow=null;addLog('自分: パワフルハーブで すぐに攻撃');}
-    a.used=a.used||[];if(!a.used.includes(id))a.used.push(id);a.last_move=id;B.pendingMove={mi:me.active,id,charged};
+    a.used=a.used||[];if(!a.used.includes(id))a.used.push(id);B.pendingMove={mi:me.active,id,charged};
     advance();return {myKind:'move',myMove:id,charged};
   }
   const i=+id,n=me.mons[i];
   addLog(pv?(pv.forced?`自分: ${nm(n.species)}が引きずり出された`:`自分: ${nm(a.species)} → ${nm(n.species)}(${mvn(pv.move)}のあと)`):forced?`自分: ${nm(n.species)}を出した`:`自分: ${nm(a.species)} → ${nm(n.species)}に交代`);
-  const pass=pv&&pv.move==='batonpass'?Object.assign({},a.boosts):null,sub=pv&&pv.move==='shedtail';
-  if(a.hp>0)switchOutFx('me',a);releaseTraps('me');resetMon(a);me.active=i;n.seen=true;n.turns_in=forced?1:0;n.boosts=pass||{};n.vol=sub?['substitute']:[];n.last_move=null;
-  hazardsOnEntry('me',n);entryEffects('me',n);
-  if(pv){B.pivot=null;return null;}
-  if(forced)return null;advance();return {myKind:'switch'};
+  const pass=pv&&pv.move?RU.passOn(a,RU.fx(pv.move).pivot):null;
+  // おたがいに交代して相手が先だったときに入れ直すための控え(turn.js の simTurn0)
+  const sw0=forced?null:{oi:me.active,ni:i,old:JSON.stringify(a)},swFast=sw0?fasterSide():null;
+  if(a.hp>0)switchOutFx('me',a);releaseTraps('me');resetMon(a);me.active=i;n.seen=true;n.turns_in=forced?1:0;n.justIn=!forced;n.boosts={};n.vol=[];n.last_move=null;if(pass)Object.assign(n,pass);
+  hazardsOnEntry('me',n);
+  if(sw0){sw0.n=JSON.stringify(n);sw0.w=[B.weather,B.weatherUntil,B.terrain,B.terrainUntil];}
+  const n0=(B.log||[]).length;
+  // おたがいのポケモンが倒れて、両方が新しく出てきたとき: 出たときの特性は、2匹がそろってから素早さの順に働く
+  if(B.entryPend&&oppActive()&&oppActive().hp>0){B.entryPend=false;const o=oppActive();for(const s of fasterSide()==='me'?['me','op']:['op','me'])entryEffects(s,s==='me'?n:o);}
+  else{const late=!!pv&&!!(B.lateEot||{}).me;B.resolving=late;entryEffects('me',n);B.resolving=false;}
+  if(sw0){sw0.logs=(B.log||[]).slice(n0).map(x=>x.s);B.preSw=sw0;}
+  if(pv){B.pivot=null;lateEot('me',n);return null;}
+  if(forced)return null;advance();return {myKind:'switch',swFast};
 }
 function advance(){const B=S.battle;B.turn++;B.noMega=false;for(const s of['me','op']){const P=B[s];if(P.active!=null){const m=P.mons[P.active];if(m.hp>0)m.turns_in++;}}}

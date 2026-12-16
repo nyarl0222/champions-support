@@ -207,6 +207,29 @@ def main():
             pg.wait_for_timeout(800)
         step("ききかいひ", emergency_exit)
 
+        def turn_flow():
+            # ターンの結果を入れたあとの流れ: 守る技に触れた・みがわり・しろいハーブ・片方のHPだけ入れたとき・HPの変化から持ち物が分かる・設置技の端数
+            r = pg.evaluate(r"""() => {
+              const S = __app.S, keep = JSON.stringify({team: S.team, battle: S.battle, opp6: S.opp6, pick: S.pick, hist: S.hist, td: S.turnDraft || null}), out = [];
+              const Z = {hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, T = (sp, o) => Object.assign({species: sp, ability: D.species[sp].ab[0], moves: ['earthquake'], mega: null, item: null, nature: 'serious', sp: Object.assign({}, Z)}, o || {});
+              const set = (me, op, mon) => { S.team[0] = me; S.team[1] = T('volcarona', {moves: ['flamethrower'], ability: 'flamebody'}); S.opp6 = [op, 'heatran', 'dragonite', 'primarina', 'golisopod', 'gholdengo', 'umbreon'].filter((x, i, a) => a.indexOf(x) === i).slice(0, 6);
+                S.hist = []; S.turnDraft = null; S.pick = {sel: [0, 1, 2], lead: 0, auto: false}; startBattle(false); S.battle.op.active = 0; Object.assign(S.battle.op.mons[0], {seen: true}, mon || {}); rerender(); };
+              const put = v => { for (const k in v) { const e = document.getElementById(k); e.value = v[k]; e.dispatchEvent(new Event('input', {bubbles: true})); } };
+              const play = (id, f, v) => { doUse('move', id); Object.assign(formCtx, f); drawTurnForm(); put(v || {}); drawTurnPreview(); const ma = +document.getElementById('tMA').value; saveTurn(); return ma; };
+              try {
+                set(T('garchomp', {moves: ['dragonclaw']}), 'aegislash'); play('dragonclaw', {opAct: 'kingsshield'}); out.push(['キングシールド', (myActive().boosts.atk || 0) === -1]);
+                set(T('dragapult', {moves: ['dracometeor']}), 'heatran', {vol: ['substitute'], subHP: 0.25}); play('dracometeor', {opAct: 'stealthrock', subBroke: {op: true}}); out.push(['みがわり(とくこう-2・消えた)', myActive().boosts.spa === -2 && !oppActive().vol.includes('substitute') && oppActive().hp === 1]);
+                set(T('blastoise', {moves: ['shellsmash'], item: 'whiteherb'}), 'heatran'); play('shellsmash', {opAct: 'stealthrock'}); out.push(['しろいハーブ', !myActive().boosts.def && myActive().boosts.spa === 2 && myItem(myActive()) === null]);
+                set(T('garchomp', {moves: ['dragonclaw'], item: 'lifeorb'}), 'heatran'); out.push(['いのちのたまのHPが自動で入る', play('dragonclaw', {opAct: 'stealthrock'}, {tOA: 70}) === 183 - 18]);
+                set(T('garchomp', {moves: ['swordsdance']}), 'umbreon', {hp: 0.5}); play('swordsdance', {opAct: 'yawn'}, {tOA: 56}); out.push(['たべのこしが分かる', oppActive().item === 'leftovers']);
+                set(T('garchomp', {moves: ['swordsdance']}), 'heatran'); S.battle.me.conds = {stealthrock: 1, spikes: 1}; doUse('switch', S.battle.me.mons.findIndex(m => m.species === 'volcarona')); closeForm(); out.push(['設置技の端数', Math.round(myActive().hp * 160) === 60]);
+              } finally { const k = JSON.parse(keep); S.team = k.team; S.battle = k.battle; S.opp6 = k.opp6; S.pick = k.pick; S.hist = k.hist; S.turnDraft = k.td; rerender(); }
+              return out; }""")
+            pg.wait_for_timeout(500)
+            ng = [x[0] for x in r if not x[1]]
+            assert len(r) == 6 and not ng, "ターンの流れがちがう: " + "・".join(ng)
+        step("ターンの流れ(特性・持ち物・みがわり)", turn_flow)
+
         def ja_import():
             r = pg.evaluate("() => { const a = parseShowdown('ガブリアス ＠ きあいのタスキ\\n特性: さめはだ\\nようき な性格\\n- じしん\\n- がんせきふうじ'); return a.team.length === 1 && a.team[0].species === 'garchomp' && a.team[0].item === 'focussash' && a.team[0].nature === 'jolly' && a.team[0].moves.length === 2 && !a.bad.length; }")
             assert r, "日本語の名前のパーティを読み込めない"

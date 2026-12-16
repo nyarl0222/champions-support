@@ -231,7 +231,7 @@
     if (m.proteanUsed) spec.proteanUsed = true;
     if (m.flashFire || (m.vol || []).includes('flashfire')) spec.flashFire = true;
     if (m.itemUnknown && !m.itemGone && !m.item) spec.itemUnknown = true;
-    if (m.unburden || (m.itemGone && spec.ability === 'unburden')) spec.unburden = true;
+    if (m.unburden || (m.unburden === undefined && m.itemGone && spec.ability === 'unburden')) spec.unburden = true;
     if (m.toxN) spec.toxN = m.toxN;
     if ((m.vol || []).includes('healblock')) spec.healBlock = true;
     // じゅうでん(次のでんき技が2倍)・メトロノームで続けて出した回数
@@ -395,7 +395,7 @@
     }
     if (sp.status === 'brn' && !mg) ev.push(['やけど', -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))]);
     if (vol.includes('curse') && !mg) ev.push(['のろい', -Math.max(1, fl(mx / 4))]);
-    if (vol.includes('saltcure') && !mg) ev.push(['しおづけ', -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 4 : 8)))]);
+    if (vol.includes('saltcure') && !mg) ev.push(['しおづけ', -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 8 : 16)))]);
     if (vol.includes('partiallytrapped') && !mg) ev.push(['バインド', -Math.max(1, fl(mx / 8))]);
     const out = ev.filter(Boolean);
     return sp.healBlock || vol.includes('healblock') ? out.filter(e => e[1] < 0) : out;
@@ -415,6 +415,18 @@
     if (dab === 'weakarmor' && m.cat === 'Physical') Df = addBoosts(Df, {def: -n, spe: 2 * n}, dab, false);
     if (dab === 'watercompaction' && mt === 'Water') Df = addBoosts(Df, {def: 2 * n}, dab, false);
     return [A, Df];
+  };
+  // 連続技の1回分の乱数に、その回が急所になる割合 c を混ぜる [[ダメージ, 割合], ...]
+  const mixRolls = (rl, rc, c) => { const m = new Map(), put = (l, w) => { for (const v of l) m.set(v, (m.get(v) || 0) + w / l.length); }; put(rl, rc ? 1 - c : 1); if (rc && c > 0) put(rc, c); return [...m.entries()]; };
+  // 連続技の合計ダメージの分布(急所は1回ごと)
+  const mixDist = (per, perC, c, probs) => {
+    let cur = new Map([[0, 1]]); const out = new Map();
+    for (let i = 1; i <= per.length; i++) {
+      const rl = mixRolls(per[i - 1], perC[i - 1], c), nx = new Map();
+      for (const [x, p] of cur) for (const [v, q] of rl) nx.set(x + v, (nx.get(x + v) || 0) + p * q);
+      cur = nx; const pn = probs[i] || 0; if (pn) for (const [v, p] of cur) out.set(v, (out.get(v) || 0) + p * pn);
+    }
+    return [...out.entries()];
   };
   // 1〜maxN回の攻撃で倒す確率。att / def は spec() の形({spec, mx, cur, vol})
   //   返り値 {p: [1回までに倒す確率, 2回まで, ...](急所・命中・持ち物・特性・ターンの終わりを入れる),
@@ -449,43 +461,76 @@
       if (Df.species === 'mimikyu' && dab === 'disguise' && !brk) { Df.disguiseBroken = true; notes.add('ばけのかわ'); }
       Df.curHP = Math.max(1, Math.min(Df.curHP || mx, mx - 1));
       if (att.spec.item === 'metronome') A = Object.assign({}, A, {metroLast: mid, metronomeN: A.metroLast === mid ? (A.metronomeN || 1) + 1 : 1});
+      // ノーマルジュエルは1回だけ
+      if (A.item === 'normalgem' && mt === 'Normal') { A = Object.assign({}, A, {item: null}); notes.add('ノーマルジュエルは1回目だけ'); }
       if (A.charged && mt === 'Electric') A = Object.assign({}, A, {charged: false});
     }
     if (dab === 'multiscale' && !brk && cur0 === mx) notes.add('マルチスケイルは満タンのときだけ');
-    // k回目・HP h の1回分のダメージの分布 [[ダメージ, 割合]](急所・はずれも入れる)
+    // j: それまでに当たった回数(外れたときは、能力変化・半減きのみなどは起きない)。HP h の1回分のダメージの分布 [[ダメージ, 割合]](急所・はずれも入れる)
     const memo = new Map();
-    const hitDist = (k, h, full) => {
-      const s = steps[k], dep = HP_DEP.has(mid), key = k + '|' + (dep ? h : '') + '|' + (full ? 1 : 0);
+    const hitDist = (k, h, full, ate) => {
+      const s = steps[k], dep = HP_DEP.has(mid), key = k + '|' + (dep ? h : '') + '|' + (full ? 1 : 0) + (ate ? 'a' : '');
       if (memo.has(key)) return memo.get(key);
       let Dk = s.Df;
       if (dep) Dk = Object.assign({}, Dk, {curHP: Math.max(1, h)});
       else if (k > 0) Dk = Object.assign({}, Dk, {curHP: Math.max(1, Math.min(h, mx - 1))});
+      // きのみを食べたあとは持ち物がない(はたきおとすの威力が下がる)
+      if (ate && Dk.item) Dk = Object.assign({}, Dk, {item: null, itemUnknown: false});
       const r = K.rolls(s.A, Dk, mid, false, field, attackerIsMe, opt.bp);
       if (!r) { memo.set(key, null); return null; }
       const d = new Map();
       const put = (rr, w) => { for (const [v, q] of distOf(rr)) d.set(v, (d.get(v) || 0) + q * w); };
       const a = full ? acc : 1, c = full ? pc : 0;
-      put(r, a * (1 - c));
-      if (c > 0) { const rc = K.rolls(s.A, Dk, mid, true, field, attackerIsMe, opt.bp); put(rc || r, a * c); }
+      // 連続技の急所は1回ごとに決まる(全部が急所になるのではない)
+      const rm = c > 0 && mh && r.per ? K.rolls(s.A, Dk, mid, true, field, attackerIsMe, opt.bp) : null;
+      if (rm && rm.per && rm.per.length === r.per.length) for (const [v, q] of mixDist(r.per, rm.per, c, mh.probs)) d.set(v, (d.get(v) || 0) + q * a);
+      else put(r, a * (1 - c));
+      if (c > 0 && !(rm && rm.per)) { const rc = K.rolls(s.A, Dk, mid, true, field, attackerIsMe, opt.bp); put(rc || r, a * c); }
       if (a < 1) d.set(0, (d.get(0) || 0) + (1 - a));
       const out = [...d.entries()];
       memo.set(key, out); return out;
     };
     // タスキ・がんじょう(満タンから1回は耐える。連続技・かたやぶりのがんじょうは別)、きあいのハチマキ(10%で耐える)、オボンのみ
     const item0 = def.spec.item, multi = !!mh;
-    const sash = item0 === 'focussash' && !multi, sturdy = dab === 'sturdy' && !brk && !multi, band = item0 === 'focusband', sitrus = item0 === 'sitrusberry';
+    const sash = item0 === 'focussash' && !multi, sturdy = dab === 'sturdy' && !brk && !multi, band = item0 === 'focusband', sitrus = item0 === 'sitrusberry' && !['unnerve', 'asoneglastrier', 'asonespectrier'].includes(aab);
+    const knock = mid === 'knockoff' && dab !== 'stickyhold';
+    // 連続技とオボンのみ: 途中で半分以下になると、その場で食べて、残りの回数を受ける。[[終わりのHP(倒れたら0), 食べたか, 割合], ...]
+    const mMemo = new Map();
+    const multiEat = (j, h, full) => {
+      const key = j + '|' + h + '|' + (full ? 1 : 0); if (mMemo.has(key)) return mMemo.get(key);
+      const s = steps[j], a = full ? acc : 1, c = full ? pc : 0, out = new Map(), Dk = h < mx ? Object.assign({}, s.Df, {curHP: h}) : s.Df, put = (k, w) => out.set(k, (out.get(k) || 0) + w);
+      const one = w => {
+        const r = K.rolls(s.A, Dk, mid, false, field, attackerIsMe, opt.bp), rc = c > 0 ? K.rolls(s.A, Dk, mid, true, field, attackerIsMe, opt.bp) : null; if (!r || !r.per || (c > 0 && !(rc && rc.per && rc.per.length === r.per.length))) return false;
+        let cur = new Map([[h + '|0', 1]]);
+        for (let i = 1; i <= r.per.length; i++) {
+          const nx = new Map(), rl = mixRolls(r.per[i - 1], rc && rc.per[i - 1], c);
+          for (const [kk, p] of cur) {
+            const [x, u] = kk.split('|').map(Number);
+            if (x <= 0) { nx.set(kk, (nx.get(kk) || 0) + p); continue; }
+            for (const [v, q] of rl) { let y = x - v, u2 = u; if (y <= 0) { y = 0; u2 = 0; } else if (!u2 && y <= mx / 2) { y = Math.min(mx, y + Math.floor(mx / 4)); u2 = 1; } const k2 = y + '|' + u2; nx.set(k2, (nx.get(k2) || 0) + p * q); }
+          }
+          cur = nx; const pn = mh.probs[i] || 0; if (pn) for (const [kk, p] of cur) put(kk, p * pn * w);
+        }
+        return true;
+      };
+      const okk = one(a);
+      if (a < 1) put(h + '|0', 1 - a);
+      const res = okk ? [...out.entries()].map(([kk, p]) => { const [x, u] = kk.split('|').map(Number); return [x, u, p]; }) : null;
+      mMemo.set(key, res); return res;
+    };
     const hb = def.spec.healBlock || (def.vol || []).includes('healblock');
     if (sash) notes.add('きあいのタスキ'); if (sturdy) notes.add('がんじょう'); if (band) notes.add('きあいのハチマキ'); if (sitrus) notes.add('オボンのみ');
     const useEot = opt.eot !== false;
     const run = full => {
       // 状態: HP・オボンを使ったか・タスキが残っているか
-      let st = new Map([[cur0 + '|0|' + (sash ? 1 : 0), 1]]), ko = 0, toxN = def.spec.toxN || 0;
+      let st = new Map([[cur0 + '|0|' + (sash ? 1 : 0) + '|0', 1]]), ko = 0, toxN = def.spec.toxN || 0;
       const p = [];
       for (let k = 0; k < N; k++) {
-        const nx = new Map(), add = (h, su, sa, w) => { const kk = h + '|' + su + '|' + sa; nx.set(kk, (nx.get(kk) || 0) + w); };
+        const nx = new Map(), add = (h, su, sa, j, w) => { const kk = h + '|' + su + '|' + sa + '|' + j; nx.set(kk, (nx.get(kk) || 0) + w); };
         for (const [kk, w] of st) {
-          const [h, su, sa] = kk.split('|').map(Number);
-          const dist = hitDist(k, h, full);
+          const [h, su, sa, j] = kk.split('|').map(Number);
+          if (multi && sitrus && !su && !hb) { const me = multiEat(j, h, full); if (me) { for (const [hh, u, q] of me) { if (hh <= 0) ko += w * q; else add(hh, u, sa, hh === h && !u ? j : j + 1, w * q); } continue; } }
+          const dist = hitDist(j, h, full, su);
           if (!dist) return null;
           for (const [dm, q] of dist) {
             let pw = w * q, hh = h, u = su, s2 = sa;
@@ -494,25 +539,24 @@
               else if (band) { ko += pw * 0.9; pw *= 0.1; hh = 1; }
               else { ko += pw; continue; }
             } else hh -= dm;
-            if (!u && sitrus && !hb && hh <= mx / 2) { hh = Math.min(mx, hh + Math.floor(mx / 4)); u = 1; }
-            add(hh, u, s2, pw);
+            // はたきおとすは、食べる前に落とす
+            if (!u && sitrus && !hb && !(knock && (dm > 0 || j > 0)) && hh <= mx / 2) { hh = Math.min(mx, hh + Math.floor(mx / 4)); u = 1; }
+            add(hh, u, s2, dm > 0 ? j + 1 : j, pw);
           }
         }
         p.push(Math.min(1, ko));
         // ターンの終わり(次の攻撃の前): ここで倒れた分は、次の回の「倒した」に入る
         if (k < N - 1 && useEot) {
-          const ev = this.eotOf(Object.assign({}, def, {spec: steps[Math.min(k + 1, N - 1)].Df}), field, toxN);
-          if (ev.length) {
-            ev.forEach(e => notes.add(e[0]));
-            const nx2 = new Map();
-            for (const [kk, w] of nx) {
-              let [h, u, s2] = kk.split('|').map(Number), dead = false;
-              for (const [, dv] of ev) { h = Math.min(mx, h + dv); if (h <= 0) { dead = true; break; } if (!u && sitrus && !hb && h <= mx / 2) { h = Math.min(mx, h + Math.floor(mx / 4)); u = 1; } }
-              if (dead) { ko += w; continue; }
-              const k2 = h + '|' + u + '|' + s2; nx2.set(k2, (nx2.get(k2) || 0) + w);
-            }
-            st = nx2; toxN++; continue;
+          const nx2 = new Map(), evs = {}, tn = toxN; let any = false;
+          for (const [kk, w] of nx) {
+            let [h, u, s2, j] = kk.split('|').map(Number), dead = false;
+            const ev = evs[j] || (evs[j] = this.eotOf(Object.assign({}, def, {spec: steps[Math.min(j, N - 1)].Df}), field, tn));
+            if (ev.length) { any = true; ev.forEach(e => notes.add(e[0])); }
+            for (const [, dv] of ev) { h = Math.min(mx, h + dv); if (h <= 0) { dead = true; break; } if (!u && sitrus && !hb && !(knock && j > 0) && h <= mx / 2) { h = Math.min(mx, h + Math.floor(mx / 4)); u = 1; } }
+            if (dead) { ko += w; continue; }
+            const k2 = h + '|' + u + '|' + s2 + '|' + j; nx2.set(k2, (nx2.get(k2) || 0) + w);
           }
+          if (any) { st = nx2; toxN++; continue; }
         }
         if (def.spec.status === 'tox') toxN++;
         st = nx;
@@ -599,9 +643,10 @@
     return t;
   };
   P.grounded = function (X, field) {
-    if ((field || {}).gravity) return true;
+    const v = X.vol || [], ab = this.K.abilityId(X.spec);
+    if ((field || {}).gravity || X.spec.item === 'ironball' || v.includes('ingrain')) return true;
     const t = X.spec.types || (this.D.species[X.spec.species] || {}).types || [];
-    return !t.includes('Flying') && this.K.abilityId(X.spec) !== 'levitate' && X.spec.item !== 'airballoon';
+    return !t.includes('Flying') && ab !== 'levitate' && ab !== 'eelevate' && !v.includes('magnetrise') && X.spec.item !== 'airballoon';
   };
   P.prioOf = function (X, mid, field) {
     const m = this.D.moves[mid]; if (!m) return 0;
@@ -627,25 +672,27 @@
     return (field.trickroom ? sa < sb : sa > sb) ? 1 : 0;
   };
   // 出てきたときの設置技のダメージ(最大HPの%)。マジックガードは受けない、まきびしは浮いているポケモン(ひこう・ふゆう・ふうせん)には効かない
-  P.hazard = function (m, conds) {
+  // mx を渡すと、HPの実数(Showdownと同じく、それぞれ切り捨て・1より少なければ1)で返す
+  P.hazard = function (m, conds, mx) {
     const sd = this.D.species[m.species], t = m.typesNow || sd.types;
     const ab = m.abilityNow || (sd.mega ? sd.ab[0] : m.ability) || (new Set(sd.ab).size === 1 ? sd.ab[0] : null);
     if (ab === 'magicguard') return 0;
     let h = 0;
-    if (conds.stealthrock) h += 12.5 * this._eff('Rock', t);
-    if (conds.spikes && !t.includes('Flying') && ab !== 'levitate' && m.item !== 'airballoon') h += [0, 12.5, 100 / 6, 25][Math.min(3, conds.spikes)];
+    const add = p => { if (p > 0) h += mx ? Math.max(1, Math.floor(p * mx / 100 + 1e-9)) : p; };
+    if (conds.stealthrock) add(12.5 * this._eff('Rock', t));
+    if (conds.spikes && (m.item === 'ironball' || (!t.includes('Flying') && ab !== 'levitate' && ab !== 'eelevate' && m.item !== 'airballoon'))) add([0, 12.5, 100 / 6, 25][Math.min(3, conds.spikes)]);
     return h;
   };
   // 交代で出てきた直後の姿: 能力変化はなし(ねばねばネットがあれば、浮いていないポケモンは素早さ-1)、設置技のダメージを引いたHP
   P.switchIn = function (b, conds) {
     const B = this.spec(b); B.spec.boosts = {};
-    const hz = this.hazard(b, conds) / 100 * B.mx;
+    const hz = this.hazard(b, conds, B.mx);
     if (conds.stickyweb && this.grounded(B, {})) {
       const ab = this.K.abilityId(B.spec);
       if (ab !== 'clearbody' && ab !== 'whitesmoke' && ab !== 'fullmetalbody') B.spec.boosts.spe = ab === 'contrary' ? 1 : ab === 'simple' ? -2 : -1;
     }
     B.hz = hz;
-    if (hz > 0) { B.cur = Math.max(0, Math.round(B.cur - hz)); B.spec.curHP = Math.max(1, B.cur); }
+    if (hz > 0) { B.cur = Math.max(0, B.cur - hz); B.spec.curHP = Math.max(1, B.cur); }
     return B;
   };
   P._eff = function (type, defTypes) {
@@ -1292,9 +1339,11 @@
         d += Math.abs(v - std.sp[st]); sp[st] = v;
       }
       if (c.hp) { const v = c.hp.reduce((a, x) => Math.abs(x - std.sp.hp) < Math.abs(a - std.sp.hp) ? x : a, c.hp[0]); d += Math.abs(v - std.sp.hp); sp.hp = v; }
-      if (c.nat.plus !== stdN.plus) d += 6;
+      // 性格: 記録のある能力への向きが同じもののうち、標準の型にいちばん近いもの(記録のない能力への向きは分からないので、標準の型に合わせる)
+      const like = this.K.natsLike ? this.K.natsLike(inf, c) : [c.nat], sP = stdN.plus !== stdN.minus ? stdN.plus : null, sM = sP ? stdN.minus : null, nd = n => ((n.plus || null) !== sP ? 6 : 0) + ((n.minus || null) !== sM ? 1 : 0), nat = like.reduce((a, n) => nd(n) < nd(a) ? n : a, like[0] || c.nat);
+      d += nd(nat);
       if (c.item !== '_none') d += 3;
-      if (d < bd) { bd = d; best = {nature: c.nat.id, sp, item: c.item === '_none' ? null : c.item, ability: c.ab}; }
+      if (d < bd) { bd = d; best = {nature: nat.id, sp, item: c.item === '_none' ? null : c.item, ability: c.ab}; }
     }
     return best;
   };

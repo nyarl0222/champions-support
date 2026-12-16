@@ -231,8 +231,6 @@
   const BREAKERS = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
   // 威力が状況で変わる技(じゅうでんの2倍は、威力が決まっている技だけにかける)
   const VAR_BP = new Set(['electroball', 'risingvoltage', 'gyroball', 'grassknot', 'lowkick', 'heavyslam', 'heatcrash', 'storedpower', 'powertrip', 'hex', 'acrobatics', 'facade', 'weatherball', 'terrainpulse', 'payback', 'boltbeak', 'fishiousrend', 'ragefist', 'lastrespects']);
-  // 使う側の今のHPで威力が変わる技
-  const HP_POWER = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
   // 相手の今のHPの半分を減らす技
   const HALF_HP = new Set(['superfang', 'ruination', 'naturesmadness']);
   // 一撃必殺(当たれば倒す)と、相手の今のHPの半分の技。計算機は0にするので、ここで決める。
@@ -303,12 +301,32 @@
   P.oppSpec = function (opp, o, nat, item, ab, sp) {
     const sid = this.obsSpecies(opp, o), s = this.D.species[sid];
     return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: o.opAbility || (s.mega ? s.ab[0] : ab), boosts: o.opBoosts, status: o.opStatus, types: o.opTypes || undefined, alliesFainted: o.opFainted || 0,
-      itemUnknown: !s.mega && !o.opItem && (!item || item === '_none') && !o.opItemGone || undefined, proteanUsed: o.opProteanUsed || undefined, flashFire: o.opFlashFire || undefined};
+      itemUnknown: !s.mega && !o.opItem && (!item || item === '_none') && !o.opItemGone || undefined, proteanUsed: o.opProteanUsed || undefined, flashFire: o.opFlashFire || undefined, disguiseBroken: o.opBusted || undefined, unburden: o.opUnburden || undefined};
+  };
+  // 連続技が当たった回数が分かっている記録(o.hits)は、その回数の合計だけを考える
+  const withHits = (K, r, o, plain) => {
+    // 連続技で急所に当たった: どの回が急所だったかは分からないので、「1回も急所でない」から「全部急所」までの幅にする
+    if (r && r.per && o.crit && plain) {
+      const a = withHits(K, plain(), Object.assign({}, o, {crit: false})), b = withHits(K, r, Object.assign({}, o, {crit: false}));
+      return a && b ? {list: null, min: Math.min(a.min, b.min), max: Math.max(a.max, b.max), exact: false, per: null} : r;
+    }
+    if (!r || !o.hits || !r.per || r.per.length < o.hits) return r;
+    const d = K.multiDist(r.per, {[o.hits]: 1}); return Object.assign({}, r, {dist: d, min: d[0][0], max: d[d.length - 1][0]});
   };
   P.checkOff = function (opp, o, nat, item, ab, asp) {
     const a = this.offStat(o.move), sp = {}; if (a) sp[a] = asp;
     const att = this.oppSpec(opp, o, nat, item, ab, sp);
-    const r = this.rolls(att, o.me, o.move, o.crit, o.field, false, o.bp);
+    // 相手のそのときのHP: げきりゅう・もうか・しんりょく・むしのしらせ(1/3以下で1.5倍)、ふんか・じたばた など。
+    // 1/3のあたりは、%の丸めでどちらか分からないので、どちらでもよいことにする
+    if (o.opHP > 0 && o.opHP < 1) {
+      const mx = this.maxHP(att.species, 0), at = h => Object.assign({}, att, {curHP: Math.max(1, h)});
+      if (o.opHP > 0.315 && o.opHP < 0.35) return this.checkOff1(at(Math.floor(mx / 3)), o) || this.checkOff1(at(Math.floor(mx / 3) + 1), o);
+      return this.checkOff1(at(Math.round(o.opHP * mx)), o);
+    }
+    return this.checkOff1(att, o);
+  };
+  P.checkOff1 = function (att, o) {
+    const r = withHits(this, this.rolls(att, o.me, o.move, o.crit, o.field, false, o.bp), o, () => this.rolls(att, o.me, o.move, false, o.field, false, o.bp));
     if (!r) return true;
     const dmg = o.before - o.after;
     if (o.after <= 0 || o.endured) return r.max >= o.before - (o.tolHP || 0);
@@ -325,6 +343,30 @@
   };
 
   // ---- 推定 ----
+  // 自分の技が相手の こうげき で決まる技(イカサマ): 相手の こうげき の振り方は分からないので、いちばん低い場合と高い場合の幅にする
+  P.natWith = function (plus, minus) { for (const [id, n] of Object.entries(this.D.natures)) if (n.plus === plus && n.minus === minus && plus !== minus) return id; return 'serious'; };
+  P.foulRolls = function (me, def, st, e, o, sp) {
+    const lo = Object.assign({}, def, {nature: e === '+' ? this.natWith(st, 'atk') : e === '-' ? def.nature : this.natWith('spe', 'atk'), sp: Object.assign({}, sp, {atk: 0})});
+    const hi = Object.assign({}, def, {nature: e === '-' ? this.natWith('atk', st) : e === '+' ? def.nature : this.natWith('atk', 'spe'), sp: Object.assign({}, sp, {atk: SP_MAX})});
+    const a = this.rolls(me, lo, o.move, o.crit, o.field, true, o.bp), b = this.rolls(me, hi, o.move, o.crit, o.field, true, o.bp);
+    return a && b ? {list: null, min: a.min, max: b.max, exact: false} : null;
+  };
+  // 表示用: イカサマのときの、相手の こうげき の幅 [{e: 性格の向き, v: 能力ポイント}(低いとき), (高いとき)]。
+  // 記録で こうげき が絞れていればその範囲、型の見込み(opp.atkGuess)があればその振り方、どちらもなければ 0〜32
+  P.foulAtk = function (opp, res) {
+    if (res && res.combos.length && res.combos.every(c => c.sp.atk)) {
+      const r = {'-': 0, '0': 1, '+': 2}, pts = []; for (const c of res.combos) { const e = c.nat.plus === 'atk' ? '+' : c.nat.minus === 'atk' ? '-' : '0'; pts.push({e, v: c.sp.atk[0]}, {e, v: c.sp.atk[c.sp.atk.length - 1]}); }
+      const b = (this.D.species[opp.species] || {bs: {atk: 100}}).bs.atk, val = p => (b + p.v + 20) * [0.9, 1, 1.1][r[p.e]]; pts.sort((x, y) => val(x) - val(y)); return [pts[0], pts[pts.length - 1]];
+    }
+    const g = opp.atkGuess; if (g) { const x = {e: this.eff(g.nature, 'atk'), v: (g.sp || {}).atk || 0}; return [x, x]; }
+    return [{e: '0', v: 0}, {e: '+', v: SP_MAX}];
+  };
+  // 防御側の能力 st の向き(natの)はそのままで、こうげき の向きが e になる性格(両立しなければ こうげき は補正なし)
+  P.natAtk = function (nat, st, e) {
+    const d = this.eff(nat, st); if (e === '0') return d === '0' ? 'serious' : this.natWith(d === '+' ? st : 'spe', d === '+' ? 'spe' : st);
+    if (e === '+') return d === '+' ? this.natWith(st, 'spe') : this.natWith('atk', d === '-' ? st : 'spe');
+    return d === '-' ? this.natWith('spe', st) : this.natWith(d === '+' ? st : 'spe', 'atk');
+  };
   P.candidateItems = function (opp, obs) {
     const D = this.D;
     if (opp.item) return [opp.item];
@@ -340,9 +382,17 @@
         set.add('lifeorb'); set.add('expertbelt'); set.add(TYPE_ITEM[m.type]);
       }
       if (o.kind === 'def' && m && m.cat === 'Special') set.add('assaultvest');
+      // はたきおとす: 自分がメガシンカできるメガストーンは落とせないので、威力が1.5倍にならない
+      if (o.kind === 'def' && o.move === 'knockoff') for (const st of this.ownStones(opp.species)) set.add(st);
       if (o.kind === 'spe') set.add('choicescarf');
     }
     return [...set].filter(x => (x === '_none' || D.items[x]) && !this.ruledOut(opp, x));
+  };
+  // その種族がメガシンカできるメガストーン
+  P.ownStones = function (species) {
+    const D = this.D, b = (D.species[species] || {}).base, out = [];
+    for (const [id, s] of Object.entries(D.species)) if (s.mega && s.base === b) { const st = s.stone || this.stoneOf(id); if (st) out.push(st); }
+    return out;
   };
   // 対戦の様子から、持っていないと分かった持ち物(違う技を続けて出した → こだわりではない、変化技を出した → チョッキではない)
   P.ruledOut = function (opp, it) {
@@ -363,6 +413,7 @@
     if (o.kind === 'def') {
       if (item === 'assaultvest' && m.cat === 'Special') return item;
       if (item === 'airballoon' && m.type === 'Ground') return item;
+      if (o.move === 'knockoff' && (this.D.items[item] || {}).mega) return item;
       if (/berry$/.test(item) && item !== 'sitrusberry' && item !== 'lumberry') return item;
       return '_none';
     }
@@ -417,7 +468,7 @@
         const def = this.oppSpec(opp, o, this.canonNat(st, e), ik, ab, sp);
         // 今のHP(満タンで効く特性(マルチスケイルなど)を外し、しおみず・ハードプレスなど相手のHPで威力が変わる技も合わせる。割合だけ効くので振り方は0で)
         if (o.before < 100) def.curHP = Math.max(1, Math.round(o.before / 100 * this.maxHP(this.obsSpecies(opp, o), 0)));
-        memo.set(k, this.rolls(o.me, def, o.move, o.crit, o.field, true, o.bp));
+        memo.set(k, o.move === 'foulplay' ? this.foulRolls(o.me, def, st, e, o, sp) : withHits(this, this.rolls(o.me, def, o.move, o.crit, o.field, true, o.bp), o, () => this.rolls(o.me, def, o.move, false, o.field, true, o.bp)));
       }
       return memo.get(k);
     };
@@ -508,6 +559,19 @@
     return out;
   };
 
+  // 推定の組の性格は「記録のある能力への向き」だけで分けた代表なので、記録のない能力への向きは決まっていない。
+  // 組 c と同じ向き(記録のある能力について)になる性格を全部返す
+  P.natsLike = function (res, c) {
+    const st = ((res && res.stats) || Object.keys(c.sp || {})).filter(x => x !== 'hp'), eff = (n, s) => n.plus === s ? '+' : n.minus === s ? '-' : '0';
+    return this.natClasses.filter(n => st.every(s => eff(n, s) === eff(c.nat, s)));
+  };
+  // その能力が下がる性格で使われることが多いか(上位勢の型の1割以上。特攻型のポケモンの こうげき など)
+  P.minusUsed = function (species, stat) {
+    const D = this.D, b = (D.species[species] || {}).base || species, k = b + '|' + stat, M = this._minus = this._minus || {};
+    if (k in M) return M[k];
+    let n = 0, m = 0; for (const t of (D.sets || {})[b] || []) for (const [nat, , c] of t.spreads || []) { const x = D.natures[nat]; if (!x) continue; n += c; if (x.minus === stat && x.plus !== stat) m += c; }
+    return M[k] = n >= 10 && m / n >= 0.1;
+  };
   // ---- 表示用のダメージ範囲 ----
   // 相手の型の候補(推定済みならその範囲、なければ「無振り〜特化」)のうち、いちばん硬い場合と柔らかい場合
   P.oppCorners = function (opp, res, stat, kind, mid) {
@@ -525,6 +589,15 @@
       for (const c of res.combos) {
         const e = c.nat.plus === stat ? '+' : c.nat.minus === stat ? '-' : '0';
         const v = c.sp[stat] || RANGE, hp = c.hp || RANGE;
+        // この能力の記録がまだないとき: 性格の向きは、ほかの記録と合うものを全部考える(前は代表の性格だけで計算していて、相手の とくこう などを低く見ることがあった)。
+        // 能力ポイントは、合計(66)から ほかの能力に必ず使っている分を引いた残りまで
+        if (stat && !c.sp[stat]) {
+          const es = new Set(this.natsLike(res, c).map(n => n.plus === stat ? '+' : n.minus === stat ? '-' : '0'));
+          const use = (this.minusUsed(opp.species, stat) ? ['-', '0', '+'] : ['0', '+']).filter(x => es.has(x)); if (!use.length) use.push('-');
+          const max = Math.max(0, Math.min(SP_MAX, SP_TOTAL - Object.values(c.sp).reduce((a, x) => a + x[0], 0) - (c.hp ? c.hp[0] : 0)));
+          for (const x of use) { const k = [x, c.item, c.ab, hp[0], hp[hp.length - 1], 0, max].join(); if (seen.has(k)) continue; seen.add(k); push(this.canonNat(stat, x), c.item, c.ab, hp[0], hp[hp.length - 1], 0, max); }
+          continue;
+        }
         const pts = [];
         if (c.hp && stat && c.pairs[hp[0]] && c.pairs[hp[0]][stat]) {
           // HPと防御側の能力は一緒に決まるので、両端のHPでそれぞれ取りうる範囲を使う
@@ -540,6 +613,7 @@
       const items = this.likelyItems(opp, kind, mid);
       const abil = opp.ability ? [opp.ability] : [...new Set(s.ab)];
       const plusNat = stat ? (Object.entries(D.natures).find(([, n]) => n.plus === stat && n.minus !== stat) || ['serious'])[0] : 'serious';
+      if (stat && this.minusUsed(opp.species, stat)) for (const item of items) for (const ab of abil) push(this.canonNat(stat, '-'), item, ab, 0, SP_MAX, 0, 0);
       for (const item of items) for (const ab of abil) { push('serious', item, ab, 0, SP_MAX, 0, SP_MAX); if (stat) push(plusNat, item, ab, 0, SP_MAX, 0, SP_MAX); }
     }
     return corners;
@@ -562,7 +636,7 @@
   // notes: 'balloon'(ふうせんなら無効) / 'sash'(きあいのタスキなら耐える) / 'sturdy'(がんじょうなら耐える)
   P.rangeVsOpp = function (meSpec, opp, mid, field, res, bp) {
     const st = this.defStat(mid); if (!st) return null;
-    const m = this.D.moves[mid], s = this.D.species[opp.species], notes = new Set();
+    const m = this.D.moves[mid], s = this.D.species[opp.species], notes = new Set(), foul = mid === 'foulplay' ? this.foulAtk(opp, res) : null;
     let lo = Infinity, hi = -Infinity;
     for (const c of this.oppCorners(opp, res, st, 'def', mid)) {
       if (c.item === 'airballoon' && m.type === 'Ground' && !opp.itemGone) { notes.add('balloon'); continue; }
@@ -570,8 +644,10 @@
       const base = Object.assign(this.oppFlags(opp, s), {species: opp.transformInto || opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0}, opp.transformInto ? {hpBase: s.bs.hp} : {});
       // 今のHP(マルチスケイルを外し、しおみず・ハードプレス・いかりのまえばなど相手のHPで変わる技も合わせる)
       const cur = h => (opp.hp < 1 ? Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, h))) : undefined);
-      const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo, curHP: cur(c.hpHi)}), mid, false, field, true, bp);
-      const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi, curHP: cur(c.hpLo)}), mid, false, field, true, bp);
+      // イカサマは相手の こうげき で決まる
+      const natLo = {}, natHi = {}; if (foul && !opp.transformInto) { spLo.atk = foul[0].v; spHi.atk = foul[1].v; natLo.nature = this.natAtk(c.nat, st, foul[0].e); natHi.nature = this.natAtk(c.nat, st, foul[1].e); }
+      const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo, curHP: cur(c.hpHi)}, natLo), mid, false, field, true, bp);
+      const b = this.rolls(meSpec, Object.assign({}, base, {sp: spHi, curHP: cur(c.hpLo)}, natHi), mid, false, field, true, bp);
       if (!a || !b) continue;
       lo = Math.min(lo, a.min / this.maxHP(opp.species, c.hpHi) * 100);
       hi = Math.max(hi, b.max / this.maxHP(opp.species, c.hpLo) * 100);
@@ -591,8 +667,8 @@
     for (const c of this.oppCorners(opp, res, st, 'off', mid)) {
       const base = Object.assign(this.oppFlags(opp, s), {species: opp.transformInto || opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0}, opp.transformInto ? {hpBase: s.bs.hp} : {});
       const spLo = {}, spHi = {}; if (st) { spLo[st] = c.lo; spHi[st] = c.hi; }
-      // 相手の今のHP(ふんか・しおふき・ドラゴンエナジーは減ると弱く、じたばた・きしかいせいは減ると強い)
-      if (opp.hp < 1 && HP_POWER.has(mid)) base.curHP = Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, 0)));
+      // 相手の今のHP(げきりゅう・もうか・しんりょく・むしのしらせは1/3以下で1.5倍、ふんか・しおふき・ドラゴンエナジーは減ると弱く、じたばた・きしかいせいは減ると強い)
+      if (opp.hp < 1) base.curHP = Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, 0)));
       const a = this.rolls(Object.assign({}, base, {sp: spLo}), meSpec, mid, false, field, false, bp);
       const b = this.rolls(Object.assign({}, base, {sp: spHi}), meSpec, mid, false, field, false, bp);
       if (!a || !b) continue;

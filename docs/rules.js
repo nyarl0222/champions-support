@@ -8,12 +8,22 @@
 // hooks: {abilityOf(side, m) 分かっている特性(なければnull), itemOf(side, m), setItem(side, m, id|null), log(text)}
 (function (root) {
   'use strict';
-  const BOOST_KEYS = ['atk', 'def', 'spa', 'spd', 'spe'];
+  const BOOST_KEYS = ['atk', 'def', 'spa', 'spd', 'spe'], ALL_BOOST = BOOST_KEYS.concat(['accuracy', 'evasion']);
   const BN = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ', accuracy: '命中', evasion: '回避'};
   const ST = {brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
   const VN = {confusion: 'こんらん', leechseed: 'やどりぎのタネ', taunt: 'ちょうはつ', encore: 'アンコール', yawn: 'あくび', substitute: 'みがわり', flinch: 'ひるみ',
-    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ', charge: 'じゅうでん', focusenergy: 'きあいだめ', glaiverush: 'ブレイブチャージのあと'};
+    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ', throatchop: 'じごくづき', torment: 'いちゃもん', disable: 'かなしばり', attract: 'メロメロ', perishsong: 'ほろびのうた', magnetrise: 'でんじふゆう', noretreat: 'はいすいのじん', syrupbomb: 'みずあめボム', charge: 'じゅうでん', focusenergy: 'きあいだめ', glaiverush: 'ブレイブチャージのあと'};
   const WEATHER = {sunnyday: 'sunnyday', raindance: 'raindance', sandstorm: 'sandstorm', snowscape: 'snowscape', snow: 'snowscape', hail: 'snowscape'};
+  // 場に出たとき・メガシンカしたときに、天気・フィールドを変える特性
+  const WEATHER_AB = {drought: 'sunnyday', drizzle: 'raindance', sandstream: 'sandstorm', snowwarning: 'snowscape'};
+  const TERRAIN_AB = {electricsurge: 'electricterrain', grassysurge: 'grassyterrain', mistysurge: 'mistyterrain', psychicsurge: 'psychicterrain'};
+  // フィールドで発動する持ち物(〜シード): 使うとなくなる
+  const SEED = {electricseed: ['electricterrain', {def: 1}], grassyseed: ['grassyterrain', {def: 1}], mistyseed: ['mistyterrain', {spd: 1}], psychicseed: ['psychicterrain', {spd: 1}]};
+  const CHOICE = new Set(['choiceband', 'choicespecs', 'choicescarf']);
+  // 状態異常を治すきのみ
+  const UNNERVE = new Set(['unnerve', 'asoneglastrier', 'asonespectrier']);
+  const CURE_BERRY = {lumberry: ['brn', 'par', 'slp', 'frz', 'psn', 'tox'], cheriberry: ['par'], chestoberry: ['slp'], pechaberry: ['psn', 'tox'], rawstberry: ['brn'], aspearberry: ['frz']};
+  const BERRY_JA = {lumberry: 'ラムのみ', cheriberry: 'クラボのみ', chestoberry: 'カゴのみ', pechaberry: 'モモンのみ', rawstberry: 'チーゴのみ', aspearberry: 'ナナシのみ'};
   const id = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const fl = Math.floor;
   // Showdownの丸め(0.5ちょうどは切り捨て)
@@ -28,7 +38,7 @@
   const SUN_HEAL = new Set(['moonlight', 'synthesis', 'morningsun']);
   const SELF_KO = new Set(['memento', 'healingwish', 'lunardance', 'finalgambit']);
   // その分のHPが分からない技(この技が出たターンは、ダメージの記録を残さない)
-  const HP_UNKNOWN = new Set(['painsplit', 'strengthsap', 'wish', 'present', 'leechseed_x']);
+  const HP_UNKNOWN = new Set(['painsplit', 'strengthsap', 'present', 'leechseed_x']);
   const HEAL_BERRY = {sitrusberry: mx => fl(mx / 4), oranberry: () => 10};
   const TRAP_FOE = new Set(['meanlook', 'block', 'spiderweb', 'spiritshackle', 'anchorshot', 'thousandwaves']);
 
@@ -57,13 +67,16 @@
   const BREAK_AB = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
   // トレースでうつせない特性
   const NO_TRACE = new Set(['trace', 'imposter', 'illusion', 'zerotohero', 'commander', 'stancechange', 'disguise', 'multitype', 'schooling', 'powerofalchemy', 'receiver', 'flowergift', 'forecast', 'hungerswitch', 'iceface', 'neutralizinggas', 'protosynthesis', 'quarkdrive', 'wonderguard']);
+  // 書きかえられない特性(ミイラ・スキルスワップ などが効かない)
+  const NO_LOSE_AB = new Set(['stancechange', 'disguise', 'zerotohero', 'commander', 'battlebond', 'multitype', 'schooling', 'iceface', 'comatose', 'asoneglastrier', 'asonespectrier', 'hungerswitch', 'wonderguard', 'illusion', 'imposter', 'neutralizinggas']);
   // メンタルハーブ・アロマベールで防ぐ状態
+  const ONE_TURN = new Set(['protect', 'endure', 'kingsshield', 'spikyshield', 'banefulbunker', 'burningbulwark', 'silktrap', 'obstruct', 'helpinghand', 'followme', 'ragepowder', 'electrify', 'flinch', 'sparklingaria']);
   const MENTAL = new Set(['taunt', 'encore', 'torment', 'disable', 'healblock', 'attract']);
   // 技のタイプを受けて無効にする特性(ダメージなしなら特性が分かる)と、そのときの効果
   const ABSORB = {
     waterabsorb: {type: 'Water', ja: 'ちょすい'}, dryskin: {type: 'Water', ja: 'かんそうはだ'}, stormdrain: {type: 'Water', ja: 'よびみず', b: {spa: 1}},
     voltabsorb: {type: 'Electric', ja: 'ちくでん'}, lightningrod: {type: 'Electric', ja: 'ひらいしん', b: {spa: 1}}, motordrive: {type: 'Electric', ja: 'でんきエンジン', b: {spe: 1}},
-    sapsipper: {type: 'Grass', ja: 'そうしょく', b: {atk: 1}}, eartheater: {type: 'Ground', ja: 'どしょく'}, levitate: {type: 'Ground', ja: 'ふゆう'},
+    sapsipper: {type: 'Grass', ja: 'そうしょく', b: {atk: 1}}, eartheater: {type: 'Ground', ja: 'どしょく'}, levitate: {type: 'Ground', ja: 'ふゆう'}, eelevate: {type: 'Ground', ja: 'うなぎのぼり'},
     wellbakedbody: {type: 'Fire', ja: 'こんがりボディ', b: {def: 2}},
   };
   // データに能力変化が書かれていない技(処理の中で上げ下げする技)
@@ -71,6 +84,10 @@
     tidyup: {self: {atk: 1, spe: 1}}, partingshot: {foe: {atk: -1, spa: -1}}, strengthsap: {foe: {atk: -1}}, stuffcheeks: {self: {def: 2}},
     fellstinger: {koSelf: {atk: 3}}, stockpile: {self: {def: 1, spd: 1}},
   };
+  // データの追加効果に入っていないもの(Showdownでは処理の中で決まる)。c は起きる割合(%)
+  const SEC_EXTRA = {direclaw: [{c: 10, st: 'psn'}, {c: 10, st: 'par'}, {c: 10, st: 'slp'}], triattack: [{c: 7, st: 'brn'}, {c: 7, st: 'par'}, {c: 7, st: 'frz'}], throatchop: [{c: 100, v: 'throatchop'}]};
+  // 当てると相手の こおりが溶ける技(ほのお技のほか)
+  const THAW = new Set(['scald', 'steameruption', 'scorchingsands', 'hydrosteam', 'matchagotcha']);
   const SCREEN_BREAK = new Set(['brickbreak', 'psychicfangs', 'ragingbull']);
   const ITEM_REMOVE = new Set(['knockoff', 'corrosivegas']);
   // 特性
@@ -81,8 +98,22 @@
   const RESIST_BERRY = {occaberry: 'Fire', passhoberry: 'Water', wacanberry: 'Electric', rindoberry: 'Grass', yacheberry: 'Ice', chopleberry: 'Fighting', kebiaberry: 'Poison', shucaberry: 'Ground',
     cobaberry: 'Flying', payapaberry: 'Psychic', tangaberry: 'Bug', chartiberry: 'Rock', kasibberry: 'Ghost', habanberry: 'Dragon', colburberry: 'Dark', babiriberry: 'Steel', roseliberry: 'Fairy', chilanberry: 'Normal'};
 
-  function Rules(D, hooks) { this.D = D; this.h = hooks || {}; }
+  function Rules(D, hooks) {
+    this.D = D; this.h = hooks || {};
+    // さいきのいのり: データでは交代技と同じ印が付いているが、交代はせず、たおれた味方を1匹選んで復活させる技
+    const rb = D.moves.revivalblessing; if (rb && rb.fx && rb.fx.pivot) { rb.fx = Object.assign({}, rb.fx, {revive: 1}); delete rb.fx.pivot; }
+  }
+  // バトンタッチで次のポケモンに引きつぐ状態変化(あくび・アンコール・かなしばり・しおづけ などは引きつがない)
+  const PASS_VOL = new Set(['substitute', 'confusion', 'leechseed', 'curse', 'aquaring', 'ingrain', 'focusenergy', 'perishsong', 'magnetrise', 'healblock', 'taunt', 'charge']);
+  // kind: 'copyvolatile'(バトンタッチ) / 'shedtail'(しっぽきり: みがわりだけ)。引っ込む前のポケモンから、次のポケモンに入れるものを作る
   const P = Rules.prototype;
+  P.passOn = function (m, kind) {
+    if (kind === 'shedtail') return {boosts: {}, vol: ['substitute'], subHP: 0.25};
+    if (kind !== 'copyvolatile') return null;
+    const o = {boosts: Object.assign({}, m.boosts || {}), vol: (m.vol || []).filter(v => PASS_VOL.has(v)), subHP: m.subHP || null};
+    for (const k of ['perishN', 'hbN', 'tauntN', 'magnetriseN']) if (m[k]) o[k] = m[k];
+    return o;
+  };
   P.mv = function (mid) { return this.D.moves[mid] || null; };
   P.fx = function (mid) { const m = this.mv(mid); return (m && m.fx) || {}; };
   // 技の本当のタイプ(ウェザーボール・だいちのはどう・〜スキン系の特性・レイジングブル・オーラぐるま)
@@ -112,10 +143,18 @@
     const mv = this.mv(mid); if (!mv || mv.cat === 'Status' || !foe || !(foe.vol || []).includes('substitute')) return false;
     return FOE_TARGET.has(mv.target) && !this.fx(mid).sound && !(mv.flags || []).includes('bypasssub') && this.ab(side, user) !== 'infiltrator';
   };
+  // はたきおとす・トリックで動かせない持ち物か(そのポケモンがメガシンカできるメガストーン。メガシンカしたあとも)
+  P.stoneFixed = function (m, it) {
+    const D = this.D, s = D.species[m.species]; if (!s) return false; if (s.mega) return true;
+    const st = it && D.items && D.items[it] ? D.items[it].mega : null;
+    return !!(st && st.some(x => D.species[x] && D.species[x].base === s.base));
+  };
   P.types = function (m) { const s = this.D.species[m.species]; return m.typesNow || (s ? s.types : []); };
   P.ab = function (side, m) { return this.h.abilityOf ? this.h.abilityOf(side, m) : (m.ability || null); };
   P.item = function (side, m) { return this.h.itemOf ? this.h.itemOf(side, m) : (m.itemGone ? null : m.item || null); };
   P.log = function (t) { if (this.h.log && t) this.h.log(t); };
+  P.hpCost = mid => HP_COST[mid] || 0;
+  P.toFoe = mv => !!mv && FOE_TARGET.has(mv.target);
   P.isProtect = function (mid) { return PROTECT_LIKE.has(mid); };
   P.isSemiInvuln = function (mid) { return SEMI_INVULN.has(mid); };
   // ---- バインド(しめつけ・ほのおのうず・うずしお・すなじごく・まとわりつく など) ----
@@ -147,16 +186,25 @@
     return {ok: true};
   };
   P.grounded = function (side, m, B) {
-    if (B && B.gravity) return true;
+    const v = m.vol || [], ab = this.ab(side, m), it = this.item(side, m);
+    if ((B && B.gravity) || v.includes('ingrain') || v.includes('smackdown') || it === 'ironball') return true;
     if (this.types(m).includes('Flying')) return false;
-    if (this.ab(side, m) === 'levitate') return false;
-    if (this.item(side, m) === 'airballoon') return false;
-    return true;
+    if (ab === 'levitate' || ab === 'eelevate' || v.includes('magnetrise')) return false;
+    return it !== 'airballoon';
   };
   P.eff = function (type, defTypes) {
     let x = 1;
     for (const dt of defTypes) { const c = (this.D.types[dt] || {})[type] || 0; x *= [1, 2, 0.5, 0][c]; }
     return x;
+  };
+
+  // 技の相性(特性・技の決まりも入れる): きもったま・しんがんは ゴーストに ノーマル・かくとうが当たる、フリーズドライは みずに抜群、フライングプレスは かくとう+ひこう
+  P.effMove = function (side, user, mid, type, foe) {
+    let dt = this.types(foe); const ab = user ? this.ab(side, user) : null;
+    if ((ab === 'scrappy' || ab === 'mindseye') && (type === 'Normal' || type === 'Fighting')) dt = dt.filter(t => t !== 'Ghost');
+    if (mid === 'freezedry') return dt.reduce((x, t) => x * (t === 'Water' ? 2 : this.eff(type, [t])), 1);
+    if (mid === 'flyingpress') return this.eff(type, dt) * this.eff('Flying', dt);
+    return this.eff(type, dt);
   };
 
   // ---- この技を今使えるか ----
@@ -189,13 +237,16 @@
     if (mid === 'noretreat' && (m.vol || []).includes('noretreat')) return ng('もう使っている');
     if (mv.cat === 'Status' && (m.vol || []).includes('taunt')) return ng('ちょうはつで変化技が出せない');
     if ((m.vol || []).includes('torment') && m.last_move === mid) return ng('いちゃもんで同じ技を続けて出せない');
-    if ((m.vol || []).includes('disable') && m.last_move === mid) return ng('かなしばりで出せない');
+    if ((m.vol || []).includes('disable') && (m.disableMove || m.last_move) === mid) return ng('かなしばりで出せない');
     if (fx.sound && (m.vol || []).includes('throatchop')) return ng('じごくづきで音の技が出せない');
     if ((m.vol || []).includes('healblock') && (mv.flags || []).includes('heal')) return ng('かいふくふうじで、回復する技(吸収技も)が出せない');
-    if (B && B.gravity && ['fly', 'bounce', 'highjumpkick', 'axekick', 'magnetrise', 'telekinesis'].includes(mid)) return ng('じゅうりょくで使えない');
+    if (B && B.gravity && (mv.flags || []).includes('gravity')) return ng('じゅうりょくで使えない');
+    if (mv.cat === 'Status' && this.item(side, m) === 'assaultvest') return ng('とつげきチョッキで変化技が出せない');
     // 相手の特性・場で、相手に向けた技が出せない・効かない(分かっている特性だけ。かたやぶりなどは特性を無視する)
     const notes = [];
-    if (foe && foe.hp > 0 && FOE_TARGET.has(mv.target)) {
+    // ゴーストタイプでない のろいは、自分に使う技
+    const selfCurse = mid === 'curse' && !this.types(m).includes('Ghost');
+    if (foe && foe.hp > 0 && FOE_TARGET.has(mv.target) && !selfCurse) {
       const fs = side === 'me' ? 'op' : 'me', fab = this.ab(fs, foe), brk = BREAK_AB.has(this.ab(side, m));
       if (this.priority(side, m, mid, B) > 0) {
         if (B && B.terrain === 'psychicterrain' && this.grounded(fs, foe, B)) return ng('サイコフィールドで、地面にいる相手には先制技が出せない');
@@ -225,6 +276,16 @@
     if (mid === 'leechseed' && foe && this.types(foe).includes('Grass')) notes.push('くさタイプには効かない');
     return {ok: true, note: notes.join('・')};
   };
+  // 1つの技に固定されているか: 溜め・あばれる → こだわり → アンコール。{move, why('charge'/'rampage'/'choice'/'encore'), item} か null
+  // こだわりは「その持ち物を持ってから出した技」に固定(トリックで受け取った直後は、次に技を出すまで固定されない: choiceFree)
+  P.lockedMove = function (side, m) {
+    if (!m) return null;
+    if (m.lock) return {move: m.lock.move, why: m.lock.charge ? 'charge' : 'rampage'};
+    const it = this.item(side, m);
+    if (CHOICE.has(it) && m.last_move && m.last_move !== 'struggle' && !m.choiceFree) return {move: m.last_move, why: 'choice', item: it};
+    if ((m.vol || []).includes('encore') && (m.encoreMove || m.last_move)) return {move: m.encoreMove || m.last_move, why: 'encore'};
+    return null;
+  };
   // 技の優先度(はやてのつばさは満タンのときひこう技+1、いたずらごころは変化技+1、ヒーリングシフトは回復技+3、グラススライダーはグラスフィールドで+1)
   P.priority = function (side, m, mid, B) {
     const mv = this.mv(mid); if (!mv) return 0;
@@ -241,8 +302,13 @@
   P.weatherTurns = function (side, m, w) { return m && ROCK[w] && this.item(side, m) === ROCK[w] ? 8 : 5; };
   // 天気・フィールド・壁などが「何ターン目まで続くか」(そのターンの終わりで消える)。Showdownと同じ数え方:
   // ターン R の中で始まった n ターンのものは、R〜R+n-1 ターン目まで続く(ターンの結果を入れているあいだは B.turn がもう次の数なので R = B.turn - 1)。
+  // 長く続く持ち物(ひかりのねんど・しめったいわ など)を持っているか分からない相手が始めたものは B.longBy に残しておく(続いていたら、結果の画面で直せるように)
   // B.durV がない(前の版で始めた対戦)は前の数え方のまま
   P.untilOf = function (B, n) { if (!B) return n; if (!B.durV) return B.turn + n; const R = B.resolving ? B.turn - 1 : B.turn; return R + n - 1; };
+  P.longMark = function (B, key, side, m, it) {
+    const i = side === 'op' && m && !m.item && !m.itemGone && B.op && B.op.mons ? B.op.mons.indexOf(m) : -1;
+    B.longBy = Object.assign({}, B.longBy, {[key]: i >= 0 && this.D.items && this.D.items[it] ? {i, it} : null});
+  };
   // タイプを受けて無効にする特性。ab: 分かっている特性(なければ種族の特性の候補から、その技を受けうるもの)
   P.absorbOf = function (side, m, type) {
     const ab = this.ab(side, m);
@@ -256,6 +322,7 @@
     if (!fx.charge) return false;
     if (m.lock && m.lock.charge && m.lock.move === mid) return false;
     if (CHARGE_INSTANT[mid] && WEATHER[B.weather] === CHARGE_INSTANT[mid]) return false;
+    if (CHARGE_INSTANT[mid] === 'sunnyday' && this.ab(side, m) === 'megasol') return false; // メガソーラー(メガメガニウム): いつでも はれのように すぐ出る
     if (this.item(side, m) === 'powerherb') return false;
     return true;
   };
@@ -271,16 +338,26 @@
     if (st === 'par' && mid === 'thunderwave' && t.includes('Ground')) return true;
     if ((st === 'psn' || st === 'tox') && (t.includes('Poison') || t.includes('Steel')) && srcAb !== 'corrosion') return true;
     if (st === 'frz' && t.includes('Ice')) return true;
+    // はれのあいだは こおらない(ばんのうがさを持っていれば関係なし)
+    const sun = B && B.weather === 'sunnyday' && this.item(side, m) !== 'utilityumbrella';
+    if (st === 'frz' && sun) return true;
+    if (ab === 'leafguard' && sun) return true;
+    if (ab === 'flowerveil' && t.includes('Grass')) return true;
     if (mid && this.fx(mid).powder && (t.includes('Grass') || ab === 'overcoat' || this.item(side, m) === 'safetygoggles')) return true;
     if (ab && (STATUS_IMMUNE_AB[st] || []).includes(ab)) return true;
     if (ab === 'purifyingsalt' || ab === 'comatose') return true;
     if (ab === 'goodasgold' && mid && (this.mv(mid) || {}).cat === 'Status') return true;
-    if (B && this.grounded(side, m)) {
+    if (B && this.grounded(side, m, B)) {
       if (B.terrain === 'mistyterrain') return true;
       if (st === 'slp' && B.terrain === 'electricterrain') return true;
     }
-    if (B && B[side] && B[side].conds && B[side].conds.safeguard) return true;
+    if (B && B[side] && B[side].conds && B[side].conds.safeguard && srcAb !== 'infiltrator') return true;
     return false;
+  };
+  // きんちょうかん・じんばいったい の相手がいるあいだは、きのみを食べられない
+  P.noEat = function (side, B) {
+    const fs = side === 'me' ? 'op' : 'me', Q = B && B[fs], f = Q && Q.mons && Q.active != null ? Q.mons[Q.active] : null;
+    return !!(f && f.hp > 0 && UNNERVE.has(this.ab(fs, f)));
   };
   P.setStatus = function (side, m, st, mid, B, who, srcAb) {
     if (this.statusBlocked(st, side, m, mid, B, srcAb)) return false;
@@ -289,9 +366,66 @@
     if (st === 'slp') { m.slpN = 0; m.slpMax = 3; m.slpMin = mid === 'rest' ? 3 : 2; }
     if (st === 'tox') m.toxN = 0;
     this.log(`${who}が${ST[st]}になった`);
-    // ラムのみ
-    if (this.item(side, m) === 'lumberry') { m.status = null; this.useItem(side, m, `${who}のラムのみで治った`); }
+    // ラムのみ・カゴのみ・クラボのみ など
+    const bi = this.item(side, m);
+    if (CURE_BERRY[bi] && CURE_BERRY[bi].includes(st) && !this.noEat(side, B)) { m.status = null; this.useItem(side, m, `${who}の${BERRY_JA[bi]}で治った`); }
     return true;
+  };
+  // 状態変化(ちょうはつ・アンコール・あくび など)にする。続くターンの数え方もここで決める
+  // 数え方(Showdownと同じ): ちょうはつ・アンコールは3ターン、かなしばりは4ターン。そのターンにもう動いていたら、もう1ターン長い
+  P.startVol = function (side, m, v, B, midMove) {
+    m.vol = m.vol || []; if (m.vol.includes(v)) return false;
+    m.vol.push(v);
+    if (v === 'yawn') m.yawnN = 0;
+    if (v === 'confusion') m.confN = 0;
+    if (v === 'healblock') m.hbN = 0;
+    if (v === 'throatchop') m.throatchopN = 0;
+    if (v === 'taunt' || v === 'encore' || v === 'disable') m[v + 'N'] = !midMove && m.movedTurn != null && B && m.movedTurn === B.turn ? -1 : 0;
+    if (v === 'encore') m.encoreMove = m.last_move || null;
+    if (v === 'disable') m.disableMove = m.last_move || null;
+    if (v === 'substitute') { m.vol = m.vol.filter(x => x !== 'partiallytrapped'); m.subHP = 0.25; } // みがわりを出すと、しめつけ・うずしおなどは解ける。みがわりのHPは最大HPの1/4
+    if (v === 'octolock' && !m.vol.includes('trapped')) m.vol.push('trapped');
+    if (v === 'noretreat' && !m.vol.includes('trapped')) m.vol.push('trapped');
+    return true;
+  };
+  // 状態変化にならないか(こんらん・あくび・ちょうはつ など。分かっている特性・場だけ)
+  P.volBlocked = function (v, side, m, mid, B, srcAb) {
+    if (!m || m.hp <= 0 || (m.vol || []).includes(v)) return true;
+    const ab = this.ab(side, m), t = this.types(m), gr = B ? this.grounded(side, m, B) : false;
+    const guard = !!(B && B[side] && B[side].conds && B[side].conds.safeguard) && srcAb !== 'infiltrator';
+    if (v === 'leechseed' && t.includes('Grass')) return true;
+    if (v === 'confusion' && (ab === 'owntempo' || guard || (gr && B.terrain === 'mistyterrain'))) return true;
+    if (v === 'yawn') {
+      if (m.status || guard || ab === 'insomnia' || ab === 'vitalspirit' || ab === 'sweetveil' || ab === 'comatose' || ab === 'purifyingsalt') return true;
+      if (ab === 'leafguard' && B && B.weather === 'sunnyday') return true;
+      if (ab === 'flowerveil' && t.includes('Grass')) return true;
+      if (gr && (B.terrain === 'electricterrain' || B.terrain === 'mistyterrain')) return true;
+    }
+    if ((v === 'taunt' || v === 'attract') && ab === 'oblivious') return true;
+    if (MENTAL.has(v) && ab === 'aromaveil') return true;
+    if ((v === 'encore' || v === 'disable') && !m.last_move) return true;
+    if (v === 'encore' && ((this.mv(m.last_move) || {}).flags || []).includes('failencore')) return true;
+    return false;
+  };
+  // 相手に向けた変化技が、相手に効かないと分かっているか(みがわり・おうごんのからだ・いたずらごころとあくタイプ・ぼうおん・こなの技 など)
+  // 返り値: 効かない理由('' なら効く)。マジックミラーは 'magicbounce'(跳ね返る)
+  P.statusFails = function (side, mid, user, foe, B) {
+    const mv = this.mv(mid), fx = this.fx(mid); if (!mv || mv.cat !== 'Status') return '';
+    const fs = side === 'me' ? 'op' : 'me', fl0 = mv.flags || [], uab = this.ab(side, user), brk = BREAK_AB.has(uab);
+    const toFoe = FOE_TARGET.has(mv.target) && !(mid === 'curse' && !this.types(user).includes('Ghost'));
+    if (!foe || foe.hp <= 0 || !(toFoe || mv.target === 'foeSide')) return '';
+    const fab = this.ab(fs, foe);
+    if (toFoe) {
+      if (uab === 'prankster' && this.types(foe).includes('Dark')) return 'あくタイプには いたずらごころの変化技が効かない';
+      if (!brk && fab === 'goodasgold') return 'おうごんのからだ';
+    }
+    if (!brk && fab === 'magicbounce' && fl0.includes('reflectable')) return 'magicbounce';
+    if (!toFoe) return '';
+    if ((foe.vol || []).includes('substitute') && !fx.sound && !fl0.includes('bypasssub') && uab !== 'infiltrator') return 'みがわり';
+    if (!brk && fab === 'soundproof' && fx.sound) return 'ぼうおん';
+    if (!brk && fab === 'bulletproof' && fx.bullet) return 'ぼうだん';
+    if (fx.powder && (this.types(foe).includes('Grass') || (fab === 'overcoat' && !brk) || this.item(fs, foe) === 'safetygoggles')) return 'こなの技が効かない';
+    return '';
   };
   P.useItem = function (side, m, text) {
     if (/berry$/.test(this.item(side, m) || '')) m.ateBerry = true;
@@ -307,7 +441,6 @@
     let ch = Object.assign({}, b);
     if (ab === 'contrary') for (const k in ch) ch[k] = -ch[k];
     if (ab === 'simple') for (const k in ch) ch[k] *= 2;
-    let dropped = false;
     if (byFoe) {
       const neg = Object.keys(ch).filter(k => ch[k] < 0);
       if (neg.length && (DROP_BLOCK.has(ab) || this.item(side, m) === 'clearamulet')) { neg.forEach(k => delete ch[k]); out.push(`${who}は能力が下がらない`); }
@@ -318,57 +451,122 @@
       }
     }
     for (const [k, v] of Object.entries(ch)) {
-      if (!BOOST_KEYS.includes(k) || !v) continue;
+      if (!ALL_BOOST.includes(k) || !v) continue;
       const before = m.boosts[k] || 0, after = Math.max(-6, Math.min(6, before + v));
       if (after === before) continue;
       m.boosts[k] = after;
       out.push(`${who}の${BN[k]}${after - before > 0 ? '+' : ''}${after - before}`);
       if (after < before) {
-        dropped = true; m.droppedTurn = B ? B.turn : 0;
+        m.droppedTurn = B ? B.turn : 0;
         // まけんき・かちき: 下げられた能力1つごとに+2(すてゼリフのように2つ下がると2回)
         if (byFoe && ab === 'defiant') out.push(...this.boost(side, m, {atk: 2}, false, who, B));
         if (byFoe && ab === 'competitive') out.push(...this.boost(side, m, {spa: 2}, false, who, B));
       }
     }
-    if (byFoe && dropped) {
-      if (this.item(side, m) === 'whiteherb') { for (const k of BOOST_KEYS) if ((m.boosts[k] || 0) < 0) m.boosts[k] = 0; this.useItem(side, m, `${who}のしろいハーブで元に戻った`); }
-    }
     return out;
+  };
+  // しろいハーブ: 技のあと・場に出たとき・ターンの終わりに、下がっている能力を1回だけ元に戻す(自分の技で下がったとき(からをやぶる・りゅうせいぐん など)も)
+  P.herb = function (side, m, who) {
+    if (!m || m.hp <= 0 || this.item(side, m) !== 'whiteherb' || !ALL_BOOST.some(k => ((m.boosts || {})[k] || 0) < 0)) return [];
+    for (const k of ALL_BOOST) if ((m.boosts[k] || 0) < 0) m.boosts[k] = 0;
+    this.useItem(side, m, '');
+    return [`${who}のしろいハーブで下がった能力が元に戻った`];
+  };
+  // 〜シード(エレキシードなど): そのフィールドになると使う
+  P.seed = function (side, m, B, who) {
+    const it = m && m.hp > 0 ? this.item(side, m) : null, sd = SEED[it]; if (!sd || !B || B.terrain !== sd[0]) return [];
+    const out = this.boost(side, m, sd[1], false, who, B); this.useItem(side, m, '');
+    return [`${who}の${it === 'electricseed' ? 'エレキシード' : it === 'grassyseed' ? 'グラスシード' : it === 'mistyseed' ? 'ミストシード' : 'サイコシード'}`].concat(out);
   };
 
   // ---- 場に出たとき ----
-  P.onEntry = function (side, m, foe, B, mega, who, foeWho) {
-    const out = [], ab = this.ab(side, m), foeSide = side === 'me' ? 'op' : 'me';
+  // 設置技: ステルスロック・まきびし(それぞれ切り捨てて引く。1より少なければ1)・どくびし・ねばねばネット。Showdownと同じ量・同じ決まり。
+  // o: {mx: 最大HP, hp: 今のHP(実数), who}。返り値 {ev: [{k, d}], texts}。状態異常・能力変化・どくびしの吸収は、ここで入れる
+  P.hazards = function (side, m, B, o) {
+    const ev = [], texts = [], c = (B[side] || {}).conds || {}, mx = o.mx, ab = this.ab(side, m), t = this.types(m), who = o.who || '';
+    if (this.item(side, m) === 'heavydutyboots') return {ev, texts};
+    const gr = this.grounded(side, m, B); let hp = o.hp != null ? o.hp : m.hp * mx;
+    const hit = (k, x) => { if (ab === 'magicguard' || !(x > 0)) return; const d = -Math.max(1, fl(x)); ev.push({k, d}); hp += d; };
+    if (c.stealthrock) hit('stealthrock', mx * this.eff('Rock', t) / 8);
+    if (c.spikes && gr && hp > 0) hit('spikes', [0, 3, 4, 6][Math.min(3, c.spikes)] * mx / 24);
+    if (hp <= 0) return {ev, texts};
+    if (c.toxicspikes && gr) {
+      if (t.includes('Poison')) { delete c.toxicspikes; texts.push('どくびしを吸収'); }
+      else { const st = c.toxicspikes >= 2 ? 'tox' : 'psn'; if (!this.statusBlocked(st, side, m, null, B)) { this.setStatus(side, m, st, null, B, who); if (m.status) texts.push(ST[st]); } }
+    }
+    if (c.stickyweb && gr) texts.push(...this.boost(side, m, {spe: -1}, true, who, B, side === 'me' ? 'op' : 'me', o.foe));
+    return {ev, texts};
+  };
+  // 天気・フィールドを変える特性(あめふらし・すなおこし・エレキメイカー など)。ab: その特性(相手の特性が分からないときは、アプリが見込みで渡す)
+  // 返り値: {weather|terrain: 変わったもの, turns} か null
+  P.fieldAbility = function (side, m, ab, B) {
+    const r = {};
+    if (WEATHER_AB[ab] && (WEATHER[B.weather] || B.weather) !== WEATHER_AB[ab]) { const n = this.weatherTurns(side, m, WEATHER_AB[ab]); B.weather = r.weather = WEATHER_AB[ab]; B.weatherUntil = this.untilOf(B, n); r.turns = n; this.longMark(B, 'weather', side, m, ROCK[B.weather]); }
+    if (TERRAIN_AB[ab] && B.terrain !== TERRAIN_AB[ab]) { const n = this.item(side, m) === 'terrainextender' ? 8 : 5; B.terrain = r.terrain = TERRAIN_AB[ab]; B.terrainUntil = this.untilOf(B, n); r.turns = n; this.longMark(B, 'terrain', side, m, 'terrainextender'); }
+    return r.turns ? r : null;
+  };
+  // 場に出たときに起きることを全部(設置技 → 特性 → シード・しろいハーブ)。確かめの道具(calc_live.js)で使う。アプリ(turn.js)も同じ部品を同じ順で使う
+  P.entry = function (side, m, foe, B, o) {
+    const fs = side === 'me' ? 'op' : 'me', r = this.hazards(side, m, B, Object.assign({foe}, o));
+    const hp = r.ev.reduce((a, e) => a + e.d, o.hp); if (hp <= 0) { m.hp = 0; return r; }
+    this.fieldAbility(side, m, this.ab(side, m), B);
+    r.texts.push(...this.onEntry(side, m, foe, B, false, o.who, o.foeWho), ...this.afterEntry(side, m, foe, B, o.who, o.foeWho));
+    return r;
+  };
+  // 場に出たあと・フィールドが変わったあと: シードと しろいハーブ(両方の側)
+  P.afterEntry = function (side, m, foe, B, who, foeWho) {
+    const fs = side === 'me' ? 'op' : 'me';
+    return [].concat(this.seed(side, m, B, who), this.seed(fs, foe, B, foeWho), this.herb(side, m, who), this.herb(fs, foe, foeWho));
+  };
+  P.onEntry = function (side, m, foe, B, mega, who, foeWho, traced) {
+    const out = [], ab = traced || this.ab(side, m), foeSide = side === 'me' ? 'op' : 'me';
     if (!m || m.hp <= 0) return out;
     if (!mega && ab === 'intimidate' && foe && foe.hp > 0) {
       const fab = this.ab(foeSide, foe);
-      if (INTIM_IMMUNE.has(fab)) out.push(`${foeWho}は いかくを受けない`);
+      if ((foe.vol || []).includes('substitute')) out.push(`${foeWho}は みがわりで いかくを受けない`);
+      else if (INTIM_IMMUNE.has(fab)) out.push(`${foeWho}は いかくを受けない`);
       else if (fab === 'guarddog') out.push(...this.boost(foeSide, foe, {atk: 1}, false, foeWho, B));
       else {
-        out.push(...this.boost(foeSide, foe, {atk: -1}, true, foeWho, B, side, m));
-        if (fab === 'rattled') out.push(...this.boost(foeSide, foe, {spe: 1}, false, foeWho, B));
+        const a0 = (foe.boosts || {}).atk || 0; out.push(...this.boost(foeSide, foe, {atk: -1}, true, foeWho, B, side, m));
+        if (fab === 'rattled' && ((foe.boosts || {}).atk || 0) !== a0) out.push(...this.boost(foeSide, foe, {spe: 1}, false, foeWho, B));
         if (this.item(foeSide, foe) === 'adrenalineorb') { out.push(...this.boost(foeSide, foe, {spe: 1}, false, foeWho, B)); this.useItem(foeSide, foe, ''); }
       }
     }
-    if (!mega && ab === 'download' && foe) {
-      const fs = this.D.species[foe.species]; if (fs) out.push(...this.boost(side, m, fs.bs.def < fs.bs.spd ? {atk: 1} : {spa: 1}, false, who, B));
+    if (!mega && ab === 'download' && foe && foe.hp > 0) {
+      // ダウンロード: 相手の ぼうぎょ・とくぼうの実数値(能力変化も入れる)をくらべる。実数値が分からないときは種族値で
+      const st = (this.h.statsOf && this.h.statsOf(foeSide, foe)) || (this.D.species[foe.species] || {}).bs, bo = foe.boosts || {}, v = k => { const b = bo[k] || 0; return fl(b >= 0 ? st[k] * (2 + b) / 2 : st[k] * 2 / (2 - b)); };
+      if (st) out.push(...this.boost(side, m, v('def') < v('spd') ? {atk: 1} : {spa: 1}, false, who, B));
     }
     // トレース: 出たときに相手の特性をうつす(相手の特性が分かっているとき。うつせない特性は除く)
     if (!mega && ab === 'trace' && foe && foe.hp > 0) {
       const fab = this.ab(foeSide, foe);
-      if (fab && !NO_TRACE.has(fab)) { m.abilityNow = fab; out.push(`${who}は トレースで${foeWho}の特性をうつした`); }
+      // うつした特性(いかく・ひでり など)も、その場で働く
+      if (fab && !NO_TRACE.has(fab)) { m.abilityNow = fab; out.push(`${who}は トレースで${foeWho}の特性をうつした`); this.fieldAbility(side, m, fab, B); out.push(...this.onEntry(side, m, foe, B, false, who, foeWho, fab)); return out; }
     }
+    // かんろなミツ(カミツオロチ): 対戦で1回だけ、相手の回避率を1段階下げる
+    if (!mega && ab === 'supersweetsyrup' && !m.syrupUsed && foe && foe.hp > 0) { m.syrupUsed = true; if (!(foe.vol || []).includes('substitute')) out.push(...this.boost(foeSide, foe, {evasion: -1}, true, foeWho, B, side, m)); }
+    // バリアフリー: おたがいの壁をなくす
+    if (ab === 'screencleaner') { let n = 0; for (const sd of ['me', 'op']) for (const k of ['reflect', 'lightscreen', 'auroraveil']) if (B[sd] && B[sd].conds && B[sd].conds[k]) { delete B[sd].conds[k]; n++; } if (n) out.push('バリアフリーで 壁がなくなった'); }
     // かわりもの(メタモン): 出てきたとき、相手の姿にへんしんする(タイプ・特性・HP以外の能力値・能力変化をうつす。HPは自分のまま)
-    if (!mega && ab === 'imposter' && foe && foe.hp > 0 && !foe.transformInto && !(foe.vol || []).includes('substitute')) {
-      m.transformInto = foe.species; m.typesNow = this.types(foe).slice(); m.boosts = Object.assign({}, foe.boosts || {});
-      m.abilityNow = this.ab(foeSide, foe) || null; m.tfFrom = foeSide;
-      out.push(`${who}は かわりもので ${(this.D.species[foe.species] || {}).ja || foe.species}にへんしんした`);
-    }
+    if (!mega && ab === 'imposter') { const t = this.transform(side, m, foe, B, who, foeWho, 'かわりもので '); if (t) { out.push(...t); return out; } }
     if (!mega && ab === 'intrepidsword') out.push(...this.boost(side, m, {atk: 1}, false, who, B));
     // スペシャルオーダー(メガシャリタツ): メガシンカしたとき・場に出たときに とくこう+1
     if (ab === 'specialorder') out.push(...this.boost(side, m, {spa: 1}, false, who, B));
     if (!mega && ab === 'dauntlessshield') out.push(...this.boost(side, m, {def: 1}, false, who, B));
     return out;
+  };
+  // へんしん(技・かわりもの): できなければ null
+  P.transform = function (side, m, foe, B, who, foeWho, by) {
+    const out = [], foeSide = side === 'me' ? 'op' : 'me';
+    if (foe && foe.hp > 0 && !foe.transformInto && !m.transformInto && !(foe.vol || []).includes('substitute')) {
+      m.transformInto = foe.species; m.typesNow = this.types(foe).slice(); m.boosts = Object.assign({}, foe.boosts || {});
+      m.abilityNow = this.ab(foeSide, foe) || (this.h.guessAbility ? this.h.guessAbility(foeSide, foe) : null); m.tfFrom = foeSide;
+      out.push(`${who}は ${by || ''}${(this.D.species[foe.species] || {}).ja || foe.species}にへんしんした`);
+      // うつした特性(いかく・ダウンロード・ひでり など)も、その場で働く
+      const fab = m.abilityNow; if (fab && fab !== 'imposter') { this.fieldAbility(side, m, fab, B); out.push(...this.onEntry(side, m, foe, B, false, who, foeWho, fab)); }
+      return out;
+    }
+    return null;
   };
 
   // ---- 技を使ったあと ----
@@ -382,13 +580,18 @@
     const status = mv.cat === 'Status';
     const mvType = this.moveType(side, user, mid, B) || mv.type;
     const subHit = r.sub !== undefined ? !!r.sub : this.hitsSub(side, user, foe, mid);
-    const hit = !!r.hit;
+    let hit = !!r.hit;
+    const uab = this.ab(side, user), brk = BREAK_AB.has(uab), end = () => { this.afterUse(side, user, foeSide, foe, B, who, foeWho, T); return res; };
+    // マジックミラーで跳ね返された技: 使った側・受けた側を入れ替えて効果を入れる(技の回数などは数えない)
+    if (r.bounced) return this.moveEffects(side, mid, r, B, ctx, {T, res, mv, fx, foeSide, user, foe, who, foeWho, status, mvType, subHit, hit, uab, brk, end});
     // ブレイブチャージ: 使った側は、次に動くまで 受けるダメージが2倍・相手の技が必ず当たる(次に動こうとしたときに消える)
     if ((user.vol || []).includes('glaiverush')) user.vol = user.vol.filter(v => v !== 'glaiverush');
+    // みちづれ: 次に動くまで続く。続けて使うと失敗する
+    if ((user.vol || []).includes('destinybond')) { user.vol = user.vol.filter(v => v !== 'destinybond'); if (mid === 'destinybond') hit = false; }
     if (mid === 'glaiverush' && hit && !r.charged) { user.vol = user.vol || []; user.vol.push('glaiverush'); }
     // メトロノーム(持ち物): 同じ技を続けて出した回数(ほかの技を出すと1に戻る)
     user.metronomeN = user.last_move === mid && !r.charged ? (user.metronomeN || 1) + 1 : 1;
-    user.last_move = mid;
+    user.last_move = mid; user.choiceFree = false;
     // じゅうでん: でんき技を出すと消える(溜めている途中は消えない)
     if (!status && mvType === 'Electric' && !r.charged && (user.vol || []).includes('charge')) user.vol = user.vol.filter(v => v !== 'charge');
     // ばけのかわ(ミミッキュ): 攻撃を1回受けると はがれる(交代しても戻らない)。かたやぶりなどは はがさずにダメージを与える
@@ -414,10 +617,11 @@
     if (fx.recharge && hit) user.recharge = true;
     if (fx.selfVol === 'lockedmove') {
       // あばれる系: 2〜3ターン同じ技。2回目のあとは、3回目に続くかを結果の画面で選んでもらう
-      if (!user.lock) user.lock = {move: mid, n: 1};
+      // 1回目が当たらなければ あばれない。2回目・3回目が当たらなければ そこで終わる(2回目は こんらんすることも しないこともある。r.fatigue: 結果の画面で選んだもの)
+      if (!user.lock) { if (hit) user.lock = {move: mid, n: 1}; }
       else {
         user.lock.n += 1;
-        if (user.lock.n >= 3 || !r.continueLock) { user.lock = null; if (!(user.vol || []).includes('confusion')) { user.vol.push('confusion'); T.push(`${who}は つかれはててこんらんした`); } }
+        if (user.lock.n >= 3 || !hit || !r.continueLock) this.endRampage(side, user, r.fatigue != null ? r.fatigue : hit || user.lock.n >= 3, B, who, T);
       }
     }
     if (mid === 'stockpile') user.stockpile = Math.min(3, (user.stockpile || 0) + 1);
@@ -426,6 +630,26 @@
       // 技を受けて無効にする特性(もらいび・ちょすい・ひらいしん・そうしょく・ふゆうなど)。
       // 特性が分からないときは、その特性を持ちうる種族で、外れない技で、相手がまもる・隠れるをしていなかったときだけ(r.blocked: 相手が防いだ・外れた)
       // (特性が分かっているときは、命中に関係なく吸収される。Showdownでは命中の判定より先に吸収が決まる)
+      if (!this.absorb(side, user, foeSide, foe, mid, mvType, r, B, foeWho, T) && fx.crash) T.push(`${who}は外れて自分がダメージを受けた`);
+      return end();
+    }
+    // 変化技: 相手に効かないと分かっているとき・跳ね返されるとき・技のタイプを吸収する特性(もらいびに おにび、そうしょくに やどりぎ など)
+    if (status && hit) {
+      const why = this.statusFails(side, mid, user, foe, B);
+      if (why === 'magicbounce') {
+        T.push(`${foeWho}の マジックミラーで跳ね返された`);
+        const q = this.afterMove(foeSide, mid, {hit: true, bounced: true}, B, {user: foe, foe: user, who: foeWho, foeWho: who, condName: ctx.condName}); T.push(...q.texts);
+        return end();
+      }
+      if (why) { T.push(`${foeWho}には効かなかった(${why})`); hit = false; }
+      else if (foe && foe.hp > 0 && FOE_TARGET.has(mv.target) && mvType !== 'Ground' && !(mid === 'curse' && !this.types(user).includes('Ghost')) && this.ab(foeSide, foe) && this.absorb(side, user, foeSide, foe, mid, mvType, r, B, foeWho, T)) hit = false;
+    }
+    if (!hit && status) { user.lastFailed = true; return end(); }
+    return this.moveEffects(side, mid, r, B, ctx, {T, res, mv, fx, foeSide, user, foe, who, foeWho, status, mvType, subHit, hit, uab, brk, end});
+  };
+  // 技のタイプを受けて無効にする特性(もらいび・ちょすい・ひらいしん・そうしょく・ふゆうなど)。働いたら true
+  P.absorb = function (side, user, foeSide, foe, mid, mvType, r, B, foeWho, T) {
+    const mv = this.mv(mid);
       const knownAb = !!(foe && this.ab(foeSide, foe));
       const sure = (knownAb || mv.acc === true || mv.acc >= 100) && !r.blocked && foe && foe.hp > 0 && FOE_TARGET.has(mv.target) && !BREAK_AB.has(this.ab(side, user));
       if (mvType === 'Fire' && sure && !(foe.vol || []).includes('flashfire')) {
@@ -433,22 +657,61 @@
         if (fab === 'flashfire' || (!fab && sab.includes('flashfire'))) {
           if (!fab && foeSide === 'op') foe.ability = 'flashfire';
           foe.vol = foe.vol || []; foe.vol.push('flashfire');
-          T.push(`${foeWho}の もらいびが発動した(ほのお技が1.5倍)`);
+          T.push(`${foeWho}の もらいびが発動した(ほのお技が1.5倍)`); return true;
         }
       }
+      if (mvType === 'Fire' && sure && this.ab(foeSide, foe) === 'flashfire') return true;
       const abz = sure && this.eff(mvType, this.types(foe)) > 0 ? this.absorbOf(foeSide, foe, mvType) : null;
       if (abz && !(abz.id === 'levitate' && this.item(foeSide, foe) === 'airballoon')) {
         if (abz.guess && foeSide === 'op') { foe.ability = abz.id; T.push(`${foeWho}の特性は ${abz.ja}`); }
         if (abz.b) T.push(...this.boost(foeSide, foe, abz.b, false, foeWho, B));
+        return true;
       }
-      if (fx.crash) T.push(`${who}は外れて自分がダメージを受けた`); return res;
-    }
-    if (!hit && status) return res;
+    return false;
+  };
+  // あばれるのが終わる: しばりが解けて、(conf なら)つかれはてて こんらんする
+  P.endRampage = function (side, m, conf, B, who, T) {
+    m.lock = null;
+    if (conf && !this.volBlocked('confusion', side, m, null, B, 'infiltrator')) { this.startVol(side, m, 'confusion', B); T.push(`${who}は つかれはててこんらんした`); this.cureConfusion(side, m, who, B); }
+  };
+  // 技を選んで動こうとしたとき: こんらんは2〜5ターン(動こうとした回数)で解けるので、5回目には必ず解ける。done: 結果の画面で「解けた」を押した
+  P.confTurn = function (m, done) {
+    if (!m || !(m.vol || []).includes('confusion')) return false;
+    m.confN = (m.confN || 0) + 1;
+    if (!done && m.confN < 5) return false;
+    m.vol = m.vol.filter(v => v !== 'confusion'); m.confN = 0; return true;
+  };
+  // 使っても失敗すると分かっている変化技か(もうみがわりがある・HPが足りない・ゆきでないオーロラベール・満タンのねむる など)。理由('' なら失敗しない)
+  // turnsIn: そのターンに場に出て何ターン目か。相手のHPは%でしか分からないので、ぎりぎりのときは「成功した」とみなす
+  P.willFail = function (side, mid, m, foe, B, turnsIn) {
+    const mv = this.mv(mid); if (!mv || mv.cat !== 'Status' || !m) return '';
+    if (m.hp >= 1 && (mv.target === 'self' || mv.target === 'allies') && (this.fx(mid).heal || SUN_HEAL.has(mid) || mid === 'shoreup')) return 'HPが満タン';
+    if (mid === 'wish' && B && B[side] && B[side].wish) return 'もう ねがいごとをしている';
+    const u = Object.assign({}, m, {lock: null, recharge: false, turns_in: turnsIn || 1, vol: (m.vol || []).filter(v => !['taunt', 'torment', 'disable', 'healblock', 'throatchop'].includes(v))});
+    if (side === 'op' && m.hp < 1) u.hp = Math.min(0.999, m.hp + 0.006);
+    const r = this.check(mid, side, u, foe, B); return r.ok ? '' : r.why;
+  };
+  // 技を出せなかったとき(ねむり・まひ・ひるみ など): 溜めている技・あばれる技は、そこで終わる
+  P.cantAct = function (side, m, B, who, fatigue) {
+    const T = []; if (!m || !m.lock) return T;
+    if (m.lock.charge || m.status === 'slp') m.lock = null;
+    else this.endRampage(side, m, fatigue != null ? fatigue : (m.lock.n || 1) >= 2, B, who, T);
+    return T;
+  };
+  // 技のあと: しろいハーブ・シード(おたがい)
+  P.afterUse = function (side, user, foeSide, foe, B, who, foeWho, T) {
+    T.push(...this.seed(side, user, B, who), ...this.seed(foeSide, foe, B, foeWho), ...this.herb(side, user, who), ...this.herb(foeSide, foe, foeWho));
+  };
+  // 当たった技の効果(afterMove の続き)
+  P.moveEffects = function (side, mid, r, B, ctx, X) {
+    const {T, res, mv, fx, foeSide, user, foe, who, foeWho, status, mvType, subHit, hit, uab, brk, end} = X;
+    // ノーマルジュエル: ノーマルタイプの攻撃技を当てると使う(なくなる)
+    if (!status && hit && mvType === 'Normal' && this.item(side, user) === 'normalgem') this.useItem(side, user, `${who}の ノーマルジュエルを使った`);
     // 能力変化: 変化技の主な効果
     if (mv.boosts) {
       if (mv.target === 'self' || mv.target === 'allySide' || mv.target === 'allies' || mv.target === 'adjacentAllyOrSelf') {
         let b = mv.boosts;
-        if (mid === 'growth' && WEATHER[B.weather] === 'sunnyday') b = {atk: 2, spa: 2};
+        if (mid === 'growth' && (WEATHER[B.weather] === 'sunnyday' || uab === 'megasol')) b = {atk: 2, spa: 2};
         T.push(...this.boost(side, user, b, false, who, B));
       } else if (foe) T.push(...this.boost(foeSide, foe, mv.boosts, true, foeWho, B, side, user));
     }
@@ -459,89 +722,114 @@
     if (ex && ex.koSelf && r.ko) T.push(...this.boost(side, user, ex.koSelf, false, who, B));
     if (mid === 'curse' && !this.types(user).includes('Ghost')) T.push(...this.boost(side, user, {spe: -1, atk: 1, def: 1}, false, who, B));
     if (mid === 'bellydrum') { const d = 6 - (user.boosts.atk || 0); T.push(...this.boost(side, user, {atk: d}, false, who, B)); }
+    if (mid === 'perishsong') { for (const [sd, x] of [[side, user], [foeSide, foe]]) if (x && x.hp > 0 && !(x.vol || []).includes('perishsong') && (x === user || this.ab(sd, x) !== 'soundproof')) { x.vol = (x.vol || []).concat('perishsong'); x.perishN = 0; } T.push('ほろびのうた(3ターン後に たおれる)'); }
     if (mid === 'haze') { for (const x of [user, foe]) if (x) x.boosts = {}; T.push('おたがいの能力変化が元に戻った'); }
     if (mid === 'clearsmog' && foe) { foe.boosts = {}; T.push(`${foeWho}の能力変化が元に戻った`); }
-    if (mid === 'topsyturvy' && foe) { for (const k of BOOST_KEYS) if (foe.boosts[k]) foe.boosts[k] = -foe.boosts[k]; T.push(`${foeWho}の能力変化が逆になった`); }
+    if (mid === 'topsyturvy' && foe) { for (const k of ALL_BOOST) if (foe.boosts[k]) foe.boosts[k] = -foe.boosts[k]; T.push(`${foeWho}の能力変化が逆になった`); }
     if (mid === 'psychup' && foe) { user.boosts = Object.assign({}, foe.boosts); T.push(`${who}は${foeWho}の能力変化をコピーした`); }
     if (mid === 'powerswap' && foe) { for (const k of ['atk', 'spa']) { const a = user.boosts[k] || 0; user.boosts[k] = foe.boosts[k] || 0; foe.boosts[k] = a; } T.push('こうげき・とくこうの変化を入れ替えた'); }
     if (mid === 'guardswap' && foe) { for (const k of ['def', 'spd']) { const a = user.boosts[k] || 0; user.boosts[k] = foe.boosts[k] || 0; foe.boosts[k] = a; } T.push('ぼうぎょ・とくぼうの変化を入れ替えた'); }
     // 必ず起きる追加効果(100%)と、起きた追加効果
-    (fx.sec || []).forEach((s, i) => {
+    // ちからずく: 追加効果が起きない。りんぷん・おんみつマント: 相手への追加効果が起きない
+    const shield = foe && ((this.ab(foeSide, foe) === 'shielddust' && !brk) || this.item(foeSide, foe) === 'covertcloak');
+    this.secOf(mid).forEach((s, i) => {
       if (s.c < 100 && !(r.chances || []).includes(i)) return;
+      if (uab === 'sheerforce') return;
       if (s.sb) T.push(...this.boost(side, user, s.sb, false, who, B));
-      if (subHit) return;
+      if (subHit || shield) return;
       if (s.b && foe && foe.hp > 0) T.push(...this.boost(foeSide, foe, s.b, true, foeWho, B, side, user));
-      if (s.st && foe && foe.hp > 0) { if (this.setStatus(foeSide, foe, s.st, mid, B, foeWho, this.ab(side, user))) { /* 文は setStatus が残す */ } }
-      if (s.v && s.v !== 'flinch' && foe && foe.hp > 0 && !(foe.vol || []).includes(s.v)) {
-        foe.vol.push(s.v); T.push(`${foeWho}は${VN[s.v] || s.v}状態になった`);
+      if (s.st) this.inflict(foeSide, foe, s.st, mid, B, foeWho, side, user, who);
+      // うたかたのアリア: 当たった相手の やけどを治す
+      if (s.v === 'sparklingaria') { if (foe && foe.hp > 0 && foe.status === 'brn') { foe.status = null; T.push(`${foeWho}の やけどが治った`); } return; }
+      if (s.v && s.v !== 'flinch' && foe && foe.hp > 0 && !this.volBlocked(s.v, foeSide, foe, mid, B, uab)) {
+        // メンタルハーブ: サイコノイズの かいふくふうじ も治す
+        if (MENTAL.has(s.v) && this.item(foeSide, foe) === 'mentalherb') { this.useItem(foeSide, foe, `${foeWho}のメンタルハーブで治った`); return; }
         // サイコノイズのかいふくふうじは2ターン(使われたターンと次のターン)
-        if (s.v === 'healblock') foe.hbN = 0;
+        this.startVol(foeSide, foe, s.v, B); T.push(`${foeWho}は${VN[s.v] || s.v}状態になった`);
         if (s.v === 'partiallytrapped') this.startTrap(side, user, foe);
+        this.cureConfusion(foeSide, foe, foeWho, B);
       }
     });
+    // こおっている相手に ほのお技・ねっとう などを当てると、こおりが溶ける
+    if (!status && hit && !subHit && foe && foe.hp > 0 && foe.status === 'frz' && (mvType === 'Fire' || THAW.has(mid))) { foe.status = null; T.push(`${foeWho}の こおりが溶けた`); }
+    // スパイシースプレー(メガスコヴィラン): 攻撃を受けると、使った側が やけどになる
+    if (!status && hit && !subHit && foe && this.ab(foeSide, foe) === 'spicyspray') this.setStatus(side, user, 'brn', null, B, who);
+    if (mid === 'transform') T.push(...(this.transform(side, user, foe, B, who, foeWho, '') || ['へんしんは失敗した']));
+    if (mid === 'wish' && B[side] && !B[side].wish) { const mx = this.h.maxHP ? this.h.maxHP(side, user) : 0; B[side].wish = {until: (B.resolving ? B.turn - 1 : B.turn) + 1, amt: fl(mx / 2)}; T.push(`ねがいごと: 次のターンの終わりに ${who}の場のポケモンが回復する`); }
+    // いやしのすず: 自分の側の全員の状態異常が治る
+    if (mid === 'healbell') { const all = (B[side] && B[side].mons) || []; for (const x of new Set([user].concat(all))) if (x && x.status && x.hp > 0 && (x === user || !['soundproof', 'goodasgold'].includes(this.ab(side, x)))) x.status = null; T.push(`${who}の側の状態異常が治った`); }
     // 変化技の状態異常・状態変化
-    if (status && mv.status && foe) this.setStatus(foeSide, foe, mv.status, mid, B, foeWho, this.ab(side, user));
-    if (mid === 'rest') { user.status = 'slp'; user.slpN = 0; user.slpMin = 3; user.slpMax = 3; T.push(`${who}はねむってHPが回復した(2ターン ねむる)`);
+    if (status && mv.status && foe) this.inflict(foeSide, foe, mv.status, mid, B, foeWho, side, user, who);
+    if (mid === 'rest' && (r.hp0 != null ? r.hp0 : user.hp) >= 1 && r.hp0 != null) T.push(`${who}のHPが満タンで失敗`);
+    else if (mid === 'rest') { user.status = 'slp'; user.slpN = 0; user.slpMin = 3; user.slpMax = 3; T.push(`${who}はねむってHPが回復した(2ターン ねむる)`);
       // カゴのみ・ラムのみ: すぐに目を覚ます
-      const bi = this.item(side, user); if (bi === 'chestoberry' || bi === 'lumberry') { user.status = null; this.useItem(side, user, ''); T.push(`${who}は${bi === 'chestoberry' ? 'カゴのみ' : 'ラムのみ'}で目を覚ました`); } }
+      const bi = this.item(side, user); if ((bi === 'chestoberry' || bi === 'lumberry') && !this.noEat(side, B)) { user.status = null; this.useItem(side, user, ''); T.push(`${who}は${bi === 'chestoberry' ? 'カゴのみ' : 'ラムのみ'}で目を覚ました`); } }
     if (TRAP_FOE.has(mid) && foe && foe.hp > 0 && !(foe.vol || []).includes('trapped') && hit && !subHit) { foe.vol.push('trapped'); T.push(`${foeWho}は逃げられなくなった`); }
     if (mid === 'jawlock' && hit && !subHit && foe && foe.hp > 0) { for (const x of [user, foe]) if (!(x.vol || []).includes('trapped')) x.vol.push('trapped'); T.push('おたがいに逃げられなくなった'); }
     if (mid === 'curse' && this.types(user).includes('Ghost') && foe && foe.hp > 0 && !(foe.vol || []).includes('curse')) { foe.vol.push('curse'); T.push(`${foeWho}は のろわれた`); }
-    if (mv.vol && mv.vol !== 'stockpile' && mid !== 'curse') {
+    if (mv.vol && mv.vol !== 'stockpile' && mid !== 'curse' && !(subHit && !status)) {
       const self = mv.target === 'self';
       const tgt = self ? user : foe, tSide = self ? side : foeSide;
       // メンタルハーブ: ちょうはつ・アンコール・いちゃもん・かなしばり・かいふくふうじ・メロメロを1回だけ治す
       if (!self && tgt && tgt.hp > 0 && MENTAL.has(mv.vol) && this.item(tSide, tgt) === 'mentalherb') { this.useItem(tSide, tgt, `${foeWho}のメンタルハーブで治った`); T.push(`${foeWho}のメンタルハーブで${VN[mv.vol] || mv.vol}が治った`); }
-      else if (tgt && tgt.hp > 0 && !(tgt.vol || []).includes(mv.vol) && !(mv.vol === 'leechseed' && this.types(tgt).includes('Grass'))) {
-        tgt.vol.push(mv.vol);
-        if (mv.vol === 'yawn') tgt.yawnN = 0;
-        // ちょうはつ・アンコール: 3ターン(そのターンにもう動いていたら、もう1ターン)
-        if (mv.vol === 'taunt' || mv.vol === 'encore') tgt[mv.vol + 'N'] = tgt.movedTurn === B.turn ? -1 : 0;
+      else if (tgt && tgt.hp > 0 && !this.volBlocked(mv.vol, tSide, tgt, mid, B, self ? null : uab)) {
+        this.startVol(tSide, tgt, mv.vol, B);
         if (mv.vol === 'partiallytrapped') this.startTrap(side, user, tgt);
-        if (mv.vol === 'octolock') { if (!tgt.vol.includes('trapped')) tgt.vol.push('trapped'); }
+        if (mv.vol === 'confusion') this.cureConfusion(tSide, tgt, foeWho, B);
         if (VN[mv.vol]) T.push(`${self ? who : foeWho}は${VN[mv.vol]}状態になった`);
       }
     }
     // 場: 天気・フィールド・トリックルーム
-    if (mv.weather) { const w = WEATHER[id(mv.weather)]; if (w && B.weather !== w) { const n = this.weatherTurns(side, user, w); B.weather = w; B.weatherUntil = this.untilOf(B, n); T.push(`天気が変わった(${n}ターン)`); } }
-    if (mv.terrain) { if (B.terrain !== mv.terrain) { const n = this.item(side, user) === 'terrainextender' ? 8 : 5; B.terrain = mv.terrain; B.terrainUntil = this.untilOf(B, n); T.push(`フィールドが変わった(${n}ターン)`); } }
+    if (mv.weather) { const w = WEATHER[id(mv.weather)]; if (w && B.weather !== w) { const n = this.weatherTurns(side, user, w); B.weather = w; B.weatherUntil = this.untilOf(B, n); this.longMark(B, 'weather', side, user, ROCK[w]); T.push(`天気が変わった(${n}ターン)`); } }
+    if (mv.terrain) { if (B.terrain !== mv.terrain) { const n = this.item(side, user) === 'terrainextender' ? 8 : 5; B.terrain = mv.terrain; B.terrainUntil = this.untilOf(B, n); this.longMark(B, 'terrain', side, user, 'terrainextender'); T.push(`フィールドが変わった(${n}ターン)`); } }
     if (mv.pseudo === 'trickroom') { B.trickroom = !B.trickroom; B.trUntil = B.trickroom ? this.untilOf(B, 5) : null; T.push(B.trickroom ? 'トリックルームになった(5ターン)' : 'トリックルームが終わった'); }
-    if (mv.pseudo === 'gravity') { B.gravity = true; T.push('じゅうりょく'); }
+    if (mv.pseudo === 'gravity' && !B.gravity) { B.gravity = true; B.gravityUntil = this.untilOf(B, 5); for (const x of [user, foe]) if (x) x.vol = (x.vol || []).filter(v => v !== 'magnetrise'); T.push('じゅうりょくになった(5ターン)'); }
     // 壁・設置技・おいかぜ
     const sc = fx.side;
     if (sc) {
       const sd = sc.t === 'foe' ? B[foeSide] : B[side], c = sc.c;
-      const max = c === 'spikes' ? 3 : c === 'toxicspikes' ? 2 : 1;
+      const max = c === 'spikes' ? 3 : c === 'toxicspikes' ? 2 : 1, had = (sd.conds[c] || 0) >= max;
       if ((sd.conds[c] || 0) < max) { sd.conds[c] = (sd.conds[c] || 0) + 1; T.push(`${sc.t === 'foe' ? foeWho + 'の側' : who + 'の側'}に${ctx.condName(c)}`); }
-      if (['reflect', 'lightscreen', 'auroraveil'].includes(c)) sd.condUntil = Object.assign(sd.condUntil || {}, {[c]: this.untilOf(B, this.item(side, user) === 'lightclay' ? 8 : 5)});
-      if (c === 'tailwind') sd.condUntil = Object.assign(sd.condUntil || {}, {tailwind: this.untilOf(B, 4)});
+      // もうあるときは失敗する(残りのターンは延びない)
+      if (['reflect', 'lightscreen', 'auroraveil'].includes(c) && !had) this.longMark(B, side + ':' + c, side, user, 'lightclay');
+      if (['reflect', 'lightscreen', 'auroraveil'].includes(c) && !had) sd.condUntil = Object.assign(sd.condUntil || {}, {[c]: this.untilOf(B, this.item(side, user) === 'lightclay' ? 8 : 5)});
+      if (c === 'tailwind' && !had) sd.condUntil = Object.assign(sd.condUntil || {}, {tailwind: this.untilOf(B, 4)});
+      if (c === 'safeguard' && !had) sd.condUntil = Object.assign(sd.condUntil || {}, {safeguard: this.untilOf(B, 5)});
+      if (c === 'quickguard' || c === 'wideguard') delete sd.conds[c]; // そのターンだけ
     }
     if (mid === 'ceaselessedge' && foe) { const c = B[foeSide].conds; if ((c.spikes || 0) < 3) { c.spikes = (c.spikes || 0) + 1; T.push(`${foeWho}の側にまきびし`); } }
     if (mid === 'stoneaxe' && foe) { const c = B[foeSide].conds; if (!c.stealthrock) { c.stealthrock = 1; T.push(`${foeWho}の側にステルスロック`); } }
     const HAZ = ['stealthrock', 'spikes', 'toxicspikes', 'stickyweb'];
     if (mid === 'rapidspin' || mid === 'mortalspin') { HAZ.forEach(k => delete B[side].conds[k]); user.vol = (user.vol || []).filter(v => v !== 'leechseed' && v !== 'partiallytrapped'); T.push(`${who}の側の設置技がなくなった`); }
-    if (mid === 'defog') { HAZ.forEach(k => { delete B[side].conds[k]; delete B[foeSide].conds[k]; }); ['reflect', 'lightscreen', 'auroraveil'].forEach(k => delete B[foeSide].conds[k]); T.push('設置技と相手の壁がなくなった'); }
+    if (mid === 'defog') { HAZ.forEach(k => { delete B[side].conds[k]; delete B[foeSide].conds[k]; }); ['reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist'].forEach(k => delete B[foeSide].conds[k]); if (B.terrain) { B.terrain = null; B.terrainUntil = null; } if (foe && (!(foe.vol || []).includes('substitute') || uab === 'infiltrator')) T.push(...this.boost(foeSide, foe, {evasion: -1}, true, foeWho, B, side, user)); T.push('設置技・相手の壁・フィールドがなくなった'); }
     if (mid === 'tidyup') { HAZ.forEach(k => { delete B[side].conds[k]; delete B[foeSide].conds[k]; }); for (const x of [user, foe]) if (x) x.vol = (x.vol || []).filter(v => v !== 'substitute'); T.push('設置技とみがわりがなくなった'); }
-    if (mid === 'courtchange') { const a = B[side].conds, b = B[foeSide].conds; B[side].conds = b; B[foeSide].conds = a; T.push('場の効果を入れ替えた'); }
+    if (mid === 'courtchange') { const a = B[side].conds, b = B[foeSide].conds; B[side].conds = b; B[foeSide].conds = a; const ua = B[side].condUntil || {}; B[side].condUntil = B[foeSide].condUntil || {}; B[foeSide].condUntil = ua; T.push('場の効果を入れ替えた'); }
     if (SCREEN_BREAK.has(mid)) { const c = B[foeSide].conds; if (c.reflect || c.lightscreen || c.auroraveil) { delete c.reflect; delete c.lightscreen; delete c.auroraveil; T.push(`${foeWho}の壁を壊した`); } }
     if ((mid === 'icespinner' || mid === 'steelroller') && B.terrain) { B.terrain = null; B.terrainUntil = null; T.push('フィールドがなくなった'); }
     // 持ち物
     if (ITEM_REMOVE.has(mid) && foe && foe.hp > 0 && !subHit) {
-      // メガストーンは落とせない。相手の持ち物が分からなくても「もう持っていない」になる
-      const mega = (this.D.species[foe.species] || {}).mega;
-      if (!mega && !foe.itemGone && (foeSide === 'op' || this.item(foeSide, foe))) {
+      // メガストーン(自分がメガシンカできるもの)・ねんちゃくの持ち物は落とせない。相手の持ち物が分からなくても「もう持っていない」になる
+      // (メガシンカしそうな相手は、メガストーンのことが多いので「なくなった」にしない)
+      // r.knock: 結果の画面で選んだもの(true: なくなった / false: なくなっていない)
+      const it0 = this.item(foeSide, foe), keep = r.knock === true ? false : r.knock === false ? true : this.stoneFixed(foe, it0) || (!it0 && this.h.likelyStone && this.h.likelyStone(foeSide, foe)) || (this.ab(foeSide, foe) === 'stickyhold' && !(brk && mid !== 'knockoff'));
+      if (!keep && !foe.itemGone && (foeSide === 'op' || this.item(foeSide, foe))) {
         if (this.h.setItem) this.h.setItem(foeSide, foe, null); else foe.itemGone = true;
         T.push(`${foeWho}の持ち物を はたきおとした`);
       }
     }
-    if ((mid === 'trick' || mid === 'switcheroo') && this.h.swapItems) { this.h.swapItems(side); T.push('持ち物を入れ替えた'); }
+    if ((mid === 'trick' || mid === 'switcheroo') && this.h.swapItems && foe) {
+      const a0 = this.item(side, user), b0 = this.item(foeSide, foe);
+      if (this.stoneFixed(user, a0) || this.stoneFixed(user, b0) || this.stoneFixed(foe, a0) || this.stoneFixed(foe, b0) || (this.ab(foeSide, foe) === 'stickyhold' && !brk)) T.push('持ち物は入れ替わらなかった');
+      else { this.h.swapItems(side); user.choiceFree = true; foe.choiceFree = true; T.push('持ち物を入れ替えた'); }
+    }
     // タイプが変わる技
     const tj = t => (this.D.typeJa || {})[t] || t;
     if (TYPE_LOSE_SELF[mid]) { const lose = TYPE_LOSE_SELF[mid]; if (this.types(user).includes(lose)) { user.typesNow = this.types(user).map(x => x === lose ? '???' : x); T.push(`${who}の${tj(lose)}タイプがなくなった`); } }
     if (TYPE_SET_FOE[mid] && foe && foe.hp > 0) { foe.typesNow = [TYPE_SET_FOE[mid]]; T.push(`${foeWho}は${tj(TYPE_SET_FOE[mid])}タイプになった`); }
     if (TYPE_ADD_FOE[mid] && foe && foe.hp > 0 && !this.types(foe).includes(TYPE_ADD_FOE[mid])) { foe.typesNow = this.types(foe).filter(x => x !== '???').slice(0, 2).concat(TYPE_ADD_FOE[mid]); T.push(`${foeWho}に${tj(TYPE_ADD_FOE[mid])}タイプが追加された(ダメージ計算は先の2タイプで計算)`); }
     if (mid === 'reflecttype' && foe) { user.typesNow = this.types(foe).slice(); T.push(`${who}は${foeWho}と同じタイプになった`); }
-    if (mid === 'roost' && this.types(user).includes('Flying')) {
+    // (HPが満タンのときは失敗するので、タイプも変わらない。hp0: 技を使う前のHP)
+    if (mid === 'roost' && this.types(user).includes('Flying') && (r.hp0 != null ? r.hp0 : user.hp) < 1) {
       // はねやすめ: そのターンの終わりまで ひこうタイプがなくなる(ひこうだけなら ノーマル)
       user.roostPrev = user.typesNow || null; const t = this.types(user).filter(x => x !== 'Flying'); user.typesNow = t.length ? t : ['Normal']; user.roosted = true;
     }
@@ -558,13 +846,44 @@
     // 交代
     if (fx.pivot && user.hp > 0) res.pivot = fx.pivot;
     if (fx.force && foe && foe.hp > 0) res.force = true;
-    if (mid === 'shedtail' || mid === 'substitute') { /* HPは入力で */ }
-    return res;
+    return end();
+  };
+  // 追加効果(データにないものも足す): ダイアクロー(どく・まひ・ねむりのどれか)、トライアタック(まひ・やけど・こおり)、じごくづき
+  P.secOf = function (mid) { return SEC_EXTRA[mid] || this.fx(mid).sec || []; };
+  // 状態異常にする(相手の技・追加効果で)。シンクロ: やけど・まひ・どく・もうどくは、した側にもうつる
+  P.inflict = function (side, m, st, mid, B, who, srcSide, src, srcWho) {
+    if (!m || m.hp <= 0) return false;
+    const sync = this.ab(side, m) === 'synchronize', ok = this.setStatus(side, m, st, mid, B, who, src ? this.ab(srcSide, src) : null);
+    if (ok && sync && src && src.hp > 0 && st !== 'slp' && st !== 'frz') this.setStatus(srcSide, src, st, null, B, srcWho, 'synchronize');
+    return ok;
+  };
+  // こんらんを治すきのみ(キーのみ・ラムのみ)
+  P.cureConfusion = function (side, m, who, B) {
+    const it = this.item(side, m); if (!(m.vol || []).includes('confusion') || !(it === 'persimberry' || it === 'lumberry') || this.noEat(side, B)) return;
+    m.vol = m.vol.filter(v => v !== 'confusion'); this.useItem(side, m, `${who}の${it === 'lumberry' ? 'ラムのみ' : 'キーのみ'}で こんらんが治った`);
+  };
+  // 守る技に接触技を当てたとき(使った側に起きること): キングシールド こうげき-1、トーチカ どく、かえんのまもり やけど、スレッドトラップ すばやさ-1、ブロッキング ぼうぎょ-2、
+  // ニードルガード 最大HPの1/8(これは返り値の ev)。返り値 {ev, texts}
+  P.onBlocked = function (side, user, mid, prot, B, who, foeSide, foe, mx) {
+    const mv = this.mv(mid), ev = [], texts = []; if (!mv || mv.cat === 'Status' || !(mv.flags || []).includes('protect') || !this.contact(side, user, mid)) return {ev, texts};
+    const uab = this.ab(side, user); if (uab === 'unseenfist' || uab === 'piercingdrill') return {ev, texts};
+    if (prot === 'kingsshield') texts.push(...this.boost(side, user, {atk: -1}, true, who, B, foeSide, foe));
+    if (prot === 'silktrap') texts.push(...this.boost(side, user, {spe: -1}, true, who, B, foeSide, foe));
+    if (prot === 'obstruct') texts.push(...this.boost(side, user, {def: -2}, true, who, B, foeSide, foe));
+    if (prot === 'banefulbunker') this.setStatus(side, user, 'psn', null, B, who);
+    if (prot === 'burningbulwark') this.setStatus(side, user, 'brn', null, B, who);
+    if (prot === 'spikyshield' && uab !== 'magicguard') ev.push({k: 'spikyshield', d: -Math.max(1, fl(mx / 8))});
+    return {ev, texts};
+  };
+  // 接触したことになるか(えんかく・ぼうごパット・パンチグローブのパンチ技は、接触しない)
+  P.contact = function (side, user, mid) {
+    const fx = this.fx(mid), it = this.item(side, user);
+    return !!fx.contact && this.ab(side, user) !== 'longreach' && it !== 'protectivepads' && !(it === 'punchingglove' && fx.punch);
   };
   // 追加効果のうち、運で起きるもの(ターンの結果の画面で、起きたものを押してもらう)
   P.chances = function (mid, who, foeWho) {
-    const fx = this.fx(mid), out = [];
-    (fx.sec || []).forEach((s, i) => {
+    const out = [];
+    this.secOf(mid).forEach((s, i) => {
       if (s.c >= 100) return;
       let t = '';
       if (s.b) t = Object.entries(s.b).map(([k, v]) => `${foeWho}の${BN[k]}${v > 0 ? '+' : ''}${v}`).join('・');
@@ -578,19 +897,31 @@
   };
 
   // ---- 攻撃を受けたとき(特性・持ち物) ----
-  // info: {mid, before(HP割合), after(HP割合), attackerSide, attacker}
+  // info: {mid, before(HP割合), after(HP割合), attackerSide, attacker, mx(自分のポケモンなら最大HP)}
   P.onHit = function (side, m, info, B, who, foeWho) {
     // info.noBerry: オボンのみなど回復するきのみは、HPの流れ(runHP)で決めるので、ここでは扱わない
     const out = [], mv = this.mv(info.mid); if (!mv || mv.cat === 'Status') return out;
-    const ab = this.ab(side, m), it = this.item(side, m), fx = this.fx(info.mid);
+    const ab = this.ab(side, m), it = this.item(side, m);
     const mt = (info.attacker && this.moveType(info.attackerSide, info.attacker, info.mid, B)) || mv.type;
-    const se = this.eff(mt, this.types(m)) >= 2;
+    const se = this.effMove(info.attackerSide, info.attacker, info.mid, mt, m) >= 2, nHit = Math.max(1, info.hits || 1), fs = info.attackerSide, at = info.attacker;
+    // 倒れても働く特性: どくげしょう(物理技 → 攻撃した側にどくびし)・こぼれダネ・すなはき・さまようたましい・ミイラ
+    if (ab === 'toxicdebris' && mv.cat === 'Physical' && fs && B && B[fs] && B[fs].conds) { const c = B[fs].conds, n0 = c.toxicspikes || 0; c.toxicspikes = Math.min(2, n0 + nHit); if (c.toxicspikes > n0) out.push(`${who}の どくげしょうで ${foeWho}の側に どくびし`); }
+    if (ab === 'seedsower' && B && B.terrain !== 'grassyterrain') { B.terrain = 'grassyterrain'; B.terrainUntil = this.untilOf(B, it === 'terrainextender' ? 8 : 5); out.push(`${who}の こぼれダネで グラスフィールド`); }
+    if (ab === 'sandspit' && B && B.weather !== 'sandstorm') { B.weather = 'sandstorm'; B.weatherUntil = this.untilOf(B, it === 'smoothrock' ? 8 : 5); out.push(`${who}の すなはきで すなあらし`); }
+    if (at && at.hp > 0 && this.contact(fs, at, info.mid)) {
+      const aab = this.ab(fs, at);
+      if (ab === 'mummy' && aab && aab !== 'mummy' && !NO_LOSE_AB.has(aab)) { at.abilityNow = 'mummy'; out.push(`${foeWho}の特性が ミイラになった`); }
+      if (ab === 'wanderingspirit' && aab && !NO_LOSE_AB.has(aab)) { at.abilityNow = ab; m.abilityNow = aab; out.push('さまようたましいで 特性が入れ替わった'); }
+    }
     if (it === 'airballoon') this.useItem(side, m, `${who}のふうせんが割れた`);
-    if (it === 'focussash' && info.before >= 1 && info.after > 0 && info.after < 0.02) this.useItem(side, m, `${who}のきあいのタスキで耐えた`);
-    if (RESIST_BERRY[it] === mt && se) this.useItem(side, m, `${who}の${it}で弱点のダメージが減った`);
+    if (it === 'focussash' && info.before >= 1 && info.after > 0 && (info.mx ? Math.round(info.after * info.mx) <= 1 : info.after < 0.0145)) this.useItem(side, m, `${who}のきあいのタスキで耐えた`);
+    if (RESIST_BERRY[it] === mt && (se || mt === 'Normal') && !(at && UNNERVE.has(this.ab(fs, at)))) this.useItem(side, m, `${who}の${it}で弱点のダメージが減った`);
+    // ぬめぬめ・カーリーヘアー(接触技)・わたげ: 倒れたときも働く
+    const con = !!at && this.contact(fs, at, info.mid);
+    for (let h = 0; h < nHit; h++) if (at && at.hp > 0 && ((con && (ab === 'gooey' || ab === 'tanglinghair')) || ab === 'cottondown')) out.push(...this.boost(fs, at, {spe: -1}, true, foeWho, B, side, m));
     if (m.hp <= 0) return out;
     if (it === 'weaknesspolicy' && se) { out.push(...this.boost(side, m, {atk: 2, spa: 2}, false, who, B)); this.useItem(side, m, `${who}のじゃくてんほけん`); }
-    if (!info.noBerry && it === 'sitrusberry' && info.after <= 0.5 && info.before > 0.5) this.useItem(side, m, `${who}のオボンのみ`);
+    if (!info.noBerry && it === 'sitrusberry' && !this.noEat(side, B) && info.after <= 0.5 && info.before > 0.5) this.useItem(side, m, `${who}のオボンのみ`);
     // 攻撃を受けるたびに働く特性(連続技は1回ごと): じきゅうりょく・くだけるよろい・せいぎのこころ・びびり・じょうききかん・みずがため・ぬめぬめ・カーリーヘアー
     const hits = Math.max(1, info.hits || 1);
     for (let h = 0; h < hits; h++) {
@@ -602,19 +933,19 @@
       if (ab === 'watercompaction' && mt === 'Water') out.push(...this.boost(side, m, {def: 2}, false, who, B));
       // ねつこうかん(セグレイブ): ほのお技を受けると こうげき+1
       if (ab === 'thermalexchange' && mt === 'Fire') out.push(...this.boost(side, m, {atk: 1}, false, who, B));
-      if ((ab === 'gooey' || ab === 'tanglinghair') && fx.contact && info.attacker && h > 0) out.push(...this.boost(info.attackerSide, info.attacker, {spe: -1}, true, foeWho, B, side, m));
     }
     if ((ab === 'berserk' || ab === 'angershell') && info.before > 0.5 && info.after <= 0.5) out.push(...this.boost(side, m, ab === 'berserk' ? {spa: 1} : {atk: 1, spa: 1, spe: 1, def: -1, spd: -1}, false, who, B));
-    if ((ab === 'gooey' || ab === 'tanglinghair') && fx.contact && info.attacker) out.push(...this.boost(info.attackerSide, info.attacker, {spe: -1}, true, foeWho, B, side, m));
-    if (ab === 'cottondown' && info.attacker) out.push(...this.boost(info.attackerSide, info.attacker, {spe: -1}, true, foeWho, B, side, m));
     return out;
   };
   // 相手を倒したとき
   P.onKO = function (side, m, B, who) {
     const ab = this.ab(side, m);
     if (KO_BOOST[ab]) return this.boost(side, m, KO_BOOST[ab], false, who, B);
-    if (ab === 'beastboost') {
+    // うなぎのぼり(メガシビルドン): いちばん高い能力(実数値)が+1。実数値が分からないときは種族値で
+    if (ab === 'beastboost' || ab === 'eelevate') {
       const s = this.D.species[m.species]; if (!s) return [];
+      const st = this.h.statsOf ? this.h.statsOf(side, m) : null;
+      if (st) { const k = ['atk', 'def', 'spa', 'spd', 'spe'].reduce((a, x) => st[x] > st[a] ? x : a, 'atk'); return this.boost(side, m, {[k]: 1}, false, who, B); }
       const k = ['atk', 'def', 'spa', 'spd', 'spe'].reduce((a, x) => s.bs[x] > s.bs[a] ? x : a, 'atk');
       return this.boost(side, m, {[k]: 1}, false, who, B);
     }
@@ -624,6 +955,11 @@
   P.preMove = function (side, m, mid, B, who) {
     const mv = this.mv(mid); if (!mv || !m || m.hp <= 0) return [];
     const ab = this.ab(side, m);
+    // バトルスイッチ(ギルガルド): 攻撃技を出すとブレードフォルム(ぼうぎょ・とくぼうが低い)になり、キングシールドを出すか引っ込むまで そのまま
+    if (ab === 'stancechange' && !m.transformInto) {
+      const to = mid === 'kingsshield' ? 'aegislash' : mv.cat !== 'Status' ? 'aegislashblade' : null;
+      if (to && m.species !== to && this.D.species[to]) { m.species = to; return [`${who}は ${to === 'aegislash' ? 'シールドフォルム' : 'ブレードフォルム'}になった`]; }
+    }
     const mt = this.moveType(side, m, mid, B) || mv.type;
     if ((ab === 'protean' || ab === 'libero') && !m.proteanUsed && mt && mt !== '???' && this.types(m).join() !== mt) {
       m.typesNow = [mt]; m.proteanUsed = true;
@@ -664,11 +1000,14 @@
   P.solveHP = function (end, evs, mx, berry, step, need) {
     step = step || 1;
     const rows = [];
-    for (let a = 0; a <= mx + 1e-9; a += step) { const r = this.runHP(a, evs, mx, berry); rows.push([a, Math.abs(r.hp - end), r.ate]); }
+    // 相手のHPは%で入るので、はんぱな数になる。はんぱな分をそろえて調べる(1ずつ調べると、最大0.3%くらいずれて、型の推定で正しい型を外すことがあった)
+    const fr = end > 0 ? end - Math.floor(end + 1e-9) : 0, at = fr > 1e-6 ? [0, mx] : [];
+    for (let a = fr > 1e-6 ? fr : 0; a <= mx + 1e-9; a += step) at.push(a);
+    for (const a of at.sort((x, y) => x - y)) { const r = this.runHP(a, evs, mx, berry); rows.push([a, Math.abs(r.hp - end), r.ate]); }
     const pick = f => {
       const rs = rows.filter(f); if (!rs.length) return null;
       let best = Infinity; for (const x of rs) if (x[1] < best) best = x[1];
-      const ok = rs.filter(x => x[1] <= best + 1e-6);
+      const ok = rs.filter(x => x[1] <= best + (fr > 1e-6 ? 0.45 : 1e-6)); // (回復が満タンであふれたときなど、どの値でもほぼ同じになるところは、幅として残す)
       return {lo: ok[0][0], hi: ok[ok.length - 1][0], gap: best, ate: ok.some(x => x[2])};
     };
     const fit = Math.max(1, mx * 0.006);
@@ -676,7 +1015,7 @@
     if (berry && need === true) r = pick(x => x[2]);
     if (!r && berry && need !== true) { r = pick(x => !x[2]); if (r && r.gap > fit) r = null; }
     if (!r) r = pick(() => true);
-    r.unknown = evs.some(e => e.unknown);
+    r.unknown = evs.some(e => e.unknown || e.soft);
     return r;
   };
   P.berryOf = function (side, m, mx) {
@@ -718,7 +1057,12 @@
       // (満タンに近いときは、先に回復してから減るので、順番で残りHPが変わる)
       const dfx = dealt > 0 ? this.dealtFx(side, m, mid, o) : [], order = {drain: 0, liquidooze: 0, recoil: 2, shellbell: 4};
       const contact = [];
-      if (fx.contact && o.foe && !o.sub && !mg && ab !== 'longreach' && it !== 'protectivepads') {
+      const koed = !!o.ko && dealt > 0 && o.foe && !o.sub && !mg;
+      // とびだすなかみ(メガウツボット): 倒したとき、そのとき与えたダメージ(残っていたHP)と同じだけ受ける
+      if (koed && this.ab(o.foeSide, o.foe) === 'innardsout') contact.push({k: 'innardsout', d: -Math.max(1, Math.round(dealt))});
+      // ゆうばく: 接触技で倒したとき 1/4
+      if (koed && this.ab(o.foeSide, o.foe) === 'aftermath' && this.contact(side, m, mid)) contact.push({k: 'aftermath', d: -Math.max(1, fl(mx / 4))});
+      if (o.foe && !o.sub && !mg && this.contact(side, m, mid)) {
         const fab = this.ab(o.foeSide, o.foe), fit = this.item(o.foeSide, o.foe);
         for (let h = 0; h < hits; h++) {
           if (fab === 'roughskin' || fab === 'ironbarbs') contact.push({k: fab, d: -Math.max(1, fl(mx / 8))});
@@ -745,7 +1089,8 @@
     }
     if (fx.mindblown && !mg) ev.push({k: 'mindblown', d: -Math.ceil(mx / 2)});
     if (fx.crash && dmgMove && !o.hit && !mg) ev.push({k: 'crash', d: -fl(mx / 2)});
-    if (o.hit && (fx.boom || SELF_KO.has(mid))) ev.push({k: 'faint', set: 0});
+    // だいばくはつ・じばく など: 守られても・外れても倒れる(いのちがけ・おきみやげ は当たったときだけ)
+    if ((fx.boom === 'always' && !(o.foe && this.ab(o.foeSide, o.foe) === 'damp')) || (o.hit && (fx.boom || SELF_KO.has(mid)))) ev.push({k: 'faint', set: 0});
     if (!dmgMove && o.hit) {
       if (HP_COST[mid]) ev.push({k: mid, d: -fl(mx * HP_COST[mid])});
       if (mid === 'shedtail') ev.push({k: mid, d: -Math.ceil(mx / 2)});
@@ -754,7 +1099,7 @@
       if (mid === 'swallow') { const n = m.stockpile || 1; ev.push({k: mid, d: n >= 3 ? mx : Math.round(mx * (n === 2 ? 1 / 2 : 1 / 4))}); }
       if ((fx.heal || SUN_HEAL.has(mid) || mid === 'shoreup') && mid !== 'rest' && mid !== 'swallow') {
         let f = fx.heal || 1 / 2; const w = WEATHER[B.weather] || B.weather;
-        if (SUN_HEAL.has(mid)) f = w === 'sunnyday' ? 2 / 3 : w ? 1 / 4 : 1 / 2;
+        if (SUN_HEAL.has(mid)) f = w === 'sunnyday' || ab === 'megasol' ? 2 / 3 : w ? 1 / 4 : 1 / 2;
         if (mid === 'shoreup' && w === 'sandstorm') f = 2 / 3;
         ev.push({k: mid, d: Math.round(mx * f)});
       }
@@ -768,10 +1113,21 @@
     const ev = this.eotHP0(side, m, B, mx, foeSide, foe, foeMx);
     return (m && (m.vol || []).includes('healblock')) ? ev.filter(e => !(e.d > 0)) : ev;
   };
+  // ターンの終わりの順番で、もう片方が先に倒れたときに なくなるもの: バインドのダメージ(かけた側が どく・やけど・やどりぎなどで先に倒れる)、やどりぎ(植えた側が天気などで先に倒れる)
+  // a・b: {hp, mx, L, berry}(hp: 終わりの効果が始まる前のHP、L: eotHP の結果)。それぞれの L を直す
+  P.eotPair = function (a, b) {
+    const after = new Set(['partiallytrapped', 'perishsong', 'saltcure']), seed = new Set(['leechseed', 'leechseedgain', 'liquidooze', 'poisonheal', 'psn', 'tox', 'brn', 'curse']);
+    const dead = (x, stop) => { const i = x.L.findIndex(e => stop.has(e.k)); return this.runHP(x.hp, i < 0 ? x.L : x.L.slice(0, i), x.mx, x.berry || null).hp <= 0; };
+    const A = [a, b], out = A.map((x, i) => { const f = A[1 - i]; if (!x || !f) return x && x.L;
+      return x.L.filter(e => !(e.k === 'partiallytrapped' && dead(f, after)) && !((e.k === 'leechseed' || e.k === 'leechseedgain') && dead(f, new Set([...seed, ...after])))); });
+    if (a) a.L = out[0]; if (b) b.L = out[1];
+  };
   P.eotHP0 = function (side, m, B, mx, foeSide, foe, foeMx) {
     const ev = []; if (!m || m.hp <= 0) return ev;
     const ab = this.ab(side, m), it = this.item(side, m), mg = ab === 'magicguard', t = this.types(m), vol = m.vol || [], w = WEATHER[B.weather] || B.weather;
     if (w === 'sandstorm' && !mg && !t.some(x => x === 'Rock' || x === 'Ground' || x === 'Steel') && !['overcoat', 'sandveil', 'sandrush', 'sandforce'].includes(ab)) ev.push({k: 'sandstorm', d: -Math.max(1, fl(mx / 16))});
+    // ねがいごと: 使った次のターンの終わりに、使ったポケモンの最大HPの半分を回復する(交代していれば、場にいるポケモンが)
+    const W = B[side] && B[side].wish, R = B.resolving ? B.turn - 1 : B.turn; if (W && W.until === R && W.amt) ev.push({k: 'wish', d: W.amt});
     if (w === 'sunnyday' && (ab === 'dryskin' || ab === 'solarpower') && !mg) ev.push({k: ab, d: -Math.max(1, fl(mx / 8))});
     if (w === 'raindance' && ab === 'dryskin') ev.push({k: ab, d: fl(mx / 8)});
     if (w === 'raindance' && ab === 'raindish') ev.push({k: ab, d: fl(mx / 16)});
@@ -802,13 +1158,17 @@
     }
     if (m.status === 'brn' && !mg) ev.push({k: 'brn', d: -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))});
     if (vol.includes('curse') && !mg) ev.push({k: 'curse', d: -Math.max(1, fl(mx / 4))});
-    if (vol.includes('partiallytrapped') && !mg) {
+    // (かけた側が たおれた・引っ込んだときは、ダメージを受けずに解ける)
+    if (vol.includes('partiallytrapped') && !mg && (foe === undefined || (foe && foe.hp > 0))) {
       const n = (m.trapN || 0) + 1, d = -Math.max(1, fl(mx / (m.trapBand ? 6 : 8)));
       // 4ターン目まで(ねばりのかぎづめは7ターン目まで)は必ず、5ターン目は続いていればダメージ
       if (m.trapGrip ? n <= 7 : n <= 4) ev.push({k: 'partiallytrapped', d});
       else if (!m.trapGrip && n === 5) ev.push({k: 'partiallytrapped', d, maybe: true});
     }
-    if (vol.includes('saltcure') && !mg) ev.push({k: 'saltcure', d: -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 4 : 8)))});
+    // ほろびのうた: 4回目のターンの終わりに倒れる
+    if (vol.includes('perishsong') && (m.perishN || 0) >= 3) ev.push({k: 'perishsong', set: 0});
+    // しおづけ: チャンピオンズは1/16(みず・はがねタイプは1/8)
+    if (vol.includes('saltcure') && !mg) ev.push({k: 'saltcure', d: -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 8 : 16)))});
     return ev;
   };
   // ターンの終わり
@@ -816,7 +1176,9 @@
     const out = [];
     if (!m || m.hp <= 0) return out;
     const ab = this.ab(side, m);
-    if (m.status === 'tox') m.toxN = (m.toxN || 0) + 1;
+    if (m.status === 'tox') m.toxN = Math.min(15, (m.toxN || 0) + 1);
+    // はらぺこスイッチ(モルペコ): ターンの終わりごとに姿が変わる(オーラぐるまのタイプが変わる)
+    if (ab === 'hungerswitch' && !m.transformInto && this.D.species.morpekohangry && /^morpeko/.test(m.species)) m.species = m.species === 'morpeko' ? 'morpekohangry' : 'morpeko';
     // バインド: 4〜5ターン(ねばりのかぎづめは7ターン)。5ターン目にダメージがなければ、そこで解けている(trapStill)
     if ((m.vol || []).includes('partiallytrapped')) {
       const n = m.trapN = (m.trapN || 0) + 1;
@@ -825,13 +1187,23 @@
     // かいふくふうじ(サイコノイズ): 2ターン目の終わりに解ける
     if ((m.vol || []).includes('healblock') && (m.hbN = (m.hbN || 0) + 1) >= 2) { m.vol = m.vol.filter(v => v !== 'healblock'); m.hbN = 0; out.push(`${who}の かいふくふうじが解けた`); }
     // ちょうはつ・アンコールが解ける(3ターン)。じごくづき: 2ターン
-    for (const [v, n, ja] of [['taunt', 3, 'ちょうはつ'], ['encore', 3, 'アンコール'], ['throatchop', 2, 'じごくづき'], ['disable', 4, 'かなしばり']]) {
+    for (const [v, n, ja] of [['taunt', 3, 'ちょうはつ'], ['encore', 3, 'アンコール'], ['throatchop', 2, 'じごくづき'], ['disable', 4, 'かなしばり'], ['syrupbomb', 4, 'みずあめボム'], ['magnetrise', 5, 'でんじふゆう']]) {
       if ((m.vol || []).includes(v) && (m[v + 'N'] = (m[v + 'N'] || 0) + 1) >= n) { m.vol = m.vol.filter(x => x !== v); m[v + 'N'] = 0; out.push(`${who}の ${ja}が解けた`); }
     }
+    // みずあめボム: 3ターンのあいだ、ターンの終わりに すばやさ-1(かけた側が引っ込むと解ける)
+    if ((m.vol || []).includes('syrupbomb')) out.push(...this.boost(side, m, {spe: -1}, true, who, B));
+    // ほろびのうた: 使われたターンを入れて4回目のターンの終わりに倒れる(3 → 2 → 1 → 0)
+    if ((m.vol || []).includes('perishsong')) m.perishN = (m.perishN || 0) + 1;
+    // そのターンだけのもの(まもる・こらえる・みちづれ など)は残さない
+    m.vol = (m.vol || []).filter(v => !ONE_TURN.has(v));
     // たこがため: ターンの終わりに ぼうぎょ・とくぼう -1
     if ((m.vol || []).includes('octolock')) out.push(...this.boost(side, m, {def: -1, spd: -1}, true, who, B));
+    // ねむると、あばれるのが止まる(こんらんしない)
+    if (m.status === 'slp' && m.lock && !m.lock.charge) m.lock = null;
     if (m.roosted) { m.typesNow = m.roostPrev || null; delete m.roostPrev; delete m.roosted; }
-    if (ab === 'speedboost' && (m.turns_in || 0) >= 1) out.push(...this.boost(side, m, {spe: 1}, false, who, B));
+    // かそく: 交代で出てきたターンは上がらない(justIn: このターンの途中で出てきた)
+    if (ab === 'speedboost' && (m.turns_in || 0) >= 1 && !m.justIn) out.push(...this.boost(side, m, {spe: 1}, false, who, B));
+    m.justIn = false;
     // あくび: 使われたターンの終わりと、次のターンの終わり(ここでねむる)
     if ((m.vol || []).includes('yawn') && (m.yawnN = (m.yawnN || 0) + 1) >= 2) {
       m.vol = m.vol.filter(v => v !== 'yawn'); m.yawnN = 0;

@@ -23,7 +23,7 @@ function closeSheet(){closeLayer('sheet');pickCb=null;}
 // 相手のポケモンの候補: あなたが最近の対戦(戦績の直近30戦)で当たったポケモンを先に、そのあと使用率の順
 const recentOpp=()=>{const c={};(S.records||[]).slice(-30).forEach((r,i,L)=>{for(const x of r.op6||[]){const b=(sp(x)||{}).base||x;c[b]=(c[b]||0)+1+i/L.length;}});return c;};
 const oppItems=()=>{const rc=recentOpp();return Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).map(k=>{const u=usageOf(k),r=rc[k]||0;
-  return{id:k,label:nm(k),right:(r?`<small class="note" style="margin:0">最近当たった</small> `:u&&u.n?`<small class="note" style="margin:0">よく見る</small> `:'')+types(k),key:kata(nm(k))+' '+k,w:(u?u.n:0)+(r?1e9*r:0),num:sp(k).num};}).sort((a,b)=>b.w-a.w||a.num-b.num);};
+  return{id:k,label:nm(k),right:(r?`<small class="note" style="margin:0">最近当たった</small> `:u&&u.n&&formShare(k)>=0.1?`<small class="note" style="margin:0">よく見る</small> `:'')+types(k),key:kata(nm(k))+' '+k,w:(u?u.n*formShare(k):0)+(r?1e9*r:0),num:sp(k).num};}).sort((a,b)=>b.w-a.w||a.num-b.num);};
 function openOppSlot(i){
   openSheet(`相手の${i+1}匹目(最近当たった・よく見る順)`,oppItems(),k=>{
     if(S.sampleOpp){S.opp6=Array(6).fill(null);S.sampleOpp=false;}
@@ -41,13 +41,16 @@ function nearName(tok){const a=Explainer.kata(tok);if(a.length<2)return null;let
   if(!NEAR_IX||NEAR_IX.d!==D)NEAR_IX={d:D,rows:Object.entries(D.species).filter(([k,s])=>!s.mega&&!s.battleOnly).map(([k,s])=>[k,Explainer.kata(s.ja)])};
   for(const [k,y] of NEAR_IX.rows){const d=dist(a,y);if(d<bd){bd=d;best=k;}}
   return bd<=Math.min(2,Math.ceil(a.length/3))?best:null;}
+const formText=f=>f&&f.length?`${f.map(x=>esc(nm(x))).join('、')} として入れました(よく使われる姿。違うときは、そのポケモンを押すと選び直せます)`:'';
 const badText=bad=>bad.map(x=>{const n=nearName(x);return n?`${x}(もしかして ${nm(n)}?)`:x;}).join('、');
 function bulkParse(txt){
-  const toks=String(txt||'').split(/[\s,、，・\/／\n]+/).map(x=>x.trim()).filter(Boolean),out=[],bad=[];
+  const toks=String(txt||'').split(/[\s,、，・\/／\n]+/).map(x=>x.trim()).filter(Boolean),out=[],bad=[],forms=[];
   for(const tk of toks){let id=X.entities(tk).species[0]||X.speciesPrefix(Explainer.kata(tk));
     if(id&&sp(id)&&sp(id).mega)id=sp(id).base;
+    // 「キュウコン」「ダイケンキ」など、姿ちがいがあるポケモンは、いちばん使われている姿にする(姿の名前まで入れてあれば、その姿)
+    if(id){const f=bestForm(id);if(f!==id&&!/アローラ|ガラル|ヒスイ|パルデア|カントー|ジョウト|ホウエン|シンオウ|イッシュ/.test(tk)){forms.push(f);id=f;}}
     if(id&&!out.includes(id))out.push(id);else if(!id)bad.push(tk);}
-  return{list:out.slice(0,6),bad};
+  return{list:out.slice(0,6),bad,forms};
 }
 function openBulk(){formKind='bulk';$('fmT').textContent='相手の6匹をまとめて入れる';
   $('fmB').innerHTML=`<div class="frm"><p class="note">名前を空白か「、」で区切って入れます。名前の前半だけ(ガブ、カイリュ など)でも、ひとつに決まれば読み取ります。</p><textarea id="bulkT" rows="4" style="width:100%;font-size:16px;line-height:1.5;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px" placeholder="例: ガブリアス カイリュー サーフゴー ヒードラン アシレーヌ グソクムシャ"></textarea><div id="bulkP" class="chips"></div><p class="warn" id="fErr" role="alert"></p><button class="btn pri" data-act="bulkgo">この6匹にする</button></div>`;
@@ -60,6 +63,7 @@ let RECENT6=[];
 function bulkPreview(){const r=bulkParse($('bulkT').value);$('bulkP').innerHTML=r.list.map(x=>`<span class="chip">${esc(nm(x))}</span>`).join('')+(r.bad.length?`<span class="note" style="margin:0">わからない: ${esc(r.bad.join(' '))}</span>`:'');}
 function saveBulk(){const r=bulkParse($('bulkT').value);if(!r.list.length){$('fErr').textContent='ポケモンの名前を読み取れませんでした'+(r.bad.length?`: ${badText(r.bad)}`:'');return;}
   if(r.bad.length)setTimeout(()=>toast(`読み取れなかった名前: ${esc(badText(r.bad))}`,4500),300);
+  if(!r.bad.length&&r.forms.length)setTimeout(()=>toast(formText(r.forms),5000),300);
   S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();if(typeof scrollToPick==='function')scrollToPick();}
 const speciesItems=()=>Object.keys(D.species).filter(k=>!D.species[k].mega&&!D.species[k].battleOnly).sort((a,b)=>D.species[a].num-D.species[b].num).map(k=>({id:k,label:nm(k),right:types(k),key:kata(nm(k))+' '+k}));
 const moveItems=(pool,species)=>{const u=species?usageOf(species):null,sh={};if(u)u.moves.forEach(([k,v])=>{sh[k]=v/u.n;});
@@ -110,8 +114,9 @@ function closeForm(){const wasTurn=formKind==='turn';if(wasTurn){saveTurnDraft(t
   if(wasTurn){rerender();if(draftOk())toast('ターンの結果を入れずに閉じました <button data-act="reform">入れ直す</button>',4000);}}
 function snapshot(kind,extra){
   const me=myActive(),op=oppActive();
-  const o=Object.assign({kind,tol:PREF.hpTol==='exact'?1:3,tolHP:PREF.hpTol==='exact'?1:2,me:slotSpec(S.team[me.slot],me),opSpecies:op.species,opBoosts:Object.assign({},op.boosts),opStatus:op.status||'',field:fieldNow()},extra);
+  const o=Object.assign({kind,tol:PREF.hpTol==='exact'?1:3,tolHP:PREF.hpTol==='exact'?1:2,me:slotSpec(S.team[me.slot],me),opSpecies:op.species,opBoosts:Object.assign({},op.boosts),opStatus:op.status||'',opHP:Math.round(op.hp*1000)/1000,field:fieldNow()},extra);
   // 記録したときに変わっていたタイプ・特性と、倒れた味方の数(そうだいしょう)
+  if(op.proteanUsed)o.opProteanUsed=true;if((op.vol||[]).includes('flashfire'))o.opFlashFire=true;if(op.disguiseBroken)o.opBusted=true;if(op.itemGone&&!op.ubOff)o.opUnburden=true; // 場にいるあいだに持ち物がなくなった(特性が かるわざ なら素早さ2倍)
   if(op.typesNow)o.opTypes=op.typesNow.slice();if(op.abilityNow)o.opAbility=op.abilityNow;const f=fainted('op');if(f)o.opFainted=f;
   if(op.itemGone&&!o.opItem)o.opItem='_none';
   return o;
@@ -152,11 +157,19 @@ function saveForm(){
 function turnFirstAuto(c){
   // 技の優先度か素早さで、どちらが先かが決まっているなら、その答えを先に選んでおく
   const op=oppActive(),me=myActive();if(!op||!me||c.myKind!=='move'||!c.opAct||c.opAct.startsWith('__'))return null;
-  const a=D.moves[c.myMove]||{},b=D.moves[c.opAct]||{};
-  if((a.pri||0)!==(b.pri||0))return (a.pri||0)>(b.pri||0)?'me':'op';
-  const s=LAST&&LAST.speed;if(!s)return null;
-  if(s.trickroom)return s.me<s.lo?'me':s.me>s.hi?'op':null;
-  return s.me>s.hi?'me':s.me<s.lo?'op':null;
+  // アンコールで技が変わったかもしれないターンは、決めない
+  if(c.myMove==='encore'||c.opAct==='encore'||(me.vol||[]).includes('encore')||(op.vol||[]).includes('encore'))return null;
+  // 優先度: いたずらごころ・はやてのつばさ・グラススライダー・ヒーリングシフト なども入れる(相手がこのターンにメガシンカしたなら、その特性で)
+  const o2=op.mega?op:Object.assign({},op,{mega:true},c.mega?{species:c.mega,ability:null,abilityNow:null,typesNow:null}:{});
+  const a=RU.priority('me',me,c.myMove,S.battle),b=RU.priority('op',o2,c.opAct,S.battle);
+  if(a!==b)return a>b?'me':'op';
+  // せんせいのツメ・クイックドロウ・イバンのみ は、運で先に動くことがあるので決めない
+  const q=(side,m)=>{const it=side==='me'?myItem(m):(m.itemGone?null:m.item);return it==='quickclaw'||it==='custapberry'||knownAbility(side,m)==='quickdraw';};if(q('me',me)||q('op',o2))return null;
+  // このターンのメガシンカで素早さが変わったときは、その姿で計算し直す
+  const s=speedInfo(nowSpec(me),o2,inferOf(op),fieldNow());if(!s)return null;
+  const top=Math.max(s.hi,s.max||0);
+  if(s.trickroom)return s.me<s.lo?'me':s.me>top?'op':null;
+  return s.me>top?'me':s.me<s.lo?'op':null;
 }
 function oppAfterForm(c){
   // 相手の姿(メガシンカを選んだらメガシンカ後)で、自分が受けるダメージの予想
