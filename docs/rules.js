@@ -12,7 +12,7 @@
   const BN = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ', accuracy: '命中', evasion: '回避'};
   const ST = {brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
   const VN = {confusion: 'こんらん', leechseed: 'やどりぎのタネ', taunt: 'ちょうはつ', encore: 'アンコール', yawn: 'あくび', substitute: 'みがわり', flinch: 'ひるみ',
-    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ', charge: 'じゅうでん', focusenergy: 'きあいだめ'};
+    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ', charge: 'じゅうでん', focusenergy: 'きあいだめ', glaiverush: 'ブレイブチャージのあと'};
   const WEATHER = {sunnyday: 'sunnyday', raindance: 'raindance', sandstorm: 'sandstorm', snowscape: 'snowscape', snow: 'snowscape', hail: 'snowscape'};
   const id = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const fl = Math.floor;
@@ -212,6 +212,10 @@
   // 天気の続くターン(しめったいわ・あついいわ・さらさらいわ・つめたいいわで8ターン)
   const ROCK = {raindance: 'damprock', sunnyday: 'heatrock', sandstorm: 'smoothrock', snowscape: 'icyrock', snow: 'icyrock', hail: 'icyrock'};
   P.weatherTurns = function (side, m, w) { return m && ROCK[w] && this.item(side, m) === ROCK[w] ? 8 : 5; };
+  // 天気・フィールド・壁などが「何ターン目まで続くか」(そのターンの終わりで消える)。Showdownと同じ数え方:
+  // ターン R の中で始まった n ターンのものは、R〜R+n-1 ターン目まで続く(ターンの結果を入れているあいだは B.turn がもう次の数なので R = B.turn - 1)。
+  // B.durV がない(前の版で始めた対戦)は前の数え方のまま
+  P.untilOf = function (B, n) { if (!B) return n; if (!B.durV) return B.turn + n; const R = B.resolving ? B.turn - 1 : B.turn; return R + n - 1; };
   // タイプを受けて無効にする特性。ab: 分かっている特性(なければ種族の特性の候補から、その技を受けうるもの)
   P.absorbOf = function (side, m, type) {
     const ab = this.ab(side, m);
@@ -325,6 +329,8 @@
       if (fab && !NO_TRACE.has(fab)) { m.abilityNow = fab; out.push(`${who}は トレースで${foeWho}の特性をうつした`); }
     }
     if (!mega && ab === 'intrepidsword') out.push(...this.boost(side, m, {atk: 1}, false, who, B));
+    // スペシャルオーダー(メガシャリタツ): メガシンカしたとき・場に出たときに とくこう+1
+    if (ab === 'specialorder') out.push(...this.boost(side, m, {spa: 1}, false, who, B));
     if (!mega && ab === 'dauntlessshield') out.push(...this.boost(side, m, {def: 1}, false, who, B));
     return out;
   };
@@ -339,6 +345,9 @@
     const T = [], res = {texts: T, pivot: false, force: false};
     const status = mv.cat === 'Status';
     const hit = !!r.hit;
+    // ブレイブチャージ: 使った側は、次に動くまで 受けるダメージが2倍・相手の技が必ず当たる(次に動こうとしたときに消える)
+    if ((user.vol || []).includes('glaiverush')) user.vol = user.vol.filter(v => v !== 'glaiverush');
+    if (mid === 'glaiverush' && hit && !r.charged) { user.vol = user.vol || []; user.vol.push('glaiverush'); }
     // メトロノーム(持ち物): 同じ技を続けて出した回数(ほかの技を出すと1に戻る)
     user.metronomeN = user.last_move === mid && !r.charged ? (user.metronomeN || 1) + 1 : 1;
     user.last_move = mid;
@@ -360,6 +369,9 @@
       T.push(`${who}は力を溜めた`);
       return res;
     }
+    // メテオビーム・エレクトロビーム: 溜めずにすぐ出したとき(あめのエレクトロビーム・パワフルハーブ)も、とくこうが上がる
+    const chargedBefore = !!(user.lock && user.lock.charge && user.lock.move === mid);
+    if (CHARGE_BOOST[mid] && !chargedBefore && mid !== 'skullbash') T.push(...this.boost(side, user, CHARGE_BOOST[mid], false, who, B));
     if (user.lock && user.lock.charge) user.lock = null;
     if (fx.recharge && hit) user.recharge = true;
     if (fx.selfVol === 'lockedmove') {
@@ -450,9 +462,9 @@
       }
     }
     // 場: 天気・フィールド・トリックルーム
-    if (mv.weather) { const w = WEATHER[id(mv.weather)]; if (w && B.weather !== w) { const n = this.weatherTurns(side, user, w); B.weather = w; B.weatherUntil = B.turn + n; T.push(`天気が変わった(${n}ターン)`); } }
-    if (mv.terrain) { if (B.terrain !== mv.terrain) { const n = this.item(side, user) === 'terrainextender' ? 8 : 5; B.terrain = mv.terrain; B.terrainUntil = B.turn + n; T.push(`フィールドが変わった(${n}ターン)`); } }
-    if (mv.pseudo === 'trickroom') { B.trickroom = !B.trickroom; B.trUntil = B.trickroom ? B.turn + 5 : null; T.push(B.trickroom ? 'トリックルームになった(5ターン)' : 'トリックルームが終わった'); }
+    if (mv.weather) { const w = WEATHER[id(mv.weather)]; if (w && B.weather !== w) { const n = this.weatherTurns(side, user, w); B.weather = w; B.weatherUntil = this.untilOf(B, n); T.push(`天気が変わった(${n}ターン)`); } }
+    if (mv.terrain) { if (B.terrain !== mv.terrain) { const n = this.item(side, user) === 'terrainextender' ? 8 : 5; B.terrain = mv.terrain; B.terrainUntil = this.untilOf(B, n); T.push(`フィールドが変わった(${n}ターン)`); } }
+    if (mv.pseudo === 'trickroom') { B.trickroom = !B.trickroom; B.trUntil = B.trickroom ? this.untilOf(B, 5) : null; T.push(B.trickroom ? 'トリックルームになった(5ターン)' : 'トリックルームが終わった'); }
     if (mv.pseudo === 'gravity') { B.gravity = true; T.push('じゅうりょく'); }
     // 壁・設置技・おいかぜ
     const sc = fx.side;
@@ -460,8 +472,8 @@
       const sd = sc.t === 'foe' ? B[foeSide] : B[side], c = sc.c;
       const max = c === 'spikes' ? 3 : c === 'toxicspikes' ? 2 : 1;
       if ((sd.conds[c] || 0) < max) { sd.conds[c] = (sd.conds[c] || 0) + 1; T.push(`${sc.t === 'foe' ? foeWho + 'の側' : who + 'の側'}に${ctx.condName(c)}`); }
-      if (['reflect', 'lightscreen', 'auroraveil'].includes(c)) sd.condUntil = Object.assign(sd.condUntil || {}, {[c]: B.turn + (this.item(side, user) === 'lightclay' ? 8 : 5)});
-      if (c === 'tailwind') sd.condUntil = Object.assign(sd.condUntil || {}, {tailwind: B.turn + 4});
+      if (['reflect', 'lightscreen', 'auroraveil'].includes(c)) sd.condUntil = Object.assign(sd.condUntil || {}, {[c]: this.untilOf(B, this.item(side, user) === 'lightclay' ? 8 : 5)});
+      if (c === 'tailwind') sd.condUntil = Object.assign(sd.condUntil || {}, {tailwind: this.untilOf(B, 4)});
     }
     if (mid === 'ceaselessedge' && foe) { const c = B[foeSide].conds; if ((c.spikes || 0) < 3) { c.spikes = (c.spikes || 0) + 1; T.push(`${foeWho}の側にまきびし`); } }
     if (mid === 'stoneaxe' && foe) { const c = B[foeSide].conds; if (!c.stealthrock) { c.stealthrock = 1; T.push(`${foeWho}の側にステルスロック`); } }
@@ -712,15 +724,22 @@
     const big = it === 'bigroot' ? 1.3 : 1;
     if (vol.includes('aquaring')) ev.push({k: 'aquaring', d: Math.max(1, fl(fl(mx / 16) * big))});
     if (vol.includes('ingrain')) ev.push({k: 'ingrain', d: Math.max(1, fl(fl(mx / 16) * big))});
-    if (vol.includes('leechseed') && !mg) ev.push({k: 'leechseed', d: -Math.max(1, fl(mx / 8))});
-    // やどりぎ: 相手から吸い取る(相手がヘドロえきなら、逆にダメージ)
+    // やどりぎのタネ: 植えた側が場にいるときだけ吸い取られる
+    if (vol.includes('leechseed') && !mg && (foe === undefined || (foe && foe.hp > 0))) ev.push({k: 'leechseed', d: -Math.max(1, fl(mx / 8))});
+    // やどりぎ: 相手から吸い取る(吸い取れた分だけ回復。相手がヘドロえきなら、逆にダメージ)
     if (foe && foe.hp > 0 && (foe.vol || []).includes('leechseed') && this.ab(foeSide, foe) !== 'magicguard' && foeMx) {
-      const g = Math.max(1, fl(Math.max(1, fl(foeMx / 8)) * big));
+      // 吸い取る前に、相手のHPは天気・グラスフィールド・たべのこし・アクアリングなどで先に増減している(やどりぎはそのあと)
+      const early = new Set(['sandstorm', 'dryskin', 'solarpower', 'raindish', 'icebody', 'grassyterrain', 'leftovers', 'blacksludge', 'aquaring', 'ingrain']);
+      let fh = Math.round(foe.hp * foeMx);
+      for (const e of this.eotHP0(foeSide, foe, B, foeMx, side, null, 0)) if (early.has(e.k) && e.d) fh = Math.max(0, Math.min(foeMx, fh + e.d));
+      const drained = Math.min(Math.max(1, fl(foeMx / 8)), Math.max(0, fh));
+      const g = drained > 0 ? Math.max(1, fl(drained * big)) : 0;
       if (this.ab(foeSide, foe) === 'liquidooze') { if (!mg) ev.push({k: 'liquidooze', d: -g}); } else ev.push({k: 'leechseedgain', d: g});
     }
     if (m.status === 'psn' || m.status === 'tox') {
       if (ab === 'poisonheal') ev.push({k: 'poisonheal', d: fl(mx / 8)});
-      else if (!mg) ev.push(m.status === 'psn' ? {k: 'psn', d: -Math.max(1, fl(mx / 8))} : {k: 'tox', d: -Math.max(1, fl(mx * Math.min(15, (m.toxN || 0) + 1) / 16))});
+      // もうどく: 最大HPの1/16(切り捨て)× 回数(Showdownと同じ。最大HPに回数を掛けてから割るのではない)
+      else if (!mg) ev.push(m.status === 'psn' ? {k: 'psn', d: -Math.max(1, fl(mx / 8))} : {k: 'tox', d: -Math.max(1, fl(mx / 16)) * Math.min(15, (m.toxN || 0) + 1)});
     }
     if (m.status === 'brn' && !mg) ev.push({k: 'brn', d: -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))});
     if (vol.includes('curse') && !mg) ev.push({k: 'curse', d: -Math.max(1, fl(mx / 4))});

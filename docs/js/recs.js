@@ -5,7 +5,8 @@ const tl=t=>`<button class="tl" data-act="term" data-q="${esc(t)}">${esc(t)}</bu
 const bd=(t,c)=>{const q=String(t).replace(/<[^>]+>/g,'');return X&&X.term&&X.term(q)?`<button class="bd ${c||''}" data-act="term" data-q="${esc(q)}">${t}</button>`:`<span class="bd ${c||''}">${t}</span>`;};
 // 場の状態(天気・フィールド・トリックルーム・壁・設置技)と、残りのターン
 function fieldTags(){
-  const B=S.battle;if(!B)return [];const a=[],left=u=>u?` あと${Math.max(1,u-B.turn)}`:'';
+  // 残りのターン(このターンを入れて)。B.durV: 「何ターン目まで続くか」で持っている
+  const B=S.battle;if(!B)return [];const a=[],left=u=>u?` あと${Math.max(1,B.durV?u-B.turn+1:u-B.turn)}`:'';
   if(B.weather)a.push(WE[B.weather]+left(B.weatherUntil));if(B.terrain)a.push(TE[B.terrain]+left(B.terrainUntil));if(B.trickroom)a.push('トリックルーム'+left(B.trUntil));
   for(const side of['op','me']){const P=B[side],u=P.condUntil||{};for(const [k,n] of Object.entries(P.conds||{}))if(n&&CO[k])a.push(`${side==='me'?'自分':'相手'}側 ${CO[k]}${k==='spikes'&&n>1?'×'+n:''}${left(u[k])}`);}
   return a;

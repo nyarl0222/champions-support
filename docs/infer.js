@@ -15,6 +15,14 @@
 
   function Calc(C, D) {
     this.C = C; this.D = D; this.gen = C.Generations.get(0); this.cache = new Map();
+    // 計算機は、タイプを変えた姿(へんげんじざい・みずびたし・はねやすめ・ミミクリなど)を、元の種族のタイプに「重ねて」作る
+    // (2つのタイプのうち1つ目だけ置きかわり、[あく, あく] のようになる)。作り直す(clone)ときも同じなので、タイプをそのまま写すようにする
+    const PP = C.Pokemon.prototype;
+    if (!PP.__typesFix) {
+      const oc = PP.clone;
+      PP.clone = function () { const c = oc.call(this); if (this.__types) { c.__types = this.__types.slice(); c.types = this.__types.slice(); c.species = Object.assign({}, c.species, {types: this.__types.slice()}); } return c; };
+      PP.__typesFix = true;
+    }
     this.abEn = {};
     for (const s of Object.values(D.species)) s.ab.forEach((a, i) => { this.abEn[a] = s.abEn[i]; });
     // 性格は「上がる能力/下がる能力」の組で21通りにまとめる
@@ -48,6 +56,8 @@
     let ab = this.abilityId(spec);
     // ダウンロードで上がった能力は、場に出たときにアプリ・自己対戦が能力変化として入れている(計算機にも上げさせると2回分になる)
     if (ab === 'download') ab = null;
+    // ふとうのけん・ふくつのたて・スペシャルオーダーも、計算機が毎回「場に出たときの+1」を足してしまう(アプリは能力変化として入れているので2回分になる)
+    if (ab === 'intrepidsword' || ab === 'dauntlessshield' || ab === 'specialorder') ab = null;
     // へんげんじざい・リベロは場に出てから1回だけ。もう使ったあとは、ほかのタイプの技にタイプ一致がつかない
     if ((ab === 'protean' || ab === 'libero') && spec.proteanUsed) ab = null;
     // アナライズ: 計算機は素の素早さで「後に動く」を決める。アプリが行動順を知っていれば、そちらに合わせる
@@ -58,15 +68,20 @@
       ability: ab ? (this.abEn[ab] || s.abEn[0]) : 'No Ability', boosts: Object.assign({}, spec.boosts || {}), status: spec.status || ''};
     if (spec.item && spec.item !== '_none' && D.items[spec.item]) opt.item = D.items[spec.item].en;
     if (spec.curHP != null) opt.curHP = spec.curHP;
+    // せいべつ: 分からないときは「なし」(とうそうしん で1.25倍・0.75倍にしない)
+    opt.gender = spec.gender || 'N';
     if (!this.gen.species.get(spec.species)) opt.overrides = {name: s.en, types: s.types, baseStats: s.bs, weightkg: s.w || 50, abilities: {0: s.abEn[0]}};
     // 対戦中にタイプが変わったとき(へんげんじざい・みずびたしなど)
     // (calc はタイプを2つまで見る。もりののろい・ハロウィンで3つ目が付いても、3つ目は数えない)
-    if (spec.types && spec.types.length) opt.overrides = Object.assign(opt.overrides || {}, {types: spec.types.slice(0, 2)});
+    const typesNow = spec.types && spec.types.length ? spec.types.slice(0, 2) : null;
     // 倒れた味方の数(そうだいしょう・おはかまいり)
     if (spec.alliesFainted) opt.alliesFainted = spec.alliesFainted;
     // 特性が働いている印: アナライズ(後に動く)・はりこみ(交代で出てきた相手を攻撃する)
-    if (spec.abilityOn || (ab === 'analytic' && spec.movesFirst === false)) opt.abilityOn = true;
-    return new this.C.Pokemon(this.gen, s.en, opt);
+    // スロースタート: 場に出てから5ターンは こうげき・すばやさが半分(slowStart: まだ続いている)
+    if (spec.abilityOn || (ab === 'analytic' && spec.movesFirst === false) || (ab === 'slowstart' && spec.slowStart)) opt.abilityOn = true;
+    const p = new this.C.Pokemon(this.gen, s.en, opt);
+    if (typesNow) { p.__types = typesNow.slice(); p.types = typesNow.slice(); p.species = Object.assign({}, p.species, {types: typesNow.slice()}); }
+    return p;
   };
   // hits: 連続技の回数、ability: 計算機に渡す特性名(スキルリンク)
   P.move = function (mid, crit, bp, hits, ability, metroN) {
@@ -156,6 +171,11 @@
       if (bp && ORDER_BP[mid]) { const first = A.stats.spe > Df.stats.spe; if (ORDER_BP[mid] === 'last' ? !first : first) bp = bp / 2; }
       const mh = this.multiHit(mid, att);
       const Fd = this.field(field, attackerIsMe);
+      // メテオビーム・エレクトロビーム: 計算機は溜めで上がる とくこう+1 を足して計算する。もう溜めた(上がった)あとの攻撃なら、その分を先に引いておく
+      if ((mid === 'meteorbeam' || mid === 'electroshot') && att.chargedMove === mid) {
+        const ab0 = this.abilityId(att), step = ab0 === 'simple' ? 2 : ab0 === 'contrary' ? -1 : 1, bo = Object.assign({}, att.boosts || {});
+        bo.spa = Math.max(-6, Math.min(6, (bo.spa || 0) - step)); A.boosts.spa = bo.spa;
+      }
       // じゅうでん(じゅうでん・でんきにかえる): 次のでんき技の威力が2倍(威力が決まっている技)
       const mv0 = this.D.moves[mid] || {};
       if (att.charged && mv0.type === 'Electric' && (bp || mv0.bp) > 0 && !VAR_BP.has(mid)) bp = (bp || mv0.bp) * 2;
@@ -173,14 +193,35 @@
       } else if (Array.isArray(d) && Array.isArray(d[0])) {
         // 連続技・おやこあい: 1回ごとの乱数から合計の分布を作る
         const per = d.map(x => x.slice());
+        // スパイシースプレー(メガスコヴィラン): 1回目の攻撃で、使う側がやけどになる → 2回目からの物理技は、やけどのまま計算する
+        if (per.length > 1 && this.abilityId(def) === 'spicyspray' && this.canBurn(att, field)) {
+          const Ab = this.poke(Object.assign({}, att, {status: 'brn'}));
+          const rb = this.C.calculate(this.gen, Ab, Df, this.move(mid, crit, bp, mh ? mh.max : 0, mh && mh.skill ? 'Skill Link' : null, att.item === 'metronome' ? (att.metroLast === mid ? (att.metronomeN || 1) + 1 : 1) : 0), Fd);
+          if (Array.isArray(rb.damage) && Array.isArray(rb.damage[0])) for (let k = 1; k < per.length; k++) per[k] = rb.damage[k].slice();
+        }
         if (disguise && Math.max(...per[0]) > 0) per[0] = [chip];
         const dist = this.multiDist(per, mh ? mh.probs : {[per.length]: 1});
         out = {list: null, min: dist[0][0], max: dist[dist.length - 1][0], exact: false, dist, disguise: disguise || undefined, per, hitProbs: mh ? mh.probs : {[per.length]: 1}};
       } else { const rg = r.range(); out = {list: null, min: rg[0], max: rg[1], exact: false}; }
+      // ブレイブチャージのあと(受ける側): ダメージが2倍(Showdownは最後の補正にまとめて掛けるので、1ずれることがある)
+      if (out && def.glaiveRush && !out.disguise) {
+        const x2 = v => v * 2;
+        out = Object.assign({}, out, {min: x2(out.min), max: x2(out.max), list: out.list ? out.list.map(x2) : out.list,
+          per: out.per ? out.per.map(l => l.map(x2)) : out.per, dist: out.dist ? out.dist.map(([v, p]) => [x2(v), p]) : out.dist, glaiveRush: true});
+      }
     } catch (e) { out = null; }
     if (this.cache.size > 20000) this.cache.clear();
     this.cache.set(key, out);
     return out;
+  };
+  // やけどになれるか(もう状態異常・ほのおタイプ・みずのベール・すいほう・ねつこうかん・ぜったいねむり・きよめのしお・ミストフィールドの地面にいる)
+  P.canBurn = function (spec, field) {
+    if (spec.status) return false;
+    const ab = this.abilityId(spec), ty = spec.types || (this.D.species[spec.species] || {}).types || [];
+    if (ty.includes('Fire') || ['waterveil', 'waterbubble', 'thermalexchange', 'comatose', 'purifyingsalt'].includes(ab)) return false;
+    if (ab === 'leafguard' && (field || {}).weather === 'sunnyday') return false;
+    if ((field || {}).terrain === 'mistyterrain' && !ty.includes('Flying') && ab !== 'levitate' && spec.item !== 'airballoon') return false;
+    return true;
   };
   const ORDER_BP = {payback: 'last', boltbeak: 'first', fishiousrend: 'first'};
   // 特性を無視して攻撃する特性(がんじょう・ばけのかわを破る)
@@ -229,6 +270,7 @@
     if (ab && SPEED_AB[ab] && (SPEED_AB[ab] === f.weather || SPEED_AB[ab] === f.terrain || (ab === 'slushrush' && f.weather === 'snow'))) mod = chain(mod, 8192);
     if (ab === 'quickfeet' && spec.status) mod = chain(mod, 6144);
     if (ab === 'unburden' && spec.unburden) mod = chain(mod, 8192);
+    if (ab === 'slowstart' && spec.slowStart) mod = chain(mod, 2048);
     if ((side || {}).tailwind) mod = chain(mod, 8192);
     if (mod !== 4096) v = Math.trunc((Math.trunc(v * mod) + 2047) / 4096);
     if (spec.status === 'par' && ab !== 'quickfeet') v = Math.floor(v * 50 / 100);
@@ -501,6 +543,8 @@
     if (opp.charged) o.charged = true;
     if (opp.movesFirst !== undefined) o.movesFirst = opp.movesFirst;
     if (opp.disguiseBroken) o.disguiseBroken = true;
+    if (opp.slowStart) o.slowStart = true;
+    if (opp.glaiveRush) o.glaiveRush = true;
     return o;
   };
   // 自分の技 → 相手: 相手の最大HPに対する割合 {lo, hi, notes}

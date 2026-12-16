@@ -3,7 +3,7 @@
 // ---------- 対戦の開始・進行 ----------
 function startBattle(sample){
   const p=S.pick,order=[p.lead].concat(p.sel.filter(i=>i!==p.lead));
-  S.battle={turn:1,weather:null,terrain:null,trickroom:false,sample:!!sample,
+  S.battle={turn:1,durV:2,weather:null,terrain:null,trickroom:false,sample:!!sample,
     me:{mons:order.map((slot,i)=>Object.assign(freshMon(S.team[slot].species),{slot,seen:i===0})),active:0,conds:{}},
     op:{mons:S.opp6.filter(Boolean).map(s=>freshMon(s)),active:null,conds:{}}};
   // 相手の選出の予想(先発・控えを選ぶときに、ありそうな順に並べる)。並びは S.opp6 の入っている順と同じ

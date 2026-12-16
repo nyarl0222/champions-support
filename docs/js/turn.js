@@ -26,6 +26,10 @@ function turnTargets(c){
 // 1ターンをたどる。A: 技を受けた直後のHP({v}/'probe'(仮に当たったことにする)/null(当たっていない))
 function simTurn(c,A){
   const B=S.battle,R={T:{},obs:[],myRes:{},opRes:{},forcedMe:false,hitMe:false,hitOp:false};
+  // ターンの結果を入れている最中(天気などの続くターンの数え方に使う)
+  B.resolving=true;try{return simTurn0(c,A,B,R);}finally{B.resolving=false;}
+}
+function simTurn0(c,A,B,R){
   const tg=turnTargets(c),me0=myActive(),op0=oppActive();
   const opMove=c.opAct&&!c.opAct.startsWith('__')?c.opAct:null,myMove=c.myKind==='move'?c.myMove:null,myAct=!!myMove&&!c.myNoAct;
   // 素早さの記録: 優先度(はやてのつばさ・いたずらごころなども入れる)が同じで、せんせいのツメ・クイックドロウで先に動いたかもしれないときは取らない
@@ -120,7 +124,8 @@ function simTurn(c,A){
       if(R.opRes.force&&R.opRes.hit&&hs('me',myActive()).hp>0)R.forcedMe=true;
     }
   }
-  // ターンの終わり: HP(天気・たべのこし・どく・やどりぎなど)と、そのほか(かそく・あくび・場の残りターン)
+  // ターンの終わり: HP(天気・たべのこし・どく・やどりぎなど)と、そのほか(かそく・あくび・場の残りターン)。切れる天気は先に終わる
+  if(B.durV)endWeather();
   for(const side of['me','op']){const P=B[side];if(P.active==null)continue;const m=P.mons[P.active],h=hs(side,m);if(h.hp<=0)continue;
     const fs=side==='me'?'op':'me',fm=B[fs].active==null?null:B[fs].mons[B[fs].active];
     RU.eotHP(side,m,B,h.mx,fs,fm,fm?hs(fs,fm).mx:0).forEach(e=>ev(side,m,e));}
@@ -421,14 +426,16 @@ function finishMyMove(){
   applyMove('me',pm.id,{hit:true,charged:pm.charged});
   endOfTurn();
 }
+// 天気の終わり: Showdownでは、ターンの終わりのはじめに天気が切れる(最後のターンは すなあらしのダメージ・あめうけざら などがない)
+function endWeather(){const B=S.battle,ended=u=>B.durV?B.turn-1>=u:B.turn>=u;if(B.weatherUntil&&ended(B.weatherUntil)&&B.weather){addLog(`${WE[B.weather]}が終わった`);B.weather=null;B.weatherUntil=null;}}
 // ターンの終わり: かそく・あくび・もうどくのカウント、天気・フィールド・壁・トリックルーム・おいかぜの終わり
 function endOfTurn(){
-  const B=S.battle;
+  const B=S.battle,ended=u=>B.durV?B.turn-1>=u:B.turn>=u;
   for(const side of['me','op']){const P=B[side];if(P.active==null)continue;const m=P.mons[P.active];const t=RU.endTurn(side,m,B,side==='me'?'あなた':'相手');if(t.length)addLog(t.join('、'));}
-  if(B.weatherUntil&&B.turn>=B.weatherUntil&&B.weather){addLog(`${WE[B.weather]}が終わった`);B.weather=null;B.weatherUntil=null;}
-  if(B.terrainUntil&&B.turn>=B.terrainUntil&&B.terrain){addLog(`${TE[B.terrain]}が終わった`);B.terrain=null;B.terrainUntil=null;}
-  if(B.trUntil&&B.turn>=B.trUntil&&B.trickroom){addLog('トリックルームが終わった');B.trickroom=false;B.trUntil=null;}
-  for(const side of['me','op']){const P=B[side];const u=P.condUntil||{};for(const k of Object.keys(u)){if(B.turn>=u[k]&&P.conds[k]){delete P.conds[k];delete u[k];addLog(`${side==='me'?'自分':'相手'}の側の${CO[k]||k}が終わった`);}}}
+  endWeather();
+  if(B.terrainUntil&&ended(B.terrainUntil)&&B.terrain){addLog(`${TE[B.terrain]}が終わった`);B.terrain=null;B.terrainUntil=null;}
+  if(B.trUntil&&ended(B.trUntil)&&B.trickroom){addLog('トリックルームが終わった');B.trickroom=false;B.trUntil=null;}
+  for(const side of['me','op']){const P=B[side];const u=P.condUntil||{};for(const k of Object.keys(u)){if(ended(u[k])&&P.conds[k]){delete P.conds[k];delete u[k];addLog(`${side==='me'?'自分':'相手'}の側の${CO[k]||k}が終わった`);}}}
 }
 function saveTurn(){
   // 入力が足りないときは、知らせる文と、その欄を見えるところへ送る
@@ -561,8 +568,8 @@ function likelyAbility(side,m){
 function entryEffects(side,m,mega){
   const B=S.battle;if(!B||!m||m.hp<=0)return;
   const ab=likelyAbility(side,m),msgs=[];
-  if(ab&&WEATHER_AB[ab]&&B.weather!==WEATHER_AB[ab]){const n=RU.weatherTurns(side,m,WEATHER_AB[ab]);B.weather=WEATHER_AB[ab];B.weatherUntil=B.turn+n;msgs.push(`${abName(ab)}で${WE[B.weather]}(${n}ターン)`);}
-  if(ab&&TERRAIN_AB[ab]&&B.terrain!==TERRAIN_AB[ab]){const n=RU.item(side,m)==='terrainextender'?8:5;B.terrain=TERRAIN_AB[ab];B.terrainUntil=B.turn+n;msgs.push(`${abName(ab)}で${TE[B.terrain]}(${n}ターン)`);}
+  if(ab&&WEATHER_AB[ab]&&B.weather!==WEATHER_AB[ab]){const n=RU.weatherTurns(side,m,WEATHER_AB[ab]);B.weather=WEATHER_AB[ab];B.weatherUntil=RU.untilOf(B,n);msgs.push(`${abName(ab)}で${WE[B.weather]}(${n}ターン)`);}
+  if(ab&&TERRAIN_AB[ab]&&B.terrain!==TERRAIN_AB[ab]){const n=RU.item(side,m)==='terrainextender'?8:5;B.terrain=TERRAIN_AB[ab];B.terrainUntil=RU.untilOf(B,n);msgs.push(`${abName(ab)}で${TE[B.terrain]}(${n}ターン)`);}
   const foe=side==='me'?oppActive():myActive(),who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた';
   // いかく・ダウンロードなど(特性が分かっているときは rules.js、相手の特性が分からないときは上位勢の9割以上がいかくなら、いかくとみなす)
   if(knownAbility(side,m))msgs.push(...RU.onEntry(side,m,foe,B,mega,who,foeWho));

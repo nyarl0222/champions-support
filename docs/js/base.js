@@ -8,7 +8,7 @@ const SLN={hp:'HP',atk:'こうげき',def:'ぼうぎょ',spa:'とくこう',spd:
 const WE={sunnyday:'はれ',raindance:'あめ',sandstorm:'すなあらし',snowscape:'ゆき'};
 const TE={electricterrain:'エレキフィールド',grassyterrain:'グラスフィールド',mistyterrain:'ミストフィールド',psychicterrain:'サイコフィールド'};
 const CO={stealthrock:'ステルスロック',spikes:'まきびし',toxicspikes:'どくびし',stickyweb:'ねばねばネット',reflect:'リフレクター',lightscreen:'ひかりのかべ',auroraveil:'オーロラベール',tailwind:'おいかぜ'};
-const VO={substitute:'みがわり',confusion:'こんらん',leechseed:'やどりぎ',taunt:'ちょうはつ',encore:'アンコール',yawn:'あくび',partiallytrapped:'バインド',trapped:'にげられない',octolock:'たこがため',saltcure:'しおづけ',curse:'のろい',aquaring:'アクアリング',ingrain:'ねをはる',flashfire:'もらいび',charge:'じゅうでん(次のでんき技2倍)',focusenergy:'きあいだめ(急所に当たりやすい)',healblock:'かいふくふうじ'};
+const VO={substitute:'みがわり',confusion:'こんらん',leechseed:'やどりぎ',taunt:'ちょうはつ',encore:'アンコール',yawn:'あくび',partiallytrapped:'バインド',trapped:'にげられない',octolock:'たこがため',saltcure:'しおづけ',curse:'のろい',aquaring:'アクアリング',ingrain:'ねをはる',flashfire:'もらいび',charge:'じゅうでん(次のでんき技2倍)',glaiverush:'ブレイブチャージのあと(受けるダメージ2倍・必ず当たる)',focusenergy:'きあいだめ(急所に当たりやすい)',healblock:'かいふくふうじ'};
 // 対戦中のタイプ(へんげんじざい・みずびたしなどで変わったら、そのタイプ)
 const typesNowHtml=m=>m.typesNow?m.typesNow.map(t=>t==='???'?'<span class="t" style="background:#888">なし</span>':tchip(t)).join(' ')+' <small class="tchg">変化</small>':types(m.species);
 // 状態異常・状態変化・能力変化の短い表示
@@ -82,7 +82,8 @@ function oppRepSet(m,inf){const r=CF.repSet(m.species,inf);if(r)return r;let g=n
 function oppPlan(m){if(!m||m.mega||megaUsed('op'))return null;return CF.megaPlan({species:m.species,item:m.item,itemGone:m.itemGone,moves:m.moves||[],ability:m.ability,canMega:true});}
 const oppMegaP=m=>{const post=oppSetGuess(m);if(post)return post.filter(x=>x.set.mega).reduce((a,x)=>a+x.p,0);const lm=CF.likelyMega(m.species);return lm?lm.p:0;};
 // メガシンカすると、タイプ・特性の変化(へんげんじざい・スキルスワップなど)は消える
-const asForm=(m,to)=>to?Object.assign({},m,{species:to,typesNow:null,abilityNow:null}):m;
+// (メガシンカで上がる能力: スペシャルオーダーは とくこう+1)
+const asForm=(m,to)=>{if(!to)return m;const bo=Object.assign({},m.boosts||{});if(sp(to)&&sp(to).ab[0]==='specialorder')bo.spa=Math.min(6,(bo.spa||0)+1);return Object.assign({},m,{species:to,typesNow:null,abilityNow:null,boosts:bo});};
 const fainted=side=>S.battle?S.battle[side].mons.filter(m=>m.hp<=0).length:0;
 const abName=id=>D.abilityJa[id]||id||'';
 function myFormSpec(m){return slotSpec(S.team[m.slot],asForm(m,myPlan(m)));}
@@ -105,7 +106,7 @@ function slotSpec(t,cur){
     // ダメージ計算に効く状態: へんげんじざい・リベロを使った、もらいびが発動している、かるわざ(持ち物がなくなった)
     if(cur.proteanUsed)spec.proteanUsed=true;if((cur.vol||[]).includes('flashfire'))spec.flashFire=true;if(ability==='unburden'&&t.item&&cur.itemNow===null)spec.unburden=true;
     // じゅうでん(次のでんき技2倍)・メトロノーム(同じ技を続けて出した回数)・もうどくの回数
-    if((cur.vol||[]).includes('charge'))spec.charged=true;if(cur.disguiseBroken)spec.disguiseBroken=true;if(spec.item==='metronome'&&cur.last_move){spec.metroLast=cur.last_move;spec.metronomeN=cur.metronomeN||1;}if(cur.toxN)spec.toxN=cur.toxN;}
+    if((cur.vol||[]).includes('charge'))spec.charged=true;if(cur.disguiseBroken)spec.disguiseBroken=true;if((cur.vol||[]).includes('glaiverush'))spec.glaiveRush=true;if(ability==='slowstart'&&(cur.turns_in||1)<=5)spec.slowStart=true;if(spec.item==='metronome'&&cur.last_move){spec.metroLast=cur.last_move;spec.metronomeN=cur.metronomeN||1;}if(cur.toxN)spec.toxN=cur.toxN;}
   return spec;
 }
 function statOf(t,species,st){

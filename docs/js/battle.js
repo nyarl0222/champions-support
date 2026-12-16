@@ -14,9 +14,9 @@ const myActive=()=>{const B=S.battle;return B.me.mons[B.me.active];};
 const oppActive=()=>{const B=S.battle;return B.op.active==null?null:B.op.mons[B.op.active];};
 // 相手の計算用の姿。types/abilityNow: 対戦中に変わったタイプ・特性、alliesDown: 倒れた味方の数、notChoice/notAV: 持っていないと分かった持ち物
 const oppSpecLite=m=>({species:m.species,boosts:Object.assign({},m.boosts),status:m.status||'',hp:m.hp,item:m.item,itemGone:!!m.itemGone,ability:m.ability,abilityNow:m.abilityNow||null,types:m.typesNow||undefined,alliesDown:fainted('op'),notChoice:!!m.notChoice,notAV:!!m.notAV,
-  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,disguiseBroken:m.disguiseBroken||undefined});
+  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,disguiseBroken:m.disguiseBroken||undefined,glaiveRush:(m.vol||[]).includes('glaiverush')||undefined,slowStart:(m.abilityNow||m.ability)==='slowstart'&&(m.turns_in||1)<=5||undefined});
 // このターンに動くときの相手の姿(メガシンカしそうならメガシンカ後)
-function oppFormLite(m){const l=oppSpecLite(m),to=oppPlan(m);if(to){l.species=to;l.ability=null;l.abilityNow=null;l.types=undefined;l.item=sp(to).stone||K.stoneOf(to);l.itemGone=false;}return l;}
+function oppFormLite(m){const l=oppSpecLite(m),to=oppPlan(m);if(to){l.species=to;l.ability=null;l.abilityNow=null;l.types=undefined;l.item=sp(to).stone||K.stoneOf(to);l.itemGone=false;if(sp(to).ab[0]==='specialorder')l.boosts=Object.assign({},l.boosts,{spa:Math.min(6,((l.boosts||{}).spa||0)+1)});}return l;}
 
 // 相手の型の推定(記録が変わったときだけ計算し直す)
 const inferCache=new Map();
@@ -77,13 +77,13 @@ function myMoveLimits(){
 // 正確なダメージ計算に渡す場面。自分は正確な型、相手は見えた技・持ち物・特性と、記録から絞り込んだ型
 function scenarioNow(lim,forced,switchIdx){
   const B=S.battle,me=myActive(),op=oppActive(),inf=inferOf(op);
-  const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:myItem(m),itemGone:false,ability:s.mega?s.ab[0]:t.ability,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('me'),set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},metroLast:m.last_move||null,metronomeN:m.metronomeN||1,disguiseBroken:!!m.disguiseBroken,
+  const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:myItem(m),itemGone:false,ability:s.mega?s.ab[0]:t.ability,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('me'),set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},metroLast:m.last_move||null,metronomeN:m.metronomeN||1,disguiseBroken:!!m.disguiseBroken,turns_in:m.turns_in,
     vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed,toxN:m.toxN||0,unburden:!!act&&t.ability==='unburden'&&!!t.item&&myItem(m)===null,
     canMega:!!t.mega&&!m.mega&&!megaUsed('me')&&!(act&&B.noMega),megaTo:t.mega||null};};
   // 計算に使う型: 記録からの絞り込みがあればそれ、なければ型の見込みのいちばん高い型の振り方
   const rep=oppRepSet(op,inf);
   const repIt=rep&&rep.item&&!(op.notChoice&&CHOICE.has(rep.item))?rep.item:null;
-  const o={species:op.species,hp:op.hp,status:op.status||null,vol:(op.vol||[]).slice(),disguiseBroken:!!op.disguiseBroken,metroLast:op.last_move||null,metronomeN:op.metronomeN||1,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||repIt,abilityNow:op.abilityNow||null,typesNow:op.typesNow||null,alliesDown:fainted('op'),itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,
+  const o={species:op.species,hp:op.hp,status:op.status||null,vol:(op.vol||[]).slice(),disguiseBroken:!!op.disguiseBroken,turns_in:op.turns_in,metroLast:op.last_move||null,metronomeN:op.metronomeN||1,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||repIt,abilityNow:op.abilityNow||null,typesNow:op.typesNow||null,alliesDown:fainted('op'),itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,
     proteanUsed:!!op.proteanUsed,toxN:op.toxN||0,itemUnknown:!op.item&&!op.itemGone&&!repIt,unburden:op.ability==='unburden'&&!!op.itemGone,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:op.lock?op.lock.move:(CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null)};
   if(op.recharge)o.blocked=Object.keys(D.moves);
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
@@ -148,9 +148,9 @@ function oppPredict0(){
     const canSw=canSwitchNow('op').ok,slots=Math.max(0,BRING-opShown(B).length);
     const bench=canSw?st.op.mons.filter((m,i)=>m!==st.op.active&&!m.fainted&&(m.seen||slots>0&&B.opPred&&B.opPred[i]&&B.op.mons[i].hp>0)):[],benchIdx=bench.map(m=>st.op.mons.indexOf(m));
     const inf=inferOf(op),rep=oppRepSet(op,inf);
-    const oM=(m,act)=>({disguiseBroken:!!m.disguiseBroken,species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:act?moves:m.moves.slice(),item:m.item||(act&&rep&&rep.item&&!(m.notChoice&&CHOICE.has(rep.item))?rep.item:null)||null,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('op'),itemGone:!!m.itemGone,ability:m.ability||(act&&rep&&rep.ability)||null,set:act&&rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!m.mega&&!megaUsed('op'),locked:act?lockM:null,
+    const oM=(m,act)=>({disguiseBroken:!!m.disguiseBroken,turns_in:m.turns_in,species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:act?moves:m.moves.slice(),item:m.item||(act&&rep&&rep.item&&!(m.notChoice&&CHOICE.has(rep.item))?rep.item:null)||null,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('op'),itemGone:!!m.itemGone,ability:m.ability||(act&&rep&&rep.ability)||null,set:act&&rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!m.mega&&!megaUsed('op'),locked:act?lockM:null,
       vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed});
-    const myM={disguiseBroken:!!me.disguiseBroken,species:me.species,hp:me.hp,status:me.status||null,boosts:Object.assign({},me.boosts),moves:(me.used||[]).slice(),item:null,itemGone:false,ability:null,typesNow:me.typesNow||null,alliesDown:fainted('me'),set:null,canMega:!me.mega&&!megaUsed('me'),
+    const myM={disguiseBroken:!!me.disguiseBroken,turns_in:me.turns_in,species:me.species,hp:me.hp,status:me.status||null,boosts:Object.assign({},me.boosts),moves:(me.used||[]).slice(),item:null,itemGone:false,ability:null,typesNow:me.typesNow||null,alliesDown:fainted('me'),set:null,canMega:!me.mega&&!megaUsed('me'),
       itemUnknown:!!myItem(me),proteanUsed:!!me.proteanUsed,vol:(me.vol||[]).slice()};
     const f=fieldNow();
     const scn={field:{weather:f.weather,terrain:f.terrain,trickroom:f.trickroom,meConds:f.opConds,opConds:f.meConds},me:{active:oM(op,true),bench:benchIdx.map(i=>oM(B.op.mons[i],false))},op:{active:myM},
@@ -188,7 +188,8 @@ function bpFor(side,m,mid,order,x){
     case 'ragefist':return m.hitN?Math.min(350,50+50*m.hitN):0;
     case 'lastrespects':{const f=fainted(side);return f?Math.min(300,50+50*f):0;}
     case 'stompingtantrum':case 'temperflare':return m.lastFailed?mv.bp*2:0;
-    case 'lashout':return x.obs&&m.droppedTurn===B.turn?mv.bp*2:0;
+    // やつあたり: このターンに能力を下げられていると2倍。1ターン目は、先発の いかくなど場に出たときに下げられた分も入る(Showdownも1ターン目は持ち越す)
+    case 'lashout':return (x.obs||B.turn===1)&&m.droppedTurn===B.turn?mv.bp*2:0;
     case 'payback':return order==='last'?mv.bp*2:order==='first'?mv.bp:0;
     case 'boltbeak':case 'fishiousrend':return order==='first'?mv.bp*2:order==='last'?mv.bp:0;
     case 'avalanche':case 'revenge':return x.obs?(x.hitFirst?mv.bp*2:mv.bp):0;

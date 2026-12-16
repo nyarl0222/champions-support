@@ -73,5 +73,16 @@ if(has('pawmot')){const b=B(),u=mon('garchomp'),f=mon('pawmot',{ability:'electro
 {const b=B(),u=mon('garchomp',{item:'metronome'}),f=mon('dragonite');R.afterMove('me','dragonclaw',{hit:true},b,ctx(u,f));R.afterMove('me','dragonclaw',{hit:true},b,ctx(u,f));const n2=u.metronomeN;R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('メトロノーム: 同じ技を続けた回数(ほかの技で1に戻る)',n2===2&&u.metronomeN===1);}
 if(has('mimikyu')){const b=B(),u=mon('garchomp'),f=mon('mimikyu',{ability:'disguise'});R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('ばけのかわ: 攻撃を受けると はがれる',f.disguiseBroken===true);
   const b2=B(),u2=mon('excadrill',{ability:'moldbreaker'}),f2=mon('mimikyu',{ability:'disguise'});R.afterMove('me','earthquake',{hit:true},b2,ctx(u2,f2));t('ばけのかわ: かたやぶりでは はがれない(そのままダメージ)',!f2.disguiseBroken);}
+// 天気・壁・おいかぜ・トリックルームの続くターン(Showdownと同じ: ターンRに始まったnターンのものは R+n-1 ターン目の終わりで消える)
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('pelipper'),f=mon('garchomp');R.afterMove('me','raindance',{hit:true},b,ctx(u,f));t('あまごい(1ターン目): 5ターン目の終わりまで',b.weatherUntil===5);}
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('pelipper',{item:'damprock'}),f=mon('garchomp');R.afterMove('me','raindance',{hit:true},b,ctx(u,f));t('しめったいわ: 8ターン目の終わりまで',b.weatherUntil===8);}
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('grimmsnarl'),f=mon('garchomp');R.afterMove('me','reflect',{hit:true},b,ctx(u,f));t('リフレクター(1ターン目): 5ターン目の終わりまで',(b.me.condUntil||{}).reflect===5);}
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('talonflame'),f=mon('garchomp');R.afterMove('me','tailwind',{hit:true},b,ctx(u,f));t('おいかぜ(1ターン目): 4ターン目の終わりまで',(b.me.condUntil||{}).tailwind===4);}
+t('先発の特性の天気(ターンの前): 5ターン目の終わりまで',R.untilOf({turn:1,durV:2,resolving:false},5)===5);
+t('前の版で始めた対戦は前の数え方',R.untilOf({turn:2},5)===7);
+// もうどく・やどりぎ(Showdownと同じ量)
+{const ev=R.eotHP('me',mon('garchomp',{status:'tox',toxN:3}),B(),118,'op',null,0);t('もうどく: 1/16を切り捨ててから回数を掛ける(118 → 7×4=28)',ev.some(e=>e.k==='tox'&&e.d===-28));}
+{const ev=R.eotHP('me',mon('garchomp',{vol:['leechseed']}),B(),160,'op',null,0);t('やどりぎ: 植えた側がいないときは減らない',!ev.some(e=>e.k==='leechseed'));}
+{const ev=R.eotHP('me',mon('venusaur'),B(),180,'op',mon('garchomp',{vol:['leechseed'],hp:0.05}),200);const g=ev.find(e=>e.k==='leechseedgain');t('やどりぎ: 回復は吸い取れた分だけ',g&&g.d===10);}
 console.log(`技・特性の決まりごと: ${ok}/${ok+ng} OK`);
 if(ng)process.exit(1);
