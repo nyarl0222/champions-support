@@ -116,7 +116,8 @@
   P.adjust = function (att, def, mid) {
     const D = this.D, m = D.moves[mid] || {};
     // バトルスイッチ(ギルガルド): 攻撃技を出すときはブレードフォルムになってから攻撃する
-    if (att.species === 'aegislash' && this.abilityId(att) === 'stancechange' && m.cat && m.cat !== 'Status' && D.species.aegislashblade)
+    // バトルスイッチ: へんしんしたもの(メタモン・hpBase あり)は姿が変わらない(Showdownと同じ)
+    if (att.species === 'aegislash' && !att.hpBase && this.abilityId(att) === 'stancechange' && m.cat && m.cat !== 'Status' && D.species.aegislashblade)
       att = Object.assign({}, att, {species: 'aegislashblade'});
     if (NEEDS_FOE_ITEM.has(mid) && def.itemUnknown && noItem(def)) def = Object.assign({}, def, {item: PLACEHOLDER_ITEM});
     if (mid === 'acrobatics' && att.itemUnknown && noItem(att)) att = Object.assign({}, att, {item: PLACEHOLDER_ITEM});

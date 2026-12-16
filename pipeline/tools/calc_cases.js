@@ -235,5 +235,11 @@ if (has('ditto', 'garchomp')) {
   const a1 = R(d.spec, S('primarina'), 'earthquake'), a2 = R(g.spec, S('primarina'), 'earthquake');
   ok(a1 && a2 && a1.max === a2.max, 'へんしん: 与えるダメージ(こうげき)はうつした相手と同じ');
 }
+// へんしんしたギルガルド(メタモン)は、攻撃してもブレードフォルムにならない
+if (has('ditto', 'aegislash', 'garchomp')) {
+  const ag = S('aegislash', {ability: 'stancechange'}), tf = Object.assign({}, ag, {hpBase: D.species.ditto.bs.hp});
+  const real = R(ag, S('garchomp'), 'shadowclaw'), dit = R(tf, S('garchomp'), 'shadowclaw');
+  ok(real && dit && dit.max < real.max * 0.6, 'へんしんしたギルガルドは バトルスイッチで姿が変わらない');
+}
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

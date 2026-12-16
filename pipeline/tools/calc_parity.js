@@ -181,10 +181,15 @@ function cmpMulti(scn, xi, sx, sy, isMe, mid, mm, field) {
       const clamp = v => Math.max(-6, Math.min(6, v));
       if (k > 1 && T.ability === 'stamina') T.boosts.def = clamp((T.boosts.def || 0) + (k - 1));
       if (k > 1 && T.ability === 'weakarmor' && mm.category === 'Physical') { T.boosts.def = clamp((T.boosts.def || 0) - (k - 1)); T.boosts.spe = clamp((T.boosts.spe || 0) + 2 * (k - 1)); }
+      // 2回目からは満タンでない(マルチスケイル・ファントムガードは1回目だけ)
+      if (k > 1 && (T.ability === 'multiscale' || T.ability === 'shadowshield')) T.hp = T.maxhp - 1;
       const d = sdDamage(w.b, w.P[xi], T, mid, r, k); if (d === null) { sd.length = 0; break; } sd.push(d);
     }
+    // ばけのかわ: 1回目はShowdownでも getDamage のあとで0になり、最大HPの1/8を失う(単発技と同じ)
+    if (k === 1 && sd.length && Math.max(...sd) > 0) { const w0 = build(scn), Y0 = w0.P[1 - xi], X0 = w0.P[xi];
+      if (Y0.species.id === 'mimikyu' && Y0.ability === 'disguise' && X0.ability !== 'moldbreaker') sd.fill(Math.floor(Y0.maxhp / 8)); }
     nCmp++;
-    const a = sd.slice().sort((x, y) => x - y).join(), o = per[k - 1].slice().sort((x, y) => x - y).join();
+    const a = sd.slice().sort((x, y) => x - y).join(), o = (per[k - 1].length === 1 && sd.length === 16 ? Array(16).fill(per[k - 1][0]) : per[k - 1].slice()).sort((x, y) => x - y).join();
     if (a === o || (!sd.length && per[k - 1].every(x => x === 0))) { nOk++; continue; }
     const ctx = `${sx.species}(${sx.ability},${sx.item || '-'}) の ${mm.name} ${k}回目 → ${sy.species}(${sy.ability},${sy.item || '-'}) ours=${o} sd=${a}`;
     bad.push(ctx); add('連続技 ' + mm.name, ctx);
