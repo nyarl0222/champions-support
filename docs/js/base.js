@@ -19,6 +19,7 @@ function stateTags(m){
     if(m.status==='tox')t+=`(${(m.toxN||0)+1}/16)`;
     a.push(t);}
   if(m.disguiseBroken)a.push('ばけのかわ はがれた');
+  if(m.transformInto)a.push(`へんしん: ${nm(m.transformInto)}`);
   for(const v of m.vol||[])if(VO[v]){if(v==='partiallytrapped'){const l=RU.trapLeft(m);a.push(`バインド${l?(l.lo===l.hi?`(あと${l.hi})`:`(あと${l.lo}〜${l.hi})`):''}`);}else a.push(VO[v]);}
   if(m.abilityNow)a.push('特性 '+(m.abilityNow==='_none'?'なし':abName(m.abilityNow)));
   const b=Object.entries(m.boosts||{}).filter(([,v])=>v).map(([k,v])=>`${SL[k]||k}${v>0?'+':''}${v}`);if(b.length)a.push(b.join(' '));
@@ -107,6 +108,8 @@ function slotSpec(t,cur){
     if(cur.proteanUsed)spec.proteanUsed=true;if((cur.vol||[]).includes('flashfire'))spec.flashFire=true;if(ability==='unburden'&&t.item&&cur.itemNow===null)spec.unburden=true;
     // じゅうでん(次のでんき技2倍)・メトロノーム(同じ技を続けて出した回数)・もうどくの回数
     if((cur.vol||[]).includes('charge'))spec.charged=true;if(cur.disguiseBroken)spec.disguiseBroken=true;if((cur.vol||[]).includes('glaiverush'))spec.glaiveRush=true;if(ability==='slowstart'&&(cur.turns_in||1)<=5)spec.slowStart=true;if(spec.item==='metronome'&&cur.last_move){spec.metroLast=cur.last_move;spec.metronomeN=cur.metronomeN||1;}if(cur.toxN)spec.toxN=cur.toxN;}
+  // へんしんした(メタモン): 種族・性格・能力ポイント(HP以外)はうつした相手、HPは自分
+  if(cur&&cur.transformInto&&sp(cur.transformInto)){const tf=cur.tfSet||CF.stdSet(cur.transformInto);spec.species=cur.transformInto;spec.nature=tf.nature||'serious';spec.sp=Object.assign({},tf.sp||{},{hp:(t.sp||{}).hp||0});spec.hpBase=sp(t.species).bs.hp;spec.ability=cur.abilityNow||spec.ability;}
   return spec;
 }
 function statOf(t,species,st){

@@ -79,6 +79,8 @@
     // 特性が働いている印: アナライズ(後に動く)・はりこみ(交代で出てきた相手を攻撃する)
     // スロースタート: 場に出てから5ターンは こうげき・すばやさが半分(slowStart: まだ続いている)
     if (spec.abilityOn || (ab === 'analytic' && spec.movesFirst === false) || (ab === 'slowstart' && spec.slowStart)) opt.abilityOn = true;
+    // へんしんした姿(メタモン): 種族・能力値はうつした相手、HPは自分(元の種族のHPの種族値)のまま
+    if (spec.hpBase) opt.overrides = Object.assign(opt.overrides || {}, {baseStats: Object.assign({}, (opt.overrides || {}).baseStats || {}, {hp: spec.hpBase})});
     const p = new this.C.Pokemon(this.gen, s.en, opt);
     if (typesNow) { p.__types = typesNow.slice(); p.types = typesNow.slice(); p.species = Object.assign({}, p.species, {types: typesNow.slice()}); }
     return p;
@@ -186,7 +188,7 @@
       // ばけのかわ(ミミッキュ): 1回目の攻撃は防いで、最大HPの1/8を失うだけ(かたやぶりは防げない)
       const disguise = def.species === 'mimikyu' && this.abilityId(def) === 'disguise' && !BREAKERS.has(this.abilityId(att)) && !def.disguiseBroken &&
         (this.D.moves[mid] || {}).cat !== 'Status';
-      const chip = disguise ? Math.floor(this.maxHP(def.species, (def.sp || {}).hp || 0) / 8) : 0;
+      const chip = disguise ? Math.floor(this.maxHPOf(def) / 8) : 0;
       if (typeof d === 'number') out = disguise && d > 0 ? {list: [chip], min: chip, max: chip, exact: true, disguise: true} : {list: [d], min: d, max: d, exact: true};
       else if (Array.isArray(d) && typeof d[0] === 'number') {
         out = disguise && Math.max(...d) > 0 ? {list: [chip], min: chip, max: chip, exact: true, disguise: true} : {list: d.slice(), min: Math.min(...d), max: Math.max(...d), exact: true};
@@ -240,7 +242,7 @@
     const probe = this.C.calculate(this.gen, this.poke(att), this.poke(def), this.move(mid, false, 100), this.field(field, attackerIsMe));
     const d = probe.damage, any = Array.isArray(d) ? d.some(x => (Array.isArray(x) ? x.some(y => y > 0) : x > 0)) : d > 0;
     if (!any) return {list: [0], min: 0, max: 0, exact: true};
-    const mx = this.maxHP(def.species, (def.sp || {}).hp || 0), cur = def.curHP != null ? Math.min(mx, def.curHP) : mx;
+    const mx = this.maxHPOf(def), cur = def.curHP != null ? Math.min(mx, def.curHP) : mx;
     if (ohko) {
       const dab = this.abilityId(def), brk = ['moldbreaker', 'teravolt', 'turboblaze'].includes(this.abilityId(att));
       const ty = def.types || (this.D.species[def.species] || {}).types || [];
@@ -248,13 +250,15 @@
       return {list: [mx], min: mx, max: mx, exact: true, ohko: true};
     }
     // いのちがけ: 自分の今のHPと同じダメージ(自分は倒れる)。ゴーストタイプには効かない(上の仮の計算で0になる)
-    if (gamb) { const am = this.maxHP(att.species, (att.sp || {}).hp || 0), ac = att.curHP != null ? Math.min(am, att.curHP) : am; return {list: [ac], min: ac, max: ac, exact: true, gambit: true}; }
+    if (gamb) { const am = this.maxHPOf(att), ac = att.curHP != null ? Math.min(am, att.curHP) : am; return {list: [ac], min: ac, max: ac, exact: true, gambit: true}; }
     // がむしゃら: 相手のHPを自分のHPと同じにする(自分のHPが多ければ失敗)
-    if (endv) { const am = this.maxHP(att.species, (att.sp || {}).hp || 0), ac = att.curHP != null ? Math.min(am, att.curHP) : am, v = Math.max(0, cur - ac); return {list: [v], min: v, max: v, exact: true}; }
+    if (endv) { const am = this.maxHPOf(att), ac = att.curHP != null ? Math.min(am, att.curHP) : am, v = Math.max(0, cur - ac); return {list: [v], min: v, max: v, exact: true}; }
     const v = Math.max(1, Math.floor(cur / 2));
     return {list: [v], min: v, max: v, exact: true, halfCur: true};
   };
   P.maxHP = function (species, hpSP) { const b = this.D.species[species].bs.hp; return b === 1 ? 1 : b + hpSP + 75; };
+  // 計算に渡す形からの最大HP(へんしんした姿は、元の種族のHP)
+  P.maxHPOf = function (spec) { const hp = (spec.sp || {}).hp || 0; return spec.hpBase ? (spec.hpBase === 1 ? 1 : spec.hpBase + hp + 75) : this.maxHP(spec.species, hp); };
   // 素早さの実数値。Showdownと同じ順: 実数値 → 能力変化 → 補正(スカーフ・特性・おいかぜを掛け合わせて丸める) → まひ(1/2、はやあしは下がらない)
   const chain = (a, b) => ((a * b + 2048) >> 12);
   P.speed = function (spec, f, side) {
@@ -509,6 +513,12 @@
     const D = this.D, s = D.species[opp.species];
     const corners = [];
     const push = (nat, item, ab, hpLo, hpHi, lo, hi) => corners.push({nat, item, ab, hpLo, hpHi, lo, hi});
+    // へんしんした相手(メタモン): HP以外の能力はうつした相手と同じ(分かっている)。HPの振り方と持ち物だけ分からない
+    if (opp.transformInto && opp.tfSet) {
+      const v = stat ? (opp.tfSet.sp || {})[stat] || 0 : 0, items = this.likelyItems(opp, kind, mid);
+      for (const item of items) push(opp.tfSet.nature || 'serious', item, opp.abilityNow, 0, SP_MAX, v, v);
+      return corners;
+    }
     if (res && res.combos.length) {
       const seen = new Set();
       for (const c of res.combos) {
@@ -556,7 +566,7 @@
     for (const c of this.oppCorners(opp, res, st, 'def', mid)) {
       if (c.item === 'airballoon' && m.type === 'Ground' && !opp.itemGone) { notes.add('balloon'); continue; }
       const spLo = {hp: c.hpHi}, spHi = {hp: c.hpLo}; spLo[st] = c.hi; spHi[st] = c.lo;
-      const base = Object.assign(this.oppFlags(opp, s), {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0});
+      const base = Object.assign(this.oppFlags(opp, s), {species: opp.transformInto || opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0}, opp.transformInto ? {hpBase: s.bs.hp} : {});
       // 今のHP(マルチスケイルを外し、しおみず・ハードプレス・いかりのまえばなど相手のHPで変わる技も合わせる)
       const cur = h => (opp.hp < 1 ? Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, h))) : undefined);
       const a = this.rolls(meSpec, Object.assign({}, base, {sp: spLo, curHP: cur(c.hpHi)}), mid, false, field, true, bp);
@@ -578,7 +588,7 @@
     const st = this.offStat(mid), s = this.D.species[opp.species];
     let lo = Infinity, hi = -Infinity;
     for (const c of this.oppCorners(opp, res, st, 'off', mid)) {
-      const base = Object.assign(this.oppFlags(opp, s), {species: opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0});
+      const base = Object.assign(this.oppFlags(opp, s), {species: opp.transformInto || opp.species, nature: c.nat, item: s.mega ? (s.stone || this.stoneOf(opp.species)) : opp.itemGone ? '_none' : c.item, ability: opp.abilityNow || (s.mega ? s.ab[0] : c.ab), boosts: opp.boosts, status: opp.status, types: opp.types || undefined, alliesFainted: opp.alliesDown || 0}, opp.transformInto ? {hpBase: s.bs.hp} : {});
       const spLo = {}, spHi = {}; if (st) { spLo[st] = c.lo; spHi[st] = c.hi; }
       // 相手の今のHP(ふんか・しおふき・ドラゴンエナジーは減ると弱く、じたばた・きしかいせいは減ると強い)
       if (opp.hp < 1 && HP_POWER.has(mid)) base.curHP = Math.max(1, Math.round(opp.hp * this.maxHP(opp.species, 0)));

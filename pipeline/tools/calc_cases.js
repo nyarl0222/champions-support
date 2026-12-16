@@ -224,5 +224,16 @@ if (has('drainpunch', 'garchomp', 'gigadrain')) {
     ok(r === 0, 'ひとでなし: どくの相手には必ず急所(急所の確率を別に足さない)');
   }
 }
+// へんしんした姿(メタモン): 能力値はうつした相手、HPは自分
+if (has('ditto', 'garchomp')) {
+  const tf = {nature: 'jolly', sp: {atk: 32, spe: 32, hp: 2}};
+  const d = CF.spec({species: 'ditto', hp: 1, boosts: {}, set: {nature: 'sassy', sp: {hp: 32}}, transformInto: 'garchomp', tfSet: tf, abilityNow: 'roughskin', typesNow: ['Dragon', 'Ground']});
+  const g = CF.spec({species: 'garchomp', hp: 1, boosts: {}, set: tf, ability: 'roughskin'});
+  ok(d.mx === K.maxHP('ditto', 32) && d.spec.species === 'garchomp' && d.spec.hpBase === D.species.ditto.bs.hp, 'へんしん: HPはメタモンのまま、種族はうつした相手');
+  const r1 = R(S('primarina'), d.spec, 'moonblast'), r2 = R(S('primarina'), g.spec, 'moonblast');
+  ok(r1 && r2 && r1.max === r2.max, 'へんしん: 受けるダメージ(ぼうぎょ・とくぼう)はうつした相手と同じ');
+  const a1 = R(d.spec, S('primarina'), 'earthquake'), a2 = R(g.spec, S('primarina'), 'earthquake');
+  ok(a1 && a2 && a1.max === a2.max, 'へんしん: 与えるダメージ(こうげき)はうつした相手と同じ');
+}
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

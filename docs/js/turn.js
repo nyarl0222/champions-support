@@ -70,10 +70,13 @@ function simTurn0(c,A,B,R){
     if(m.status==='frz'){m.status=null;addLog(`${name}の こおりが溶けた`);}
     const pm=RU.preMove(side,m,mid,B,who);if(pm.length)addLog(pm.join('、'));
     const dmg=mv.cat!=='Status',foe=side==='me'?oppActive():myActive();
+    // みがわりに当たる攻撃は、受けた側の特性・持ち物・接触の効果・相手への追加効果が起きない
+    const subHit=!!(foe&&RU.hitsSub(side,m,foe,mid));
     let hr=null,draft=null;
     if(dmg&&foe&&!o.charged){
       const fh=hs(fs,foe),tgt=foe===tg[fs];
-      if(tgt&&!fh.pre.some(e=>e.unknown)){
+      // へんしんした相手(メタモン)は、能力値がうつした相手のものなので、型の推定には使わない
+      if(tgt&&!fh.pre.some(e=>e.unknown)&&!(side==='me'?foe:m).transformInto){
         draft=snapshot(side==='me'?'def':'off',{move:mid,crit:!!o.crit});draft.opIdx=B.op.mons.indexOf(oppActive());
         const bp=bpFor(side,m,mid,order[0]===side?'first':'last',{obs:true,hitFirst:side==='me'?R.hitMe:R.hitOp,foeHurt:fh.pre.some(e=>e.d<0)});if(bp)draft.bp=bp;
         if(side==='me')draft.me.curHP=Math.round(hs('me',m).hp);}
@@ -85,7 +88,7 @@ function simTurn0(c,A,B,R){
     if(hr){const fh=hs(fs,foe);
       // 発動した持ち物は先に入れる(じゃくてんほけんの能力の上がり方などを、受けたときの効果で入れるため)
       if(draft&&o.item)applyOpItem(draft,foe,o.item,mid);
-      const t2=RU.onHit(fs,foe,{mid,before:hr.before/fh.mx,after:hr.after/fh.mx,attackerSide:side,attacker:m,noBerry:true},B,foeWho,who);if(t2.length)addLog(t2.join('、'));
+      const t2=subHit?[]:RU.onHit(fs,foe,{mid,before:hr.before/fh.mx,after:hr.after/fh.mx,attackerSide:side,attacker:m,noBerry:true,hits:Array.isArray(mv.multihit)?(o.hits||1):(mv.multihit>1?mv.multihit:1)},B,foeWho,who);if(t2.length)addLog(t2.join('、'));
       // レッドカード: 攻撃を受けた側が倒れていなければ、攻撃した側を入れ替える
       // 接触して相手の特性で状態異常になった(ターンの結果で押したもの)。相手の特性も分かる
       if(side==='me'&&c.myAbSt&&CONTACT_ST[c.myAbSt]&&m.hp>0){if(!foe.ability)foe.ability=c.myAbSt;if(RU.setStatus('me',m,CONTACT_ST[c.myAbSt],null,B,'あなた'))addLog(`相手の${abName(c.myAbSt)}で 自分が${ST[CONTACT_ST[c.myAbSt]]||''}`);}
@@ -94,7 +97,8 @@ function simTurn0(c,A,B,R){
       berryCheck(fh);
       if(ko){const t3=RU.onKO(side,m,B,who);if(t3.length)addLog(t3.join('、'));}}
     // 吸収・反動・かいがらのすず: 相手の最大HPがはっきりしないと、量にも幅が出る(自分の技: 与えたダメージの幅、相手の技: 相手の最大HPの幅)
-    const so={hit,dealt:hr?hr.dealt:0,mx:hs(side,m).mx,foe,foeSide:fs,B};
+    // 連続技の回数(回数が決まっている技。ゴツゴツメット・さめはだは1回ごと)
+    const so={hit,sub:subHit,dealt:hr?hr.dealt:0,mx:hs(side,m).mx,foe,foeSide:fs,B,hits:Array.isArray(mv.multihit)?(o.hits||1):(mv.multihit>1?mv.multihit:1)};
     if(hr&&side==='me'){const fr=opMaxRange(foe),fm=hs(fs,foe).mx;so.dealtLo=hr.dealt*fr[0]/fm;so.dealtHi=hr.dealt*fr[1]/fm;}
     if(side==='op'){const mr=opMaxRange(m);so.mxLo=mr[0];so.mxHi=mr[1];}
     RU.selfHP(side,m,mid,so).forEach(e=>ev(side,m,Object.assign(e,{by:mid})));
@@ -573,6 +577,11 @@ function entryEffects(side,m,mega){
   const foe=side==='me'?oppActive():myActive(),who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた';
   // いかく・ダウンロードなど(特性が分かっているときは rules.js、相手の特性が分からないときは上位勢の9割以上がいかくなら、いかくとみなす)
   if(knownAbility(side,m))msgs.push(...RU.onEntry(side,m,foe,B,mega,who,foeWho));
+  // メタモン: 特性が分からなくても、上位勢の9割以上が かわりもの なら、かわりものとみなす
+  else if(!mega&&ab==='imposter'&&foe&&foe.hp>0){const a0=m.abilityNow||null;m.abilityNow='imposter';const t=RU.onEntry(side,m,foe,B,mega,who,foeWho);if(!m.transformInto)m.abilityNow=a0;msgs.push(...t.map(x=>x+'(使用率から)'));}
+  // へんしんした: うつした相手の性格・能力ポイント(自分のポケモンをうつしたなら正確な値、相手をうつしたなら型の見込み)
+  if(m.transformInto&&!m.tfSet&&foe){if(side==='op'){const t=S.team[foe.slot];m.tfSet={nature:t.nature||'serious',sp:Object.assign({},t.sp||{})};}
+    else{const rep=oppRepSet(foe,inferOf(foe))||CF.stdSet(foe.species);m.tfSet={nature:rep.nature,sp:Object.assign({},rep.sp||{})};}}
   else if(!mega&&ab==='intimidate'&&foe&&foe.hp>0){msgs.push('いかく(使用率9割以上)');msgs.push(...RU.boost(side==='me'?'op':'me',foe,{atk:-1},true,foeWho,B,side,m));}
   if(side==='op')B.intimAsk=!mega&&!ab&&sp(m.species).ab.includes('intimidate')&&!m.ability?m.species:null;
   if(msgs.length){addLog(`${side==='me'?'自分':'相手'}の${nm(m.species)}: ${msgs.join('、')}`);setTimeout(()=>toast(msgs.join('、')+'を入れました',2600),200);}

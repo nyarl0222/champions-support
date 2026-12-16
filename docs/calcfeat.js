@@ -210,6 +210,14 @@
     return Object.assign({}, m, {species: to, ability: s.ab[0], abilityNow: null, typesNow: null, item: s.stone || this.K.stoneOf(to), itemGone: false, megaFrom: m.species, boosts});
   };
   P.spec = function (m) {
+    // へんしんした姿(メタモン): 種族・能力値(HP以外)はうつした相手、HPは自分
+    if (m.transformInto && this.D.species[m.transformInto]) {
+      const own = m.set || this.stdSet(m.species), tf = m.tfSet || this.stdSet(m.transformInto), hpSp = (own.sp || {}).hp || 0;
+      const r = this.spec(Object.assign({}, m, {species: m.transformInto, transformInto: null, set: {nature: tf.nature, sp: Object.assign({}, tf.sp, {hp: hpSp})}, ability: m.abilityNow || m.ability, abilityNow: m.abilityNow}));
+      r.spec.hpBase = this.D.species[m.species].bs.hp; r.mx = this.K.maxHP(m.species, hpSp);
+      r.cur = Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * r.mx)); r.spec.curHP = Math.max(1, r.cur);
+      return r;
+    }
     const st = m.set || this.stdSet(m.species);
     const mx = this.K.maxHP(m.species, (st.sp || {}).hp || 0);
     const sd = this.D.species[m.species];
@@ -393,8 +401,8 @@
     return sp.healBlock || vol.includes('healblock') ? out.filter(e => e[1] < 0) : out;
   };
   // 1回使うごとの、使う側・受ける側の能力変化(りゅうせいぐんの とくこう-2、ほのおのムチの ぼうぎょ-1、じきゅうりょく など)
-  P.afterUse = function (att, def, mid, hits) {
-    const m = this.D.moves[mid] || {}, aab = this.K.abilityId(att), dab = this.K.abilityId(def), fx = m.fx || {};
+  P.afterUse = function (att, def, mid, hits, mtype) {
+    const m = this.D.moves[mid] || {}, mt = mtype || m.type, aab = this.K.abilityId(att), dab = this.K.abilityId(def), fx = m.fx || {};
     let A = addBoosts(att, m.selfBoost, aab, false), Df = def;
     const sheer = aab === 'sheerforce', shield = dab === 'shielddust' || def.item === 'covertcloak';
     for (const s of fx.sec || []) {
@@ -405,7 +413,7 @@
     const n = Math.max(1, hits || 1);
     if (dab === 'stamina') Df = addBoosts(Df, {def: n}, dab, false);
     if (dab === 'weakarmor' && m.cat === 'Physical') Df = addBoosts(Df, {def: -n, spe: 2 * n}, dab, false);
-    if (dab === 'watercompaction' && m.type === 'Water') Df = addBoosts(Df, {def: 2 * n}, dab, false);
+    if (dab === 'watercompaction' && mt === 'Water') Df = addBoosts(Df, {def: 2 * n}, dab, false);
     return [A, Df];
   };
   // 1〜maxN回の攻撃で倒す確率。att / def は spec() の形({spec, mx, cur, vol})
@@ -422,25 +430,26 @@
     const acc = this.prioBlocked(att, def, mid, field) ? 0 : this.accOf(att, def, mid, field), pc = this.critOf(att, def, mid);
     const notes = new Set();
     // 何回目に使うかの姿(能力変化・持ち物・HPで変わる分)
-    const eff = this._eff(m.type, def.spec.types || (D.species[def.spec.species] || {}).types || []);
+    const mt = this.moveTypeOf(att, mid, field) || m.type;
+    const eff = this._eff(mt, def.spec.types || (D.species[def.spec.species] || {}).types || []);
     const steps = [];
     let A = att.spec, Df = def.spec;
     const hitsGuess = mh ? (mh.skill ? mh.max : Math.round(Object.entries(mh.probs).reduce((a, [k, v]) => a + k * v, 0))) : 1;
     for (let k = 0; k < N; k++) {
       steps.push({A, Df});
-      [A, Df] = this.afterUse(A, Df, mid, hitsGuess);
+      [A, Df] = this.afterUse(A, Df, mid, hitsGuess, mt);
       if ((m.selfBoost || (m.fx || {}).sec) && JSON.stringify(A.boosts) !== JSON.stringify(steps[k].A.boosts)) notes.add('使う側の能力変化');
       if (JSON.stringify(Df.boosts) !== JSON.stringify(steps[k].Df.boosts)) notes.add('受ける側の能力変化');
       // 2回目からの受ける側: 満タンでない(マルチスケイルなし)、半減きのみ・ふうせんは使った、ばけのかわは破れた、はたきおとしたあとは持ち物なし
       Df = Object.assign({}, Df);
       const it = Df.item, rb = RESIST_BERRY[it];
-      if (rb && rb === m.type && (eff >= 2 || it === 'chilanberry')) { Df.item = null; notes.add('半減きのみは1回目だけ'); }
-      if (it === 'airballoon' && m.type !== 'Ground') Df.item = null;
+      if (rb && rb === mt && (eff >= 2 || it === 'chilanberry')) { Df.item = null; notes.add('半減きのみは1回目だけ'); }
+      if (it === 'airballoon' && mt !== 'Ground') Df.item = null;
       if (mid === 'knockoff' && it && dab !== 'stickyhold' && !(D.items[it] || {}).mega) { Df.item = null; Df.itemUnknown = false; }
       if (Df.species === 'mimikyu' && dab === 'disguise' && !brk) { Df.disguiseBroken = true; notes.add('ばけのかわ'); }
       Df.curHP = Math.max(1, Math.min(Df.curHP || mx, mx - 1));
       if (att.spec.item === 'metronome') A = Object.assign({}, A, {metroLast: mid, metronomeN: A.metroLast === mid ? (A.metronomeN || 1) + 1 : 1});
-      if (A.charged && m.type === 'Electric') A = Object.assign({}, A, {charged: false});
+      if (A.charged && mt === 'Electric') A = Object.assign({}, A, {charged: false});
     }
     if (dab === 'multiscale' && !brk && cur0 === mx) notes.add('マルチスケイルは満タンのときだけ');
     // k回目・HP h の1回分のダメージの分布 [[ダメージ, 割合]](急所・はずれも入れる)
@@ -569,6 +578,26 @@
   };
   CalcFeat.pctKo = pctKo;
   // 行動の優先度(グラススライダーはグラスフィールドで+1、はやてのつばさは満タンのときひこう技+1、いたずらごころは変化技+1、ヒーリングシフトは回復技+3)
+  // 技の本当のタイプ(rules.js の moveType と同じ決め方。X は spec() の形)
+  const ATE = {pixilate: 'Fairy', aerilate: 'Flying', refrigerate: 'Ice', galvanize: 'Electric', dragonize: 'Dragon'};
+  P.moveTypeOf = function (X, mid, field) {
+    const m = this.D.moves[mid]; if (!m) return null;
+    const sp = X.spec || X, ab = this.K.abilityId(sp), f = field || {};
+    let t = m.type;
+    if (mid === 'weatherball') {
+      let w = ab === 'megasol' ? 'sunnyday' : f.weather === 'snow' ? 'snowscape' : f.weather === 'sand' ? 'sandstorm' : f.weather;
+      if ((w === 'sunnyday' || w === 'raindance') && ab !== 'megasol' && sp.item === 'utilityumbrella') w = null;
+      t = {sunnyday: 'Fire', raindance: 'Water', sandstorm: 'Rock', snowscape: 'Ice'}[w] || t;
+    } else if (mid === 'terrainpulse' && f.terrain && this.grounded(X.spec ? X : {spec: sp}, f)) {
+      t = {electricterrain: 'Electric', grassyterrain: 'Grass', mistyterrain: 'Fairy', psychicterrain: 'Psychic'}[f.terrain] || t;
+    } else if (mid === 'ragingbull') {
+      t = {taurospaldeacombat: 'Fighting', taurospaldeablaze: 'Fire', taurospaldeaaqua: 'Water'}[sp.species] || t;
+    } else if (mid === 'aurawheel' && sp.species === 'morpekohangry') t = 'Dark';
+    if (ab === 'normalize') t = 'Normal';
+    else if (ATE[ab] && t === 'Normal' && mid !== 'weatherball' && mid !== 'terrainpulse') t = ATE[ab];
+    else if (ab === 'liquidvoice' && (m.fx || {}).sound) t = 'Water';
+    return t;
+  };
   P.grounded = function (X, field) {
     if ((field || {}).gravity) return true;
     const t = X.spec.types || (this.D.species[X.spec.species] || {}).types || [];
