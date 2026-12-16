@@ -73,5 +73,35 @@ if(has('pawmot')){const b=B(),u=mon('garchomp'),f=mon('pawmot',{ability:'electro
 {const b=B(),u=mon('garchomp',{item:'metronome'}),f=mon('dragonite');R.afterMove('me','dragonclaw',{hit:true},b,ctx(u,f));R.afterMove('me','dragonclaw',{hit:true},b,ctx(u,f));const n2=u.metronomeN;R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('メトロノーム: 同じ技を続けた回数(ほかの技で1に戻る)',n2===2&&u.metronomeN===1);}
 if(has('mimikyu')){const b=B(),u=mon('garchomp'),f=mon('mimikyu',{ability:'disguise'});R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('ばけのかわ: 攻撃を受けると はがれる',f.disguiseBroken===true);
   const b2=B(),u2=mon('excadrill',{ability:'moldbreaker'}),f2=mon('mimikyu',{ability:'disguise'});R.afterMove('me','earthquake',{hit:true},b2,ctx(u2,f2));t('ばけのかわ: かたやぶりでは はがれない(そのままダメージ)',!f2.disguiseBroken);}
+// 天気・壁・おいかぜ・トリックルームの続くターン(Showdownと同じ: ターンRに始まったnターンのものは R+n-1 ターン目の終わりで消える)
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('pelipper'),f=mon('garchomp');R.afterMove('me','raindance',{hit:true},b,ctx(u,f));t('あまごい(1ターン目): 5ターン目の終わりまで',b.weatherUntil===5);}
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('pelipper',{item:'damprock'}),f=mon('garchomp');R.afterMove('me','raindance',{hit:true},b,ctx(u,f));t('しめったいわ: 8ターン目の終わりまで',b.weatherUntil===8);}
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('grimmsnarl'),f=mon('garchomp');R.afterMove('me','reflect',{hit:true},b,ctx(u,f));t('リフレクター(1ターン目): 5ターン目の終わりまで',(b.me.condUntil||{}).reflect===5);}
+{const b=B({turn:2,durV:2,resolving:true}),u=mon('talonflame'),f=mon('garchomp');R.afterMove('me','tailwind',{hit:true},b,ctx(u,f));t('おいかぜ(1ターン目): 4ターン目の終わりまで',(b.me.condUntil||{}).tailwind===4);}
+t('先発の特性の天気(ターンの前): 5ターン目の終わりまで',R.untilOf({turn:1,durV:2,resolving:false},5)===5);
+t('前の版で始めた対戦は前の数え方',R.untilOf({turn:2},5)===7);
+// もうどく・やどりぎ(Showdownと同じ量)
+{const ev=R.eotHP('me',mon('garchomp',{status:'tox',toxN:3}),B(),118,'op',null,0);t('もうどく: 1/16を切り捨ててから回数を掛ける(118 → 7×4=28)',ev.some(e=>e.k==='tox'&&e.d===-28));}
+{const ev=R.eotHP('me',mon('garchomp',{vol:['leechseed']}),B(),160,'op',null,0);t('やどりぎ: 植えた側がいないときは減らない',!ev.some(e=>e.k==='leechseed'));}
+{const ev=R.eotHP('me',mon('venusaur'),B(),180,'op',mon('garchomp',{vol:['leechseed'],hp:0.05}),200);const g=ev.find(e=>e.k==='leechseedgain');t('やどりぎ: 回復は吸い取れた分だけ',g&&g.d===10);}
+// かわりもの(メタモン): 出てきたとき相手にへんしん(タイプ・特性・能力変化をうつす)
+if(has('ditto')){const b=B(),m=mon('ditto',{ability:'imposter'}),f=mon('garchomp',{ability:'roughskin',boosts:{atk:1}});R.onEntry('op',m,f,b,false,'相手','あなた');
+  t('かわりもの: 相手の姿・タイプ・特性・能力変化をうつす',m.transformInto==='garchomp'&&m.typesNow.join()==='Dragon,Ground'&&m.abilityNow==='roughskin'&&m.boosts.atk===1);
+  const m2=mon('ditto',{ability:'imposter'}),f2=mon('garchomp',{vol:['substitute']});R.onEntry('op',m2,f2,B(),false,'相手','あなた');t('かわりもの: みがわりの相手にはへんしんしない',!m2.transformInto);}
+// 技の本当のタイプ(ウェザーボール・〜スキン系・だいちのはどう)と、それで決まる特性・持ち物
+t('ウェザーボール: 晴れでほのお',R.moveType('me',mon('meganium'),'weatherball',B({weather:'sunnyday'}))==='Fire');
+t('ウェザーボール: メガソーラーなら晴れでなくてもほのお',R.moveType('me',mon('meganium',{ability:'megasol'}),'weatherball',B())==='Fire');
+t('ウェザーボール: ばんのうがさでは雨でもノーマル',R.moveType('me',mon('pelipper',{item:'utilityumbrella'}),'weatherball',B({weather:'raindance'}))==='Normal');
+t('フェアリースキン: ノーマル技がフェアリー',R.moveType('me',mon('sylveon',{ability:'pixilate'}),'hypervoice',B())==='Fairy');
+t('だいちのはどう: 浮いているとノーマルのまま',R.moveType('me',mon('dragonite'),'terrainpulse',B({terrain:'electricterrain'}))==='Normal');
+{const b=B(),u=mon('meganium',{ability:'megasol'}),f=mon('baxcalibur',{ability:'thermalexchange'});R.onHit('op',f,{mid:'weatherball',before:1,after:0.5,attackerSide:'me',attacker:u,noBerry:true},b,'相手','あなた');t('ねつこうかん: メガソーラーのウェザーボール(ほのお)で こうげき+1',(f.boosts||{}).atk===1);}
+{const b=B(),u=mon('sylveon',{ability:'pixilate'}),f=mon('garchomp',{item:'weaknesspolicy'});R.onHit('op',f,{mid:'hypervoice',before:1,after:0.5,attackerSide:'me',attacker:u,noBerry:true},b,'相手','あなた');t('じゃくてんほけん: フェアリースキンのハイパーボイスで発動',(f.boosts||{}).atk===2);}
+{const b=B(),u=mon('garchomp'),f=mon('dragonite',{ability:'weakarmor'});R.onHit('op',f,{mid:'dualwingbeat',before:1,after:0.5,attackerSide:'me',attacker:u,noBerry:true,hits:2},b,'相手','あなた');t('くだけるよろい: 連続技は1回ごと(2回で ぼうぎょ-2・すばやさ+4)',(f.boosts||{}).def===-2&&(f.boosts||{}).spe===4);}
+{const b=B(),u=mon('garchomp'),f=mon('kingambit',{ability:'defiant'});R.boost('op',f,{atk:-1,def:-1},true,'相手',b,'me',u);t('まけんき: 下がった能力1つごとに こうげき+2',(f.boosts||{}).atk===3);}
+// みがわりに当たった攻撃(Showdownと同じ: 自分が上がる効果は起きる・相手への効果と接触の効果は起きない)
+{const b=B(),u=mon('ceruledge'),f=mon('snorlax',{vol:['substitute']});R.afterMove('me','flamecharge',{hit:true},b,ctx(u,f));t('みがわり: ニトロチャージの すばやさ+1 は起きる',(u.boosts||{}).spe===1);}
+{const b=B(),u=mon('latios'),f=mon('snorlax',{vol:['substitute']});R.afterMove('me','mysticalfire',{hit:true},b,ctx(u,f));t('みがわり: マジカルフレイムで相手の とくこうは下がらない',!(f.boosts||{}).spa);}
+t('みがわり: 音の技は本体に当たる',!R.hitsSub('me',mon('primarina'),mon('snorlax',{vol:['substitute']}),'hypervoice')&&R.hitsSub('me',mon('garchomp'),mon('snorlax',{vol:['substitute']}),'earthquake'));
+{const ev=R.selfHP('me',mon('kingambit'),'ironhead',{hit:true,sub:true,dealt:50,mx:176,foe:mon('garchomp',{ability:'roughskin'}),foeSide:'op',B:B()});t('みがわり: さめはだ は起きない',!ev.some(e=>e.k==='roughskin'));}
 console.log(`技・特性の決まりごと: ${ok}/${ok+ng} OK`);
 if(ng)process.exit(1);

@@ -205,9 +205,19 @@
   P.form = function (m) {
     const to = this.megaPlan(m); if (!to) return m;
     const s = this.D.species[to];
-    return Object.assign({}, m, {species: to, ability: s.ab[0], abilityNow: null, typesNow: null, item: s.stone || this.K.stoneOf(to), itemGone: false, megaFrom: m.species});
+    // メガシンカしたときに上がる能力(スペシャルオーダー: とくこう+1)
+    const boosts = Object.assign({}, m.boosts || {}); if (s.ab[0] === 'specialorder') boosts.spa = Math.min(6, (boosts.spa || 0) + 1);
+    return Object.assign({}, m, {species: to, ability: s.ab[0], abilityNow: null, typesNow: null, item: s.stone || this.K.stoneOf(to), itemGone: false, megaFrom: m.species, boosts});
   };
   P.spec = function (m) {
+    // へんしんした姿(メタモン): 種族・能力値(HP以外)はうつした相手、HPは自分
+    if (m.transformInto && this.D.species[m.transformInto]) {
+      const own = m.set || this.stdSet(m.species), tf = m.tfSet || this.stdSet(m.transformInto), hpSp = (own.sp || {}).hp || 0;
+      const r = this.spec(Object.assign({}, m, {species: m.transformInto, transformInto: null, set: {nature: tf.nature, sp: Object.assign({}, tf.sp, {hp: hpSp})}, ability: m.abilityNow || m.ability, abilityNow: m.abilityNow}));
+      r.spec.hpBase = this.D.species[m.species].bs.hp; r.mx = this.K.maxHP(m.species, hpSp);
+      r.cur = Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * r.mx)); r.spec.curHP = Math.max(1, r.cur);
+      return r;
+    }
     const st = m.set || this.stdSet(m.species);
     const mx = this.K.maxHP(m.species, (st.sp || {}).hp || 0);
     const sd = this.D.species[m.species];
@@ -227,6 +237,9 @@
     // じゅうでん(次のでんき技が2倍)・メトロノームで続けて出した回数
     if ((m.vol || []).includes('charge')) spec.charged = true;
     if (m.disguiseBroken) spec.disguiseBroken = true;
+    if ((m.vol || []).includes('glaiverush')) spec.glaiveRush = true;
+    // スロースタート: 場に出てから5ターン(このターンを入れて)
+    if (spec.ability === 'slowstart' && (m.turns_in || 1) <= 5) spec.slowStart = true;
     if (m.metroLast && spec.item === 'metronome') { spec.metroLast = m.metroLast; spec.metronomeN = m.metronomeN || 1; }
     spec.curHP = Math.max(1, Math.round((m.hp == null ? 1 : m.hp) * mx));
     return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx)), vol: (m.vol || []).slice()};
@@ -273,6 +286,8 @@
     const m = this.D.moves[mid]; if (!m) return 1;
     const aab = this.K.abilityId(att.spec), dab = this.K.abilityId(def.spec);
     if (aab === 'noguard' || dab === 'noguard') return 1;
+    // ブレイブチャージのあとの相手には必ず当たる
+    if (def.spec.glaiveRush) return 1;
     let acc = m.acc;
     if (acc === true || !acc || acc >= 101) return 1;
     // 一撃必殺: 命中・回避の能力変化は効かない。ぜったいれいどは こおりタイプ以外が使うと20%
@@ -280,26 +295,32 @@
     const w = (field || {}).weather;
     if (mid === 'thunder' || mid === 'hurricane') { if (w === 'raindance') return 1; if (w === 'sunnyday') acc = 50; }
     if (mid === 'blizzard' && (w === 'snowscape' || w === 'snow')) return 1;
-    let a = acc / 100;
-    // 命中・回避の能力変化: てんねん(使う側)は相手の回避を、てんねん(受ける側)は使う側の命中を見ない。
-    // するどいめ・しんがん・はっこうは、相手の回避が上がっていても見ない(下がっているのは見る)
+    // Showdownと同じ整数の計算: 命中の補正(4096分の…)をまとめて掛ける → 能力変化 → 100分の(命中)
     const brk = ['moldbreaker', 'teravolt', 'turboblaze'].includes(aab);
-    let accB = dab === 'unaware' && !brk ? 0 : ((att.spec.boosts || {}).accuracy || 0), evaB = aab === 'unaware' ? 0 : ((def.spec.boosts || {}).evasion || 0);
-    if ((aab === 'keeneye' || aab === 'mindseye' || aab === 'illuminate') && evaB > 0) evaB = 0;
+    const tr = x => Math.trunc(x);
+    let chain = 4096;
+    const mod = n => { chain = (chain * n + 2048) >> 12; };
+    // じゅうりょく(5/3倍)
+    if ((field || {}).gravity) mod(6840);
+    // 受ける側の特性: すながくれ(すなあらし)・ゆきがくれ(ゆき)は0.8倍、ちどりあし(こんらん中)は0.5倍
+    if (!brk && ((dab === 'sandveil' && w === 'sandstorm') || (dab === 'snowcloak' && (w === 'snowscape' || w === 'snow')))) mod(3277);
+    if (!brk && dab === 'tangledfeet' && (def.vol || []).includes('confusion')) mod(2048);
+    // 使う側の特性: ふくがん 1.3倍、はりきり(物理技) 0.8倍
+    if (aab === 'compoundeyes') mod(5325);
+    if (aab === 'hustle' && m.cat === 'Physical') mod(3277);
+    // 持ち物: ひかりのこな・のんきのおこう(相手)0.9倍、こうかくレンズ 1.1倍、フォーカスレンズ(相手より後に動くとき)1.2倍
+    if (def.spec.item === 'brightpowder' || def.spec.item === 'laxincense') mod(3686);
+    if (att.spec.item === 'widelens') mod(4505);
+    if (att.spec.item === 'zoomlens' && att.spec.movesFirst === false) mod(4915);
+    let a = chain === 4096 ? acc : tr((tr(acc * chain) + 2047) / 4096);
+    // 命中・回避の能力変化: てんねん(使う側)は相手の回避を、てんねん(受ける側)は使う側の命中を見ない。
+    // するどいめ・しんがん・はっこうは、相手の回避の変化を見ない
+    const accB = dab === 'unaware' && !brk ? 0 : ((att.spec.boosts || {}).accuracy || 0);
+    let evaB = aab === 'unaware' ? 0 : ((def.spec.boosts || {}).evasion || 0);
+    if (aab === 'keeneye' || aab === 'mindseye' || aab === 'illuminate') evaB = 0;
     const st = Math.max(-6, Math.min(6, accB - evaB));
-    a *= st >= 0 ? (3 + st) / 3 : 3 / (3 - st);
-    // じゅうりょく: 命中が5/3倍
-    if ((field || {}).gravity) a *= 5 / 3;
-    // すながくれ(すなあらし)・ゆきがくれ(ゆき): 受ける側の回避が上がる(命中0.8倍)。ちどりあし: こんらん中は命中0.5倍
-    if (!brk && ((dab === 'sandveil' && w === 'sandstorm') || (dab === 'snowcloak' && (w === 'snowscape' || w === 'snow')))) a *= 0.8;
-    if (!brk && dab === 'tangledfeet' && (def.vol || []).includes('confusion')) a *= 0.5;
-    if (aab === 'compoundeyes') a *= 1.3;
-    if (aab === 'hustle' && m.cat === 'Physical') a *= 0.8;
-    if (att.spec.item === 'widelens') a *= 1.1;
-    // フォーカスレンズ: 相手より後に動くとき 1.2倍
-    if (att.spec.item === 'zoomlens' && att.spec.movesFirst === false) a *= 1.2;
-    // ひかりのこな・のんきのおこう(相手の持ち物): 命中が0.9倍
-    if (def.spec.item === 'brightpowder' || def.spec.item === 'laxincense') a *= 0.9;
+    if (st > 0) a = tr(a * (3 + st) / 3); else if (st < 0) a = tr(a * 3 / (3 - st));
+    a = a / 100;
     return Math.min(1, a);
   };
   // 急所に当たる確率(必ず急所の技は、計算機がもう急所で計算しているので0)
@@ -370,7 +391,7 @@
     if (vol.includes('leechseed') && !mg) ev.push(['やどりぎのタネ', -Math.max(1, fl(mx / 8))]);
     if (sp.status === 'psn' || sp.status === 'tox') {
       if (ab === 'poisonheal') ev.push(['ポイズンヒール', fl(mx / 8)]);
-      else if (!mg) ev.push(sp.status === 'psn' ? ['どく', -Math.max(1, fl(mx / 8))] : ['もうどく', -Math.max(1, fl(mx * Math.min(15, (toxN || 0) + 1) / 16))]);
+      else if (!mg) ev.push(sp.status === 'psn' ? ['どく', -Math.max(1, fl(mx / 8))] : ['もうどく', -Math.max(1, fl(mx / 16)) * Math.min(15, (toxN || 0) + 1)]);
     }
     if (sp.status === 'brn' && !mg) ev.push(['やけど', -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))]);
     if (vol.includes('curse') && !mg) ev.push(['のろい', -Math.max(1, fl(mx / 4))]);
@@ -380,8 +401,8 @@
     return sp.healBlock || vol.includes('healblock') ? out.filter(e => e[1] < 0) : out;
   };
   // 1回使うごとの、使う側・受ける側の能力変化(りゅうせいぐんの とくこう-2、ほのおのムチの ぼうぎょ-1、じきゅうりょく など)
-  P.afterUse = function (att, def, mid, hits) {
-    const m = this.D.moves[mid] || {}, aab = this.K.abilityId(att), dab = this.K.abilityId(def), fx = m.fx || {};
+  P.afterUse = function (att, def, mid, hits, mtype) {
+    const m = this.D.moves[mid] || {}, mt = mtype || m.type, aab = this.K.abilityId(att), dab = this.K.abilityId(def), fx = m.fx || {};
     let A = addBoosts(att, m.selfBoost, aab, false), Df = def;
     const sheer = aab === 'sheerforce', shield = dab === 'shielddust' || def.item === 'covertcloak';
     for (const s of fx.sec || []) {
@@ -392,7 +413,7 @@
     const n = Math.max(1, hits || 1);
     if (dab === 'stamina') Df = addBoosts(Df, {def: n}, dab, false);
     if (dab === 'weakarmor' && m.cat === 'Physical') Df = addBoosts(Df, {def: -n, spe: 2 * n}, dab, false);
-    if (dab === 'watercompaction' && m.type === 'Water') Df = addBoosts(Df, {def: 2 * n}, dab, false);
+    if (dab === 'watercompaction' && mt === 'Water') Df = addBoosts(Df, {def: 2 * n}, dab, false);
     return [A, Df];
   };
   // 1〜maxN回の攻撃で倒す確率。att / def は spec() の形({spec, mx, cur, vol})
@@ -409,25 +430,26 @@
     const acc = this.prioBlocked(att, def, mid, field) ? 0 : this.accOf(att, def, mid, field), pc = this.critOf(att, def, mid);
     const notes = new Set();
     // 何回目に使うかの姿(能力変化・持ち物・HPで変わる分)
-    const eff = this._eff(m.type, def.spec.types || (D.species[def.spec.species] || {}).types || []);
+    const mt = this.moveTypeOf(att, mid, field) || m.type;
+    const eff = this._eff(mt, def.spec.types || (D.species[def.spec.species] || {}).types || []);
     const steps = [];
     let A = att.spec, Df = def.spec;
     const hitsGuess = mh ? (mh.skill ? mh.max : Math.round(Object.entries(mh.probs).reduce((a, [k, v]) => a + k * v, 0))) : 1;
     for (let k = 0; k < N; k++) {
       steps.push({A, Df});
-      [A, Df] = this.afterUse(A, Df, mid, hitsGuess);
+      [A, Df] = this.afterUse(A, Df, mid, hitsGuess, mt);
       if ((m.selfBoost || (m.fx || {}).sec) && JSON.stringify(A.boosts) !== JSON.stringify(steps[k].A.boosts)) notes.add('使う側の能力変化');
       if (JSON.stringify(Df.boosts) !== JSON.stringify(steps[k].Df.boosts)) notes.add('受ける側の能力変化');
       // 2回目からの受ける側: 満タンでない(マルチスケイルなし)、半減きのみ・ふうせんは使った、ばけのかわは破れた、はたきおとしたあとは持ち物なし
       Df = Object.assign({}, Df);
       const it = Df.item, rb = RESIST_BERRY[it];
-      if (rb && rb === m.type && (eff >= 2 || it === 'chilanberry')) { Df.item = null; notes.add('半減きのみは1回目だけ'); }
-      if (it === 'airballoon' && m.type !== 'Ground') Df.item = null;
+      if (rb && rb === mt && (eff >= 2 || it === 'chilanberry')) { Df.item = null; notes.add('半減きのみは1回目だけ'); }
+      if (it === 'airballoon' && mt !== 'Ground') Df.item = null;
       if (mid === 'knockoff' && it && dab !== 'stickyhold' && !(D.items[it] || {}).mega) { Df.item = null; Df.itemUnknown = false; }
       if (Df.species === 'mimikyu' && dab === 'disguise' && !brk) { Df.disguiseBroken = true; notes.add('ばけのかわ'); }
       Df.curHP = Math.max(1, Math.min(Df.curHP || mx, mx - 1));
       if (att.spec.item === 'metronome') A = Object.assign({}, A, {metroLast: mid, metronomeN: A.metroLast === mid ? (A.metronomeN || 1) + 1 : 1});
-      if (A.charged && m.type === 'Electric') A = Object.assign({}, A, {charged: false});
+      if (A.charged && mt === 'Electric') A = Object.assign({}, A, {charged: false});
     }
     if (dab === 'multiscale' && !brk && cur0 === mx) notes.add('マルチスケイルは満タンのときだけ');
     // k回目・HP h の1回分のダメージの分布 [[ダメージ, 割合]](急所・はずれも入れる)
@@ -556,6 +578,26 @@
   };
   CalcFeat.pctKo = pctKo;
   // 行動の優先度(グラススライダーはグラスフィールドで+1、はやてのつばさは満タンのときひこう技+1、いたずらごころは変化技+1、ヒーリングシフトは回復技+3)
+  // 技の本当のタイプ(rules.js の moveType と同じ決め方。X は spec() の形)
+  const ATE = {pixilate: 'Fairy', aerilate: 'Flying', refrigerate: 'Ice', galvanize: 'Electric', dragonize: 'Dragon'};
+  P.moveTypeOf = function (X, mid, field) {
+    const m = this.D.moves[mid]; if (!m) return null;
+    const sp = X.spec || X, ab = this.K.abilityId(sp), f = field || {};
+    let t = m.type;
+    if (mid === 'weatherball') {
+      let w = ab === 'megasol' ? 'sunnyday' : f.weather === 'snow' ? 'snowscape' : f.weather === 'sand' ? 'sandstorm' : f.weather;
+      if ((w === 'sunnyday' || w === 'raindance') && ab !== 'megasol' && sp.item === 'utilityumbrella') w = null;
+      t = {sunnyday: 'Fire', raindance: 'Water', sandstorm: 'Rock', snowscape: 'Ice'}[w] || t;
+    } else if (mid === 'terrainpulse' && f.terrain && this.grounded(X.spec ? X : {spec: sp}, f)) {
+      t = {electricterrain: 'Electric', grassyterrain: 'Grass', mistyterrain: 'Fairy', psychicterrain: 'Psychic'}[f.terrain] || t;
+    } else if (mid === 'ragingbull') {
+      t = {taurospaldeacombat: 'Fighting', taurospaldeablaze: 'Fire', taurospaldeaaqua: 'Water'}[sp.species] || t;
+    } else if (mid === 'aurawheel' && sp.species === 'morpekohangry') t = 'Dark';
+    if (ab === 'normalize') t = 'Normal';
+    else if (ATE[ab] && t === 'Normal' && mid !== 'weatherball' && mid !== 'terrainpulse') t = ATE[ab];
+    else if (ab === 'liquidvoice' && (m.fx || {}).sound) t = 'Water';
+    return t;
+  };
   P.grounded = function (X, field) {
     if ((field || {}).gravity) return true;
     const t = X.spec.types || (this.D.species[X.spec.species] || {}).types || [];

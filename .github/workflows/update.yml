@@ -144,6 +144,12 @@ jobs:
           node pipeline/tools/calc_parity.js --app /tmp/capp --ps pokemon-showdown --n 160 --seed 9 --multi --min-match 0.99
           node pipeline/tools/calc_cases.js --app /tmp/capp
           node pipeline/tools/rules_cases.js --app /tmp/capp
+          # Showdownと全部の組み合わせでくらべる(能力値・すばやさ・全部の技・特性・持ち物・メガ・タイプ・天気と場・命中・急所・優先度)
+          node pipeline/tools/calc_sweep.js --app /tmp/capp --ps pokemon-showdown --show 10 --min-match 0.999
+          # Showdownでランダムな対戦を進めて、ダメージ・ターンの終わりのHP・技のあとのHP・行動順・能力変化をくらべる(毎日ちがう対戦)
+          node pipeline/tools/calc_live.js --app /tmp/capp --ps pokemon-showdown --games 600 --seed "$(date +%j)" --show 10 --min-match 0.998
+          # 「確定2発・乱数1発」などの確率を、Showdownで同じ技をくり返した結果とくらべる
+          node pipeline/tools/calc_ko_check.js --app /tmp/capp --ps pokemon-showdown
 
       - name: 結果
         if: always()
