@@ -86,8 +86,14 @@ const CHAT_TOOLS={
   F:{weather:null,terrain:null,trickroom:false,meConds:{},opConds:{}},
   side(sid){const t=S.team.find(t=>t.species===sid||t.mega===sid);if(t){const a=AN.mySide([t])[0];return{s:a.s,mv:a.mv,mine:true};}const o=AN.oppSide(sid);return{s:o.s,mv:o.mv,mine:false};},
   setText(x){const s=x.s.spec,n=D.natures[s.nature],v=s.sp||{},L=['hp','atk','def','spa','spd','spe'].map((k,i)=>v[k]?'HABCDS'[i]+v[k]:'').filter(Boolean).join(' ');return `${x.mine?'あなたの型':'よくある型'}: ${n?n.ja:''}${L?' '+L:''}${s.item?' @'+itn(s.item):''}`;},
-  calc(a,b,mid){const A=this.side(a),Bd=this.side(b),h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{lo:h.min,hi:h.max,ko:h.ko,acc:h.acc,a:this.setText(A),b:this.setText(Bd)}:null;},
-  best(a,b,n){const A=this.side(a),Bd=this.side(b);return A.mv.map(mid=>{const h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{mid,lo:h.min,hi:h.max,ko:h.ko}:null;}).filter(x=>x&&x.hi>0).sort((x,y)=>y.hi-x.hi).slice(0,n||3);},
+  calc(a,b,mid){const A=this.side(a),Bd=this.side(b),h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);if(!h)return null;
+    // 何発か(16通りの乱数の組み合わせ。相手は持ち物の見込みで重みづけ)
+    let k=null;try{const odds=Bd.mine?null:CF.itemOddsOf({species:b,moves:[]});k=odds&&odds.length>1?CF.nhkoMix(A.s,Bd.s,mid,this.F,A.mine,{},odds):CF.nhko(A.s,Bd.s,mid,this.F,A.mine,{});}catch(e){}
+    return{lo:h.min,hi:h.max,ko:h.ko,acc:h.acc,a:this.setText(A),b:this.setText(Bd),label:k?CalcFeat.koLabel(k):'',more:k?koMore(k):'',notes:k?koNotes(k):''};},
+  best(a,b,n){const A=this.side(a),Bd=this.side(b);return A.mv.map(mid=>{const h=CF.hit(A.s,Bd.s,mid,this.F,A.mine);return h?{mid,lo:h.min,hi:h.max,ko:h.ko}:null;}).filter(x=>x&&x.hi>0).sort((x,y)=>y.hi-x.hi).slice(0,n||3)
+    .map(x=>{try{const k=CF.nhko(A.s,Bd.s,x.mid,this.F,A.mine,{});x.label=k?CalcFeat.koLabel(k):'';}catch(e){}return x;});},
+  // 計算画面で開くボタン
+  open(a,b,mid){return `<button class="chip" data-act="dcalcq" data-a="${esc(a)}" data-b="${esc(b)}" data-id="${esc(mid||'')}">ダメージ計算の画面で開く</button>`;},
   duel(a,b){const A=this.side(a),Bd=this.side(b);return AN.duel({s:A.s,mv:A.mv},{s:Bd.s,mv:Bd.mv});},
   counters(sid){const o=AN.oppSide(sid);return AN.mySide(S.team).map(a=>({species:a.t.species,d:AN.duel(a,o)}));},
   hazard(mid,sid){const ty=sp(sid).types,hp=RU.grounded('op',{species:sid,hp:1,vol:[]},null);

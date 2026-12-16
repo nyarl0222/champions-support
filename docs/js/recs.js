@@ -28,8 +28,8 @@ function matchBar(L){
     const t0=L&&L.cands&&L.cands[0];
     if(isOp&&t0&&t0.kind==='move'&&t0.range&&x.hp>0){const lo=Math.min(hp,t0.range[0]),hi=Math.min(hp,t0.range[1]);
       cut=`<b class="cut" style="left:${Math.max(0,hp-hi)}%;width:${hi-lo}%"></b><b class="cut2" style="left:${hp-lo}%;width:${lo}%"></b>`;
-      const h=hitsTxt(t0.range[0],t0.range[1],hp);if(h)hits=`<span class="mx2">${esc(t0.name||mvn(t0.id))}で ${esc(h)}</span>`;}
-    if(!isOp&&L&&L.threats&&L.threats.length&&x.hp>0){const th=L.threats.reduce((a,b)=>b.hiP>a.hiP?b:a),h=hitsTxt(th.loP,th.hiP,hp);if(h)hits=`<span class="mx2 bad">相手の${esc(th.name)}で ${esc(h)}</span>`;}
+      const h=(t0.ko&&t0.ko.label)||hitsTxt(t0.range[0],t0.range[1],hp);if(h)hits=`<span class="mx2">${esc(t0.name||mvn(t0.id))}で ${esc(h)}</span>`;}
+    if(!isOp&&L&&L.threats&&L.threats.length&&x.hp>0){const sn=L.threats.filter(t=>t.seen!==false),th=(sn.length?sn:L.threats).reduce((a,b)=>b.hiP>a.hiP?b:a),h=th.label||hitsTxt(th.loP,th.hiP,hp);if(h)hits=`<span class="mx2 bad">相手の${esc(th.name)}で ${esc(h)}</span>`;}
     const spe=!isOp&&L&&L.speed&&Number.isFinite(L.speed.me)?`<span class="mst">素早さ ${L.speed.me} ・ 相手 ${L.speed.lo===L.speed.hi?L.speed.lo:L.speed.lo+'〜'+L.speed.hi}</span>`:'';
     return `<button class="ms ${isOp?'op':'me'}" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1" aria-label="${isOp?'相手':'自分'} ${esc(nm(x.species))} ${x.hp<=0?'ひんし':isOp?'HP '+Math.round(hp)+'%':'HP '+Math.round(x.hp*mx)+'/'+mx}。${isOp?'相手':'自分'}の欄を開く"><span class="who2"><span>${isOp?'相手':'自分'}</span>${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${hp}%;background:${hpCol(x.hp)}"></i>${cut}</span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(hp)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${hits}${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${spe}${pred}</button>`;};
   const ft=fieldTags();
@@ -72,7 +72,11 @@ function renderRecs(){
   if(!(D.rl&&D.rl.w>0))res.forEach(r=>{delete r.winP;});
   // 一撃で倒せる確率(相手の型の見込みの、いちばん多い振り方で)
   let koA=null,koO=null;try{koA=CF.spec(CF.form(scn0.me.active));koO=CF.spec(CF.form(scn0.op.active));}catch(e){}
-  res.forEach(r=>{if(r.kind!=='move'||!koA||!koO)return;const m=D.moves[r.id];if(!m||m.cat==='Status')return;try{const h=CF.hit(koA,koO,r.id,scn0.field,true);if(h)r.koP=h.ko;}catch(e){}});
+  // 何発で倒せるか: 16通りの乱数・急所・命中・相手の持ち物の見込み(タスキ・オボンなど)・ターンの終わりまで入れる
+  {const opA=oppActive(),meA=myActive(),odds=koO&&!sp(koO.spec.species).mega?oppItemOdds(opA):null;
+   res.forEach(r=>{if(r.kind!=='move'||!koA||!koO)return;const m=D.moves[r.id];if(!m||m.cat==='Status'||RETURN_MV[r.id])return;
+     const ord=r.cf?(r.cf.cf_first===1?'first':r.cf.cf_first===0?'last':null):null,A=Object.assign({},koA,{spec:ordSpec(koA.spec,ord)});
+     const ki=koInfo(A,koO,r.id,scn0.field,true,odds,bpFor('me',meA,r.id,ord));if(ki){r.ko=ki;r.koP=ki.p[0];}});}
   if(!res.length){$('recs').innerHTML='<h2>おすすめ</h2><p class="note">選べる行動がありません。</p>';return;}
   const mx=Math.max(...res.map(r=>r.score));
   const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);
@@ -91,18 +95,30 @@ function renderRecs(){
   const info=res.map((r,i)=>{
     const o={col:'var(--sub)',name:'',badges:[],key:[],more:[]};
     if(r.kind==='move'){const m=D.moves[r.id];o.col=TC[m.type]||o.col;o.name=`${esc(mvn(r.id))} ${tchip(m.type)}`;
-      if(RETURN_MV[r.id]){const [k,x]=RETURN_MV[r.id];o.badges.push(bd('受けて返す'));o.key.push(`先に${k}を受けたときだけ、受けたダメージの<b>${x}</b>を返す`);}
+      if(RETURN_MV[r.id]){const [k,x]=RETURN_MV[r.id];o.badges.push(bd('受けて返す'));o.key.push(`先に${k}を受けたときだけ、受けたダメージの<b>${x}</b>を返す`);
+        // 返すダメージの見込み: 相手の予想の技のうち、返せる種類でいちばん出しそうな技を受けたとき
+        try{const cat=r.id==='counter'?'Physical':r.id==='mirrorcoat'?'Special':null,mul=r.id==='metalburst'||r.id==='comeuppance'?1.5:2;
+          const mv=pred&&pred.list.filter(y=>y.kind==='move'&&D.moves[y.id]&&D.moves[y.id].cat!=='Status'&&(!cat||D.moves[y.id].cat===cat)).sort((a,b)=>b.p-a.p)[0];
+          if(mv){const myMx=maxHPOf(S.team[me.slot],me.species),myCur=Math.round(me.hp*myMx),rg2=K.rangeFromOpp(opLite,mySpec,mv.id,fld,inf,bpFor('op',op,mv.id,'first')),om=opMaxEst(op);
+            if(rg2&&rg2[1]>0){const tk=v=>Math.min(v,myCur),back=v=>Math.min(100*op.hp,Math.floor(tk(v)*mul)/om*100),lo=back(rg2[0]),hi=back(rg2[1]);
+              o.key.push(rg2[0]>=myCur?`相手の${esc(mvn(mv.id))}(予想 ${pctTxt(mv.p)})では先に倒されて返せない`:`相手の${esc(mvn(mv.id))}(予想 ${pctTxt(mv.p)})を受けたら 相手のHPを <b>${Math.floor(lo)}〜${Math.ceil(hi)}%</b> 削る`);
+              if(rg2[0]<myCur&&hi>=op.hp*100)o.badges.push(bd(lo>=op.hp*100?'返せば倒せる':'返せば倒せるかも','ko'));}}
+          else o.key.push('相手が返せる種類の技を出す予想がありません');}catch(e){console.warn('return',e);}}
       else if(r.id==='endeavor'){const myMx=maxHPOf(S.team[me.slot],me.species),c=Math.round(me.hp*myMx);o.key.push(`相手のHPを 自分のHP(<b>${c}</b>)まで減らす`);}
       else if(m.cat!=='Status'){
-        const rg=K.rangeVsOpp(mySpec,opLite,r.id,fld,inf,bpFor('me',me,r.id,r.cf?(r.cf.cf_first===1?'first':r.cf.cf_first===0?'last':null):null)),hpP=op.hp*100,n=(rg&&rg.notes)||[];
+        const ord=r.cf?(r.cf.cf_first===1?'first':r.cf.cf_first===0?'last':null):null;
+        const rg=K.rangeVsOpp(ordSpec(mySpec,ord),opLite,r.id,fld,inf,bpFor('me',me,r.id,ord)),hpP=op.hp*100,n=(rg&&rg.notes)||[];
         if(rg&&rg.hi>0){r.range=[rg.lo,rg.hi];r.notes=n.map(x=>x==='balloon'?'ふうせんを持っていれば地面技は効きません':x==='sash'?'きあいのタスキなら満タンから1回は耐えられます':'がんじょうなら満タンから1回は耐えられます');}
         const e=X.eff(m.type,opT,opAb);
         if(rg&&rg.hi<=0&&!n.includes('balloon'))o.badges.push(bd('効果なし','nv'));
         else{
           if(e>=4)o.badges.push(bd('4倍','se'));else if(e>=2)o.badges.push(bd('抜群','se'));else if(e>0&&e<1)o.badges.push(bd('いまひとつ','nv'));
           if(rg&&rg.hi>0&&(m.fx||{}).ohko){o.badges.push(bd('一撃必殺','ko'));}
-          else if(rg&&rg.hi>0){const hl=Explainer.hitsLabel(rg.lo,rg.hi,hpP);if(hl)o.badges.push(bd(hl,/1発/.test(hl)?'ko':''));
-            o.key.push(`相手のHPを <b>${Math.floor(rg.lo)}〜${Math.ceil(rg.hi)}%</b> 削る`);
+          else if(rg&&rg.hi>0){const hl=(r.ko&&r.ko.label)||Explainer.hitsLabel(rg.lo,rg.hi,hpP);if(hl)o.badges.push(bd(hl,/確定1発|乱数1発/.test(hl)?'ko':''));
+            o.key.push(`相手のHPを <button class="lnk" data-act="dcalc" data-dir="me" data-id="${esc(r.id)}" aria-label="${esc(mvn(r.id))}のダメージ計算を開く"><b>${Math.floor(rg.lo)}〜${Math.ceil(rg.hi)}%</b></button> 削る`);
+            // 連続技: 1発あたりと回数の割合
+            if(r.ko&&koA&&koO){try{const rr=K.rolls(ordSpec(koA.spec,ord),koO.spec,r.id,false,scn0.field,true,bpFor('me',me,r.id,ord));if(rr&&rr.per){const one=rr.per[0],hp2=rr.hitProbs||{};
+              o.key.push(`1発あたり 約${Math.floor(Math.min(...one)/koO.mx*100)}〜${Math.ceil(Math.max(...one)/koO.mx*100)}%・${Object.entries(hp2).filter(([,v])=>v>0).map(([k2,v])=>`${k2}回 ${pctTxt(v)}`).join(' / ')}`);}}catch(e){}}
             // 吸収(回復する攻撃技)・反動・バインド
             const fx=RU.fx(r.id),myMx=maxHPOf(S.team[me.slot],me.species),opMx=opMaxEst(op),myCur=Math.round(me.hp*myMx);
             const hpOf=pct=>Math.min(pct,hpP)/100*opMx;
@@ -140,10 +156,22 @@ function renderRecs(){
         o.key.push(`出たときに受ける 最大<b>${Math.round(c.cf_sw_in)}%</b>`,`次のターンに与える 最大<b>${Math.round(c.cf_sw_out)}%</b>`,c.cf_sw_first===1?'相手より先に動ける':c.cf_sw_first===0?'相手が先に動く':'相手と同じ速さ');
         if(c.cf_sw_in_ko>=1)o.badges.push(bd('出た直後に倒される','warn'));else if(c.cf_sw_in_ko>0)o.badges.push(bd(`倒される確率 ${Math.round(c.cf_sw_in_ko*100)}%`,'warn'));
         if(c.cf_sw_out_ko>=1)o.badges.push(bd('次に倒せる','se'));
+        // 相手のいちばん出しそうな攻撃技で、出てきたあと何発で倒されるか(設置技のダメージを引いたHPから)
+        try{const j=swIdx.indexOf(mi),bm=j>=0?scn0.me.bench[j]:null,pm=pred&&pred.list.filter(y=>y.kind==='move'&&D.moves[y.id]&&D.moves[y.id].cat!=='Status').sort((a,b)=>b.p-a.p)[0];
+          if(bm&&pm&&koO){const Bs=CF.switchIn(bm,scn0.field.meConds),O2=CF.spec(CF.form(scn0.op.active));if(Bs.cur>0){const k2=koInfo(O2,Bs,pm.id,scn0.field,false,null,bpFor('op',op,pm.id,null));
+            if(k2&&k2.label)o.key.push(`相手の${esc(mvn(pm.id))}(予想 ${pctTxt(pm.p)})で <b>${esc(k2.label)}</b>`);
+            else if(k2){const rr=K.rolls(O2.spec,Bs.spec,pm.id,false,scn0.field,false);o.key.push(rr&&rr.max<=0?`相手の${esc(mvn(pm.id))}(予想 ${pctTxt(pm.p)})は効かない`:`相手の${esc(mvn(pm.id))}(予想 ${pctTxt(pm.p)})では4回まで倒されない`);}}}}catch(e){console.warn('swko',e);}
       }else o.key.push(`出たときに受ける 約<b>${Math.round(r.row.sw_threat_in*100)}%</b>`,`次のターンに与える 約<b>${Math.round(r.row.sw_offense*100)}%</b>`);
     }
     // 一撃で倒せる確率: 乱数のとき(相手の振り方の幅で、倒せるかどうかが分かれるときも)
-    if(r.koP!=null&&(r.koP>0&&r.koP<1||r.range&&r.range[0]<op.hp*100&&r.range[1]>=op.hp*100))o.key.push(`一撃で倒せる確率 <b>${Math.round(r.koP*100)}%</b>${r.koP>0&&r.koP<1?'':'(いちばん多い振り方なら)'}`);
+    if(r.ko){const k=r.ko,unsure=k.p.some(v=>v>0.005&&v<0.995)||(r.range&&r.range[0]<op.hp*100&&r.range[1]>=op.hp*100);
+      if(unsure){const mm=koMore(k);if(mm)o.key.push(mm+(inf?'':'(いちばん多い振り方なら)'));}
+      const it=koItemNote(k);if(it)o.key.push(it);
+      const nt=koNotes(k);if(nt&&k.label)o.more.push(`何発かの計算: ${esc(nt)}`);
+      // 計算に使った相手の型(記録からの絞り込み、なければよくある型)
+      if(koO){const sv=koO.spec,N=D.natures[sv.nature],L=STATS.map(t=>(sv.sp||{})[t]?SL[t]+sv.sp[t]:'').filter(Boolean).join(' ');
+        o.more.push(`計算した相手の型: ${esc(N?N.ja:'')} ${esc(L)}${inf?'(記録から)':'(よくある型)'}・持ち物 ${k.per&&k.per.length>1?'見込みで':esc(sv.item?itn(sv.item):'なし')}`);}}
+    else if(r.koP!=null&&(r.koP>0&&r.koP<1))o.key.push(`一撃で倒せる確率 <b>${Math.round(r.koP*100)}%</b>`);
     if(r.tac&&r.tac.kind==='sucker')o.key.push(`失敗する見込み <b>${Math.round(r.tac.pFail*100)}%</b>(相手が交代・変化技)`);
     if(r.tac&&r.tac.kind==='hazard')o.key.push(`これから出てくる相手${r.tac.n}匹に 合計 約<b>${Math.round(r.tac.v/0.7)}%</b>`);
     if(r.egP!=null&&Number.isFinite(r.egP))o.key.push(`最後の1匹どうしの勝率 <b>${Math.round(r.egP*100)}%</b>`);

@@ -139,6 +139,9 @@ jobs:
           fi
           mkdir -p /tmp/capp && cp _site/calc.js _site/infer.js _site/calcfeat.js _site/engine.js _site/rules.js _site/data.json _site/models.json /tmp/capp/
           node pipeline/tools/calc_parity.js --app /tmp/capp --ps pokemon-showdown --n 400 --min-match 0.99
+          # 急所に当たったとき・連続技の1回ごとのダメージも、Showdownと同じになるか
+          node pipeline/tools/calc_parity.js --app /tmp/capp --ps pokemon-showdown --n 120 --seed 7 --crit --fast --min-match 0.99
+          node pipeline/tools/calc_parity.js --app /tmp/capp --ps pokemon-showdown --n 160 --seed 9 --multi --min-match 0.99
           node pipeline/tools/calc_cases.js --app /tmp/capp
           node pipeline/tools/rules_cases.js --app /tmp/capp
 

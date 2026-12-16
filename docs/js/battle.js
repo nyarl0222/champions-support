@@ -14,7 +14,7 @@ const myActive=()=>{const B=S.battle;return B.me.mons[B.me.active];};
 const oppActive=()=>{const B=S.battle;return B.op.active==null?null:B.op.mons[B.op.active];};
 // 相手の計算用の姿。types/abilityNow: 対戦中に変わったタイプ・特性、alliesDown: 倒れた味方の数、notChoice/notAV: 持っていないと分かった持ち物
 const oppSpecLite=m=>({species:m.species,boosts:Object.assign({},m.boosts),status:m.status||'',hp:m.hp,item:m.item,itemGone:!!m.itemGone,ability:m.ability,abilityNow:m.abilityNow||null,types:m.typesNow||undefined,alliesDown:fainted('op'),notChoice:!!m.notChoice,notAV:!!m.notAV,
-  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone});
+  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,disguiseBroken:m.disguiseBroken||undefined});
 // このターンに動くときの相手の姿(メガシンカしそうならメガシンカ後)
 function oppFormLite(m){const l=oppSpecLite(m),to=oppPlan(m);if(to){l.species=to;l.ability=null;l.abilityNow=null;l.types=undefined;l.item=sp(to).stone||K.stoneOf(to);l.itemGone=false;}return l;}
 
@@ -77,13 +77,13 @@ function myMoveLimits(){
 // 正確なダメージ計算に渡す場面。自分は正確な型、相手は見えた技・持ち物・特性と、記録から絞り込んだ型
 function scenarioNow(lim,forced,switchIdx){
   const B=S.battle,me=myActive(),op=oppActive(),inf=inferOf(op);
-  const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:myItem(m),itemGone:false,ability:s.mega?s.ab[0]:t.ability,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('me'),set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},
+  const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:myItem(m),itemGone:false,ability:s.mega?s.ab[0]:t.ability,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('me'),set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},metroLast:m.last_move||null,metronomeN:m.metronomeN||1,disguiseBroken:!!m.disguiseBroken,
     vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed,toxN:m.toxN||0,unburden:!!act&&t.ability==='unburden'&&!!t.item&&myItem(m)===null,
     canMega:!!t.mega&&!m.mega&&!megaUsed('me')&&!(act&&B.noMega),megaTo:t.mega||null};};
   // 計算に使う型: 記録からの絞り込みがあればそれ、なければ型の見込みのいちばん高い型の振り方
   const rep=oppRepSet(op,inf);
   const repIt=rep&&rep.item&&!(op.notChoice&&CHOICE.has(rep.item))?rep.item:null;
-  const o={species:op.species,hp:op.hp,status:op.status||null,vol:(op.vol||[]).slice(),boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||repIt,abilityNow:op.abilityNow||null,typesNow:op.typesNow||null,alliesDown:fainted('op'),itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,
+  const o={species:op.species,hp:op.hp,status:op.status||null,vol:(op.vol||[]).slice(),disguiseBroken:!!op.disguiseBroken,metroLast:op.last_move||null,metronomeN:op.metronomeN||1,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||repIt,abilityNow:op.abilityNow||null,typesNow:op.typesNow||null,alliesDown:fainted('op'),itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,
     proteanUsed:!!op.proteanUsed,toxN:op.toxN||0,itemUnknown:!op.item&&!op.itemGone&&!repIt,unburden:op.ability==='unburden'&&!!op.itemGone,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:op.lock?op.lock.move:(CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null)};
   if(op.recharge)o.blocked=Object.keys(D.moves);
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
@@ -91,6 +91,30 @@ function scenarioNow(lim,forced,switchIdx){
   const shown=opShown(B),rest={seen:shown.filter(m=>m!==op&&m.hp>0).map(m=>m.species),unseen:Math.max(0,BRING-shown.length)};
   return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o,rest},cands,forced,cv:(D.look||{}).cv||3};
 }
+// アナライズ(後に動くと1.3倍)・フォーカスレンズ(後に動くと命中1.2倍)に、分かっている行動順を渡す。ord: 'first'/'last'/null
+function ordSpec(spec,ord){if(!spec||!ord||!(spec.ability==='analytic'||spec.item==='zoomlens'))return spec;return Object.assign({},spec,{movesFirst:ord==='first'});}
+// ---------- 何発で倒せるか(画面に出す見立て) ----------
+// 相手の持ち物の見込み(倒せるかに関わる持ち物: タスキ・オボン・たべのこし・半減きのみなど)
+function oppItemOdds(op){if(!op)return null;try{return CF.itemOddsOf(oppEvidence(op));}catch(e){return null;}}
+// A → O の技 mid で何発か。A/O: CF.spec の形。odds: 受ける側の持ち物の見込み(相手のときだけ)
+// 返り値: nhko の結果 + label(「確定2発」など)。同じ場面では計算し直さない
+let KO_CACHE=new Map();
+function koInfo(A,O,mid,fld,isMe,odds,bp){
+  const key=JSON.stringify([A.spec,A.cur,A.vol,O.spec,O.cur,O.mx,O.vol,mid,fld,isMe,odds,bp||0]);if(KO_CACHE.has(key))return KO_CACHE.get(key);
+  let r=null;try{r=odds&&odds.length>1?CF.nhkoMix(A,O,mid,fld,isMe,{bp},odds):CF.nhko(A,O,mid,fld,isMe,{bp});if(r)r.label=CalcFeat.koLabel(r);}catch(e){console.warn('nhko',e);r=null;}
+  if(KO_CACHE.size>400)KO_CACHE.clear();KO_CACHE.set(key,r);return r;}
+// 「急所・命中も入れると 1発 4%・2発まで 95%」の一言
+function koMore(r){if(!r)return '';const p=r.p,b=r.base,parts=[];
+  for(let k=0;k<p.length&&parts.length<2;k++){if(p[k]<0.005)continue;parts.push(`${k+1}発${k?'まで':''}で <b>${CalcFeat.pctKo(p[k])}</b>`);if(p[k]>=0.995)break;}
+  const inc=[r.acc<1?'命中':'',r.pc>0?'急所':''].filter(Boolean).join('・');
+  return parts.length?`倒せる確率${inc?`(${inc}も入れて)`:''}: ${parts.join('・')}`:'';}
+// 計算に入れたもの(タスキ・たべのこし・すなあらし など)
+function koNotes(r){if(!r||!r.notes)return '';const n=r.notes.filter(x=>x!=='命中'&&x!=='急所');return n.length?n.join('・')+'込み':'';}
+// 持ち物の見込みのうち、倒せるかを変えるもの(「きあいのタスキの見込み 29%」)
+// (持ち物なし・関係ない持ち物のときより、1発で倒せる確率が下がる持ち物だけ)
+function koItemNote(r){if(!r||!r.per||r.per.length<2)return '';const p0=r.per.map(x=>({it:x.item,w:x.w,k:x.r.base[0]}));const nul=p0.find(x=>!x.it),base=nul?nul.k:r.base[0];
+  const diff=p0.filter(x=>x.it&&x.k<=base-0.1).sort((a,b)=>b.w-a.w).slice(0,2);
+  return diff.length?diff.map(x=>`${itn(x.it)}の見込み ${pctTxt(x.w)}(${x.k>=0.995?'1発で倒せる':x.k<0.005?'1発では倒せない':'1発で倒せる確率 '+pctTxt(x.k)})`).join('、'):'';}
 // 相手の行動の予測: 上位勢をまねたモデルを、相手の立場で動かす
 // 同じ場面なら計算し直さない(画面の描き直しのたびに、モデルを何回も動かさないように)。場面の鍵は、流れ・振り返り以外の対戦の状態
 let BKEY_CACHE=new Map();
@@ -124,9 +148,9 @@ function oppPredict0(){
     const canSw=canSwitchNow('op').ok,slots=Math.max(0,BRING-opShown(B).length);
     const bench=canSw?st.op.mons.filter((m,i)=>m!==st.op.active&&!m.fainted&&(m.seen||slots>0&&B.opPred&&B.opPred[i]&&B.op.mons[i].hp>0)):[],benchIdx=bench.map(m=>st.op.mons.indexOf(m));
     const inf=inferOf(op),rep=oppRepSet(op,inf);
-    const oM=(m,act)=>({species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:act?moves:m.moves.slice(),item:m.item||(act&&rep&&rep.item&&!(m.notChoice&&CHOICE.has(rep.item))?rep.item:null)||null,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('op'),itemGone:!!m.itemGone,ability:m.ability||(act&&rep&&rep.ability)||null,set:act&&rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!m.mega&&!megaUsed('op'),locked:act?lockM:null,
+    const oM=(m,act)=>({disguiseBroken:!!m.disguiseBroken,species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:act?moves:m.moves.slice(),item:m.item||(act&&rep&&rep.item&&!(m.notChoice&&CHOICE.has(rep.item))?rep.item:null)||null,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('op'),itemGone:!!m.itemGone,ability:m.ability||(act&&rep&&rep.ability)||null,set:act&&rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!m.mega&&!megaUsed('op'),locked:act?lockM:null,
       vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed});
-    const myM={species:me.species,hp:me.hp,status:me.status||null,boosts:Object.assign({},me.boosts),moves:(me.used||[]).slice(),item:null,itemGone:false,ability:null,typesNow:me.typesNow||null,alliesDown:fainted('me'),set:null,canMega:!me.mega&&!megaUsed('me'),
+    const myM={disguiseBroken:!!me.disguiseBroken,species:me.species,hp:me.hp,status:me.status||null,boosts:Object.assign({},me.boosts),moves:(me.used||[]).slice(),item:null,itemGone:false,ability:null,typesNow:me.typesNow||null,alliesDown:fainted('me'),set:null,canMega:!me.mega&&!megaUsed('me'),
       itemUnknown:!!myItem(me),proteanUsed:!!me.proteanUsed,vol:(me.vol||[]).slice()};
     const f=fieldNow();
     const scn={field:{weather:f.weather,terrain:f.terrain,trickroom:f.trickroom,meConds:f.opConds,opConds:f.meConds},me:{active:oM(op,true),bench:benchIdx.map(i=>oM(B.op.mons[i],false))},op:{active:myM},

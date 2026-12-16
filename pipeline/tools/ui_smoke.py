@@ -94,6 +94,34 @@ def main():
             pg.wait_for_timeout(300)
         step("なぜ?の説明", why)
 
+        def dcalc():
+            # ダメージ計算の画面: 場の2匹で開く → 向きを入れ替える → 天気・能力ポイントを変える → 閉じる
+            assert pg.locator('#recs [data-act="dcalc"]').count() >= 1, "おすすめのダメージから計算の画面を開けない"
+            pg.locator('header [data-act="dcalc"]').click()
+            pg.wait_for_timeout(800)
+            try:
+                # 「技をくらべる」のいちばん上(いちばん効く技)にする
+                if pg.locator('#dcCmp [data-act="dcmove"]').count():
+                    pg.locator('#dcCmp [data-act="dcmove"]').first.click()
+                    pg.wait_for_timeout(500)
+                t = pg.inner_text("#dcRes")
+                assert "→" in t and ("%" in t or "効果なし" in t), "ダメージが出ない: " + t[:80]
+                pg.locator('#dcB [data-act="dcswap"]').click()
+                pg.wait_for_timeout(500)
+                t2 = pg.inner_text("#dcRes")
+                assert "%" in t2 or "効果なし" in t2 or "変化技" in t2 or "選んで" in t2, "向きを入れ替えると出ない: " + t2[:80]
+                pg.locator('#dcB details.dcfield summary').click()
+                pg.select_option('#dcB [data-dc="f.weather"]', 'sandstorm')
+                pg.wait_for_timeout(400)
+                pg.fill('#dcB [data-dc="d.sp.hp"]', '32')
+                pg.locator('#dcB [data-dc="d.sp.hp"]').dispatch_event('change')
+                pg.wait_for_timeout(500)
+                assert pg.evaluate("() => DC && DC.f.weather === 'sandstorm' && DC.d.sp.hp === 32"), "入れたものが計算に入らない"
+            finally:
+                pg.evaluate("() => { if (document.getElementById('dcalc').classList.contains('on')) closeLayer('dcalc'); }")
+                pg.wait_for_timeout(300)
+        step("ダメージ計算の画面", dcalc)
+
         def term():
             b = pg.locator('#recs [data-act="term"]').first
             b.click()

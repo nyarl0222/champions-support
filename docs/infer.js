@@ -50,6 +50,9 @@
     if (ab === 'download') ab = null;
     // へんげんじざい・リベロは場に出てから1回だけ。もう使ったあとは、ほかのタイプの技にタイプ一致がつかない
     if ((ab === 'protean' || ab === 'libero') && spec.proteanUsed) ab = null;
+    // アナライズ: 計算機は素の素早さで「後に動く」を決める。アプリが行動順を知っていれば、そちらに合わせる
+    //   movesFirst: true(先に動く → 1.3倍にしない)/ false(後に動く → 素早さに関係なく1.3倍)
+    if (ab === 'analytic' && spec.movesFirst === true) ab = null;
     const opt = {level: 50, nature: (D.natures[spec.nature] || {}).en || 'Serious',
       evs: Object.assign({hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0}, spec.sp || {}),
       ability: ab ? (this.abEn[ab] || s.abEn[0]) : 'No Ability', boosts: Object.assign({}, spec.boosts || {}), status: spec.status || ''};
@@ -61,11 +64,15 @@
     if (spec.types && spec.types.length) opt.overrides = Object.assign(opt.overrides || {}, {types: spec.types.slice(0, 2)});
     // 倒れた味方の数(そうだいしょう・おはかまいり)
     if (spec.alliesFainted) opt.alliesFainted = spec.alliesFainted;
+    // 特性が働いている印: アナライズ(後に動く)・はりこみ(交代で出てきた相手を攻撃する)
+    if (spec.abilityOn || (ab === 'analytic' && spec.movesFirst === false)) opt.abilityOn = true;
     return new this.C.Pokemon(this.gen, s.en, opt);
   };
   // hits: 連続技の回数、ability: 計算機に渡す特性名(スキルリンク)
-  P.move = function (mid, crit, bp, hits, ability) {
+  P.move = function (mid, crit, bp, hits, ability, metroN) {
     const m = this.D.moves[mid], opt = {isCrit: !!crit};
+    // メトロノーム(持ち物): 同じ技を続けて出す何回目か(1回目は1)。計算機に渡すのは「それまでに続けて出した回数」(2回目で1.2倍)
+    if (metroN > 1) opt.timesUsedWithMetronome = metroN - 1;
     if (!this.gen.moves.get(mid)) {
       const flags = {}; (m.flags || []).forEach(f => { flags[f] = 1; });
       opt.overrides = {name: m.en, basePower: m.bp, type: m.type, category: m.cat, flags, priority: m.pri, target: m.target === 'self' ? 'self' : 'normal'};
@@ -149,12 +156,15 @@
       if (bp && ORDER_BP[mid]) { const first = A.stats.spe > Df.stats.spe; if (ORDER_BP[mid] === 'last' ? !first : first) bp = bp / 2; }
       const mh = this.multiHit(mid, att);
       const Fd = this.field(field, attackerIsMe);
+      // じゅうでん(じゅうでん・でんきにかえる): 次のでんき技の威力が2倍(威力が決まっている技)
+      const mv0 = this.D.moves[mid] || {};
+      if (att.charged && mv0.type === 'Electric' && (bp || mv0.bp) > 0 && !VAR_BP.has(mid)) bp = (bp || mv0.bp) * 2;
       // もらいび(発動している側の、ほのお技が1.5倍)。計算機では攻撃側の場の印
       if (att.flashFire && this.abilityId(att) === 'flashfire') Fd.attackerSide.isFireBoost = true;
-      const r = this.C.calculate(this.gen, A, Df, this.move(mid, crit, bp, mh ? mh.max : 0, mh && mh.skill ? 'Skill Link' : null), Fd);
+      const r = this.C.calculate(this.gen, A, Df, this.move(mid, crit, bp, mh ? mh.max : 0, mh && mh.skill ? 'Skill Link' : null, att.item === 'metronome' ? (att.metroLast === mid ? (att.metronomeN || 1) + 1 : 1) : 0), Fd);
       const d = r.damage;
       // ばけのかわ(ミミッキュ): 1回目の攻撃は防いで、最大HPの1/8を失うだけ(かたやぶりは防げない)
-      const disguise = def.species === 'mimikyu' && this.abilityId(def) === 'disguise' && this.abilityId(att) !== 'moldbreaker' &&
+      const disguise = def.species === 'mimikyu' && this.abilityId(def) === 'disguise' && !BREAKERS.has(this.abilityId(att)) && !def.disguiseBroken &&
         (this.D.moves[mid] || {}).cat !== 'Status';
       const chip = disguise ? Math.floor(this.maxHP(def.species, (def.sp || {}).hp || 0) / 8) : 0;
       if (typeof d === 'number') out = disguise && d > 0 ? {list: [chip], min: chip, max: chip, exact: true, disguise: true} : {list: [d], min: d, max: d, exact: true};
@@ -165,7 +175,7 @@
         const per = d.map(x => x.slice());
         if (disguise && Math.max(...per[0]) > 0) per[0] = [chip];
         const dist = this.multiDist(per, mh ? mh.probs : {[per.length]: 1});
-        out = {list: null, min: dist[0][0], max: dist[dist.length - 1][0], exact: false, dist, disguise: disguise || undefined};
+        out = {list: null, min: dist[0][0], max: dist[dist.length - 1][0], exact: false, dist, disguise: disguise || undefined, per, hitProbs: mh ? mh.probs : {[per.length]: 1}};
       } else { const rg = r.range(); out = {list: null, min: rg[0], max: rg[1], exact: false}; }
     } catch (e) { out = null; }
     if (this.cache.size > 20000) this.cache.clear();
@@ -173,6 +183,10 @@
     return out;
   };
   const ORDER_BP = {payback: 'last', boltbeak: 'first', fishiousrend: 'first'};
+  // 特性を無視して攻撃する特性(がんじょう・ばけのかわを破る)
+  const BREAKERS = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
+  // 威力が状況で変わる技(じゅうでんの2倍は、威力が決まっている技だけにかける)
+  const VAR_BP = new Set(['electroball', 'risingvoltage', 'gyroball', 'grassknot', 'lowkick', 'heavyslam', 'heatcrash', 'storedpower', 'powertrip', 'hex', 'acrobatics', 'facade', 'weatherball', 'terrainpulse', 'payback', 'boltbeak', 'fishiousrend', 'ragefist', 'lastrespects']);
   // 使う側の今のHPで威力が変わる技
   const HP_POWER = new Set(['eruption', 'waterspout', 'dragonenergy', 'flail', 'reversal']);
   // 相手の今のHPの半分を減らす技
@@ -180,8 +194,8 @@
   // 一撃必殺(当たれば倒す)と、相手の今のHPの半分の技。計算機は0にするので、ここで決める。
   // タイプ相性・特性で効かないかは、威力を仮に入れた計算で確かめる。がんじょうは一撃必殺を防ぐ。ぜったいれいどは こおりタイプに効かない
   P.fixedRolls = function (att, def, mid, field, attackerIsMe) {
-    const m = this.D.moves[mid] || {}, ohko = !!(m.fx || {}).ohko, half = HALF_HP.has(mid), endv = mid === 'endeavor';
-    if (!ohko && !half && !endv) return undefined;
+    const m = this.D.moves[mid] || {}, ohko = !!(m.fx || {}).ohko, half = HALF_HP.has(mid), endv = mid === 'endeavor', gamb = mid === 'finalgambit';
+    if (!ohko && !half && !endv && !gamb) return undefined;
     const probe = this.C.calculate(this.gen, this.poke(att), this.poke(def), this.move(mid, false, 100), this.field(field, attackerIsMe));
     const d = probe.damage, any = Array.isArray(d) ? d.some(x => (Array.isArray(x) ? x.some(y => y > 0) : x > 0)) : d > 0;
     if (!any) return {list: [0], min: 0, max: 0, exact: true};
@@ -192,6 +206,8 @@
       if ((dab === 'sturdy' && !brk) || (mid === 'sheercold' && ty.includes('Ice'))) return {list: [0], min: 0, max: 0, exact: true};
       return {list: [mx], min: mx, max: mx, exact: true, ohko: true};
     }
+    // いのちがけ: 自分の今のHPと同じダメージ(自分は倒れる)。ゴーストタイプには効かない(上の仮の計算で0になる)
+    if (gamb) { const am = this.maxHP(att.species, (att.sp || {}).hp || 0), ac = att.curHP != null ? Math.min(am, att.curHP) : am; return {list: [ac], min: ac, max: ac, exact: true, gambit: true}; }
     // がむしゃら: 相手のHPを自分のHPと同じにする(自分のHPが多ければ失敗)
     if (endv) { const am = this.maxHP(att.species, (att.sp || {}).hp || 0), ac = att.curHP != null ? Math.min(am, att.curHP) : am, v = Math.max(0, cur - ac); return {list: [v], min: v, max: v, exact: true}; }
     const v = Math.max(1, Math.floor(cur / 2));
@@ -482,6 +498,9 @@
     if (opp.proteanUsed) o.proteanUsed = true;
     if (opp.flashFire) o.flashFire = true;
     if (opp.unburden) o.unburden = true;
+    if (opp.charged) o.charged = true;
+    if (opp.movesFirst !== undefined) o.movesFirst = opp.movesFirst;
+    if (opp.disguiseBroken) o.disguiseBroken = true;
     return o;
   };
   // 自分の技 → 相手: 相手の最大HPに対する割合 {lo, hi, notes}
