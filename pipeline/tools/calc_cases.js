@@ -139,5 +139,90 @@ if (has('drainpunch', 'garchomp', 'gigadrain')) {
     ok(d && d[0] <= hp && hp <= d[1] && d[1] - d[0] < 32, `相手の吸収技の回復の%で、最大HPが絞れる(HP ${hp}: ${d})`);
   }
 }
+// ---- 何発で倒せるか(nhko) ----
+{
+  const F = o => Object.assign({weather: null, terrain: null, trickroom: false, gravity: false, meConds: {}, opConds: {}}, o || {});
+  const mk = (sp, o, hpFrac) => { const set = Object.assign({nature: 'adamant', sp: {hp: 2, atk: 32, spe: 32}}, (o || {}).set || {}); const m = Object.assign({species: sp, hp: hpFrac == null ? 1 : hpFrac, boosts: {}}, o || {}); m.set = set; return CF.spec(m); };
+  const NH = (a, d, m, f, opt) => CF.nhko(a, d, m, F(f), true, opt || {});
+  const L = r => CF.constructor.koLabel(r);
+  if (has('garchomp', 'earthquake', 'dragonite', 'outrage')) {
+    const chomp = mk('garchomp');
+    const plain = NH(chomp, mk('garchomp', {set: {nature: 'jolly', sp: {hp: 2}}}), 'earthquake');
+    ok(plain && Math.abs(plain.p.reduce((a, b) => a + b, 0)) >= 0 && plain.base.every((v, i, a) => i === 0 || v >= a[i - 1] - 1e-12), '何発で倒せるかは回数が増えるほど上がる');
+    const sash = NH(chomp, mk('garchomp', {item: 'focussash', set: {nature: 'jolly', sp: {hp: 2}}}), 'outrage');
+    const noSash = NH(chomp, mk('garchomp', {set: {nature: 'jolly', sp: {hp: 2}}}), 'outrage');
+    ok(noSash && noSash.base[0] >= 0.999 && sash && sash.base[0] === 0 && sash.base[1] >= 0.999, `きあいのタスキは満タンから1回耐える(${L(noSash)} → ${L(sash)})`);
+    const ms = NH(chomp, mk('dragonite', {ability: 'multiscale', set: {nature: 'adamant', sp: {hp: 32}}}), 'outrage');
+    const ms2 = NH(chomp, mk('dragonite', {ability: 'multiscale', set: {nature: 'adamant', sp: {hp: 32}}}, 0.99), 'outrage');
+    ok(ms && ms2 && ms.base[0] < ms2.base[0], `マルチスケイルは満タンのときだけ(${L(ms)} / 満タンでない ${L(ms2)})`);
+    ok(ms && ms.base[1] >= 0.999, 'マルチスケイルは2回目からは半減しない');
+    const bulky = {nature: 'impish', sp: {hp: 32, def: 32}};
+    const lf = NH(chomp, mk('garchomp', {item: 'leftovers', set: bulky}), 'earthquake'), nl = NH(chomp, mk('garchomp', {set: bulky}), 'earthquake');
+    ok(lf && nl && lf.base.reduce((a, b) => a + b) < nl.base.reduce((a, b) => a + b) && lf.notes.includes('たべのこし'), 'たべのこしの回復で倒しにくくなる');
+    const st = NH(chomp, mk('garchomp', {item: 'sitrusberry', set: bulky}), 'earthquake');
+    ok(st && st.base.reduce((a, b) => a + b) < nl.base.reduce((a, b) => a + b) && st.notes.includes('オボンのみ'), 'オボンのみの回復で倒しにくくなる');
+    const sand = NH(chomp, mk('dragonite', {ability: 'innerfocus', set: bulky}), 'earthquake', {weather: 'sandstorm'}), nosand = NH(chomp, mk('dragonite', {ability: 'innerfocus', set: bulky}), 'earthquake');
+    ok(sand && nosand && sand.base.reduce((a, b) => a + b) >= nosand.base.reduce((a, b) => a + b), 'すなあらしのダメージで倒しやすくなる');
+    const yb = NH(chomp, mk('dragonite', {ability: 'innerfocus', item: 'yacheberry', set: {nature: 'adamant', sp: {hp: 32}}}), 'icefang'), nb = NH(chomp, mk('dragonite', {ability: 'innerfocus', set: {nature: 'adamant', sp: {hp: 32}}}), 'icefang');
+    ok(yb && nb && yb.base[0] <= nb.base[0] && yb.notes.includes('半減きのみは1回目だけ'), 'ヤチェのみは1回目だけ半減');
+    const mix = CF.nhkoMix(chomp, mk('garchomp', {set: {nature: 'jolly', sp: {hp: 2}}}), 'outrage', F(), true, {}, [['focussash', 0.3], [null, 0.7]]);
+    ok(mix && Math.abs(mix.base[0] - 0.7) < 1e-6, `持ち物の見込みで重みづけ(タスキ30% → 1発 ${Math.round(mix.base[0] * 100)}%)`);
+    const se = NH(chomp, mk('garchomp', {set: {nature: 'jolly', sp: {hp: 2}}}), 'stoneedge');
+    ok(se && se.acc < 1 && se.p.every((v, i) => v <= se.base[i] + 1e-9 || se.pc > 0), '命中が100%でない技は、命中込みの確率が下がる');
+    ok(L({base: [0, 1, 1, 1], p: [0, 1, 1, 1]}) === '確定2発' && L({base: [0.4, 1, 1, 1], p: [0, 1, 1, 1]}) === '乱数1発(40%)・確定2発' && L({base: [0, 0, 0, 0], p: [0, 0, 0, 0]}) === '', '確定数の言い方');
+    if (has('dracometeor', 'hippowdon')) {
+      const dr = NH(mk('garchomp', {set: {nature: 'modest', sp: {spa: 32}}}), mk('hippowdon', {set: {nature: 'impish', sp: {hp: 32}}}), 'dracometeor');
+      ok(dr && dr.notes.includes('使う側の能力変化'), 'りゅうせいぐんは2回目から とくこう-2 で計算');
+    }
+    if (has('toxapex')) {
+      const tx = NH(chomp, mk('hippowdon', {status: 'tox', set: bulky}), 'earthquake'), tx0 = NH(chomp, mk('hippowdon', {set: bulky}), 'earthquake');
+      ok(tx && tx0 && tx.base.reduce((a, b) => a + b) > tx0.base.reduce((a, b) => a + b) && tx.notes.includes('もうどく'), 'もうどくのダメージで倒しやすくなる');
+    }
+  }
+}
+// ---- 命中・急所・特性・状態 ----
+{
+  const C = (s, o) => ({spec: S(s, o), mx: 200, cur: 200, vol: (o && o.vol) || []});
+  if (has('stoneedge', 'garchomp')) {
+    const a = CF.accOf(C('garchomp'), C('garchomp'), 'stoneedge', {}), g = CF.accOf(C('garchomp'), C('garchomp'), 'stoneedge', {gravity: true});
+    ok(Math.abs(a - 0.8) < 1e-9 && g === 1, 'じゅうりょくで命中が上がる');
+    const sv = CF.accOf(C('garchomp'), C('garchomp', {ability: 'sandveil'}), 'stoneedge', {weather: 'sandstorm'});
+    ok(Math.abs(sv - 0.64) < 1e-9, 'すながくれ(すなあらし)で命中0.8倍');
+    const ev = CF.accOf(C('garchomp'), C('garchomp', {boosts: {evasion: 2}}), 'stoneedge', {}), ke = CF.accOf(C('garchomp', {ability: 'keeneye'}), C('garchomp', {boosts: {evasion: 2}}), 'stoneedge', {});
+    ok(ev < 0.5 && Math.abs(ke - 0.8) < 1e-9, 'するどいめは相手の回避の上昇を無視');
+    const un = CF.accOf(C('garchomp', {boosts: {accuracy: 2}}), C('garchomp', {ability: 'unaware'}), 'stoneedge', {});
+    ok(Math.abs(un - 0.8) < 1e-9, 'てんねん(受ける側)は使う側の命中の上昇を見ない');
+    const zl = CF.accOf(C('garchomp', {item: 'zoomlens', movesFirst: false}), C('garchomp'), 'stoneedge', {});
+    ok(Math.abs(zl - 0.96) < 1e-9, 'フォーカスレンズは後に動くとき命中1.2倍');
+    const fe = CF.critOf(C('garchomp', {}), C('garchomp'), 'earthquake'), fe2 = CF.critOf(Object.assign(C('garchomp'), {vol: ['focusenergy']}), C('garchomp'), 'earthquake');
+    ok(Math.abs(fe - 1 / 24) < 1e-9 && fe2 === 0.5, 'きあいだめで急所ランク+2');
+  }
+  if (has('finalgambit', 'gengar')) {
+    const g = R(S('garchomp', {curHP: 120}), S('dragonite'), 'finalgambit'), g0 = R(S('garchomp', {curHP: 120}), S('gengar'), 'finalgambit');
+    ok(g && g.min === 120 && g.max === 120 && g0 && g0.max === 0, 'いのちがけは今のHPと同じダメージ(ゴーストには効かない)');
+  }
+  if (has('rotomwash', 'thunderbolt')) {
+    const a = R(S('rotomwash'), S('dragonite'), 'thunderbolt'), b = R(S('rotomwash', {charged: true}), S('dragonite'), 'thunderbolt');
+    ok(a && b && b.min >= a.min * 1.9, 'じゅうでん状態のでんき技は2倍');
+  }
+  if (has('starmie', 'psychic', 'snorlax')) {
+    const fast = R(S('starmie', {ability: 'analytic', nature: 'modest'}), S('snorlax'), 'psychic'), last = R(S('starmie', {ability: 'analytic', nature: 'modest', movesFirst: false}), S('snorlax'), 'psychic');
+    const first = R(S('starmie', {ability: 'analytic', nature: 'modest', movesFirst: true}), S('garchomp'), 'psychic'), slow = R(S('starmie', {ability: 'analytic', nature: 'modest'}), S('garchomp'), 'psychic');
+    ok(fast && last && last.min > fast.min * 1.25, 'アナライズ: 後に動くと分かっていれば1.3倍');
+    ok(first && slow && first.max <= slow.max, 'アナライズ: 先に動くと分かっていれば1.3倍にしない');
+  }
+  if (has('metronome', 'dragonclaw')) {
+    const m1 = R(S('garchomp', {item: 'metronome'}), S('dragonite'), 'dragonclaw'), m3 = R(S('garchomp', {item: 'metronome', metroLast: 'dragonclaw', metronomeN: 2}), S('dragonite'), 'dragonclaw'), mo = R(S('garchomp', {item: 'metronome', metroLast: 'earthquake', metronomeN: 3}), S('dragonite'), 'dragonclaw');
+    ok(m1 && m3 && mo && m3.max > m1.max * 1.35 && m3.max < m1.max * 1.45 && mo.max === m1.max, 'メトロノーム: 同じ技の3回目は1.4倍、ほかの技なら1倍');
+  }
+  if (has('mimikyu', 'earthquake')) {
+    const a = R(S('garchomp'), S('mimikyu', {ability: 'disguise'}), 'earthquake'), b = R(S('garchomp'), S('mimikyu', {ability: 'disguise', disguiseBroken: true}), 'earthquake');
+    ok(a && b && a.disguise && !b.disguise && b.max > a.max, 'ばけのかわが はがれたあとは普通にダメージ');
+  }
+  if (has('toxapex', 'liquidation')) {
+    const r = CF.critOf({spec: S('toxapex', {ability: 'merciless'})}, {spec: S('garchomp', {status: 'psn'})}, 'liquidation');
+    ok(r === 0, 'ひとでなし: どくの相手には必ず急所(急所の確率を別に足さない)');
+  }
+}
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

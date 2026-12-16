@@ -46,7 +46,7 @@
   const MEGA_RE = /メガ(?!ネ)/;
   const STAT_JA = {hp: 'HP', atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ'};
   const GLOSSARY = [
-    [/確定数|確定\d|確定1|確定一|乱数\d|乱数1|乱数一|乱数/, '確定数・乱数', 'ダメージには16段階の乱数があります。「確定1発」は乱数がいちばん低くても1回で倒せること、「乱数1発」は乱数しだいで1回で倒せることです。このアプリでは、倒せる乱数の割合も%で出しています。'],
+    [/確定数|確定\d|確定1|確定一|乱数\d|乱数1|乱数一|乱数/, '確定数・乱数', 'ダメージには16段階の乱数があります。「確定1発」は乱数がいちばん低くても1回で倒せること、「乱数1発」は乱数しだいで1回で倒せることです。このアプリでは「乱数1発(43%)」のように、倒せる割合も出しています。2回目以降の乱数の組み合わせ・相手の持ち物の見込み(タスキ・オボンなど)・特性(マルチスケイルなど)・ターンの終わりの回復やダメージまで入れて数えます。急所と命中は「倒せる確率」の行に入れています。'],
     [/特化|準特化|無振り|振り/, '特化・準特化・無振り', '能力ポイント(0〜32)の振り方の呼び方です。「特化」は32振りで、性格でもその能力が上がるもの。「準特化」は32振りで性格の補正なし。「無振り」は0です。'],
     [/能力ポイント|努力値/, '能力ポイント', 'チャンピオンズでは、1つの能力に最大32、合計66までポイントを振れます。Lv50では、HPはポイントの数だけ、ほかの能力は性格の補正の前に、ポイントの数だけ増えます。Showdownの努力値(8で1ポイント)から換算できます。'],
     [/おすすめ度/, 'おすすめ度', '上位勢(レート1250以上)の行動をまねたモデルの点数に、1ターン先の試算を足して、候補の中での割合にしたものです。合計で100%になります。'],
@@ -432,10 +432,11 @@
     // ダメージ: 「AのBでCは何%?」「AでCは何発?」(自分のパーティにいれば入れた型、いなければよくある型)
     if (T && sp && sp2 && (ent.moves.length || /ダメ|何%|なん%|何パー|確定|乱数|耐え|何発|なんぱつ|削|から.*へ|へは|→/.test(q))) {
       mem.species = sp2;
-      const fmt = (x, mid) => `${esc(this.mn(mid))}: <b>${Math.floor(x.lo)}〜${Math.ceil(x.hi)}%</b>${hitsLabel(x.lo, x.hi, 100) ? `(${hitsLabel(x.lo, x.hi, 100)})` : ''}${x.acc != null && x.acc < 0.995 ? ` 命中${Math.round(x.acc * 100)}%` : ''}`;
-      if (ent.moves.length) { const r = T.calc(sp, sp2, ent.moves[0]); if (r) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>`) + list([fmt(r, ent.moves[0])]) + mini(`${esc(this.sn(sp))}(${esc(r.a)})/ ${esc(this.sn(sp2))}(${esc(r.b)})。天気・フィールド・能力変化なしの計算です。`), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`, `${this.sn(sp)}と${this.sn(sp2)}どっちが速い?`]}; }
+      const fmt = (x, mid) => { const hl = x.label != null ? x.label : hitsLabel(x.lo, x.hi, 100); return `${esc(this.mn(mid))}: <b>${Math.floor(x.lo)}〜${Math.ceil(x.hi)}%</b>${hl ? `(${esc(hl)})` : ''}${x.acc != null && x.acc < 0.995 ? ` 命中${Math.round(x.acc * 100)}%` : ''}${x.more ? `<br><small>${x.more}</small>` : ''}${x.notes ? `<br><small>${esc(x.notes)}</small>` : ''}`; };
+      const openB = mid => T.open ? `<div class="chips" style="margin-top:6px">${T.open(sp, sp2, mid)}</div>` : '';
+      if (ent.moves.length) { const r = T.calc(sp, sp2, ent.moves[0]); if (r) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>`) + list([fmt(r, ent.moves[0])]) + mini(`${esc(this.sn(sp))}(${esc(r.a)})/ ${esc(this.sn(sp2))}(${esc(r.b)})。天気・フィールド・能力変化なしの計算です。`) + openB(ent.moves[0]), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`, `${this.sn(sp)}と${this.sn(sp2)}どっちが速い?`]}; }
       const b = T.best(sp, sp2, 3);
-      if (b.length) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>(よく使う技のうち、よく効く順)`) + list(b.map(x => fmt(x, x.mid))) + mini('天気・フィールド・能力変化なしの計算です。技の名前も入れると、その技だけ計算します。'), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`]};
+      if (b.length) return {html: p(`<b>${esc(this.sn(sp))}</b> → <b>${esc(this.sn(sp2))}</b>(よく使う技のうち、よく効く順)`) + list(b.map(x => fmt(x, x.mid))) + mini('天気・フィールド・能力変化なしの計算です。技の名前も入れると、その技だけ計算します。') + openB(b[0].mid), chips: [`${this.sn(sp2)}から${this.sn(sp)}へは?`]};
     }
     // どっちが強い: 2匹のよくある型どうしの1対1
     if (T && sp && sp2 && /どっち|どちら|強い|つよい|勝つ|かつ|有利|対面/.test(q) && !/素早|すばや|速い|はやい/.test(q)) {

@@ -66,5 +66,12 @@ t('サイコフィールドの先制技は当たらない(試算)',CF.hit({spec:
 const opp={species:'typhlosion',hp:0.5,boosts:{},status:'',item:null,itemGone:false,ability:null};
 const full=K.rangeFromOpp(Object.assign({},opp,{hp:1}),S('garchomp'),'eruption',{},null),half=K.rangeFromOpp(opp,S('garchomp'),'eruption',{},null);
 t('相手のふんか: HPが半分なら弱い',full&&half&&half[1]<full[1]*0.6);
+// じゅうでん・でんきにかえる・メトロノーム・ばけのかわ
+{const b=B(),u=mon('rotomwash',{vol:['charge']}),f=mon('dragonite');R.afterMove('me','thunderbolt',{hit:true},b,ctx(u,f));t('じゅうでん: でんき技を出すと消える',!(u.vol||[]).includes('charge'));}
+{const b=B(),u=mon('rotomwash',{vol:['charge']}),f=mon('dragonite');R.afterMove('me','hydropump',{hit:true},b,ctx(u,f));t('じゅうでん: ほかのタイプの技では消えない',(u.vol||[]).includes('charge'));}
+if(has('pawmot')){const b=B(),u=mon('garchomp'),f=mon('pawmot',{ability:'electromorphosis'});R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('でんきにかえる: 攻撃を受けると じゅうでん',(f.vol||[]).includes('charge'));}
+{const b=B(),u=mon('garchomp',{item:'metronome'}),f=mon('dragonite');R.afterMove('me','dragonclaw',{hit:true},b,ctx(u,f));R.afterMove('me','dragonclaw',{hit:true},b,ctx(u,f));const n2=u.metronomeN;R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('メトロノーム: 同じ技を続けた回数(ほかの技で1に戻る)',n2===2&&u.metronomeN===1);}
+if(has('mimikyu')){const b=B(),u=mon('garchomp'),f=mon('mimikyu',{ability:'disguise'});R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('ばけのかわ: 攻撃を受けると はがれる',f.disguiseBroken===true);
+  const b2=B(),u2=mon('excadrill',{ability:'moldbreaker'}),f2=mon('mimikyu',{ability:'disguise'});R.afterMove('me','earthquake',{hit:true},b2,ctx(u2,f2));t('ばけのかわ: かたやぶりでは はがれない(そのままダメージ)',!f2.disguiseBroken);}
 console.log(`技・特性の決まりごと: ${ok}/${ok+ng} OK`);
 if(ng)process.exit(1);

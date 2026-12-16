@@ -336,12 +336,15 @@ function drawTurnHints(){
   let q=`<button class="chip" data-act="qfill" data-t="tOA" data-v="0">たおした</button>`;
   if(opR&&P.T.op.hit){const T=P.T.op,lo=Math.round(endOf(T,opR[1])/T.mx*100),hi=Math.round(endOf(T,opR[0])/T.mx*100);if(hi>0)q+=lo===hi?`<button class="chip" data-act="qfill" data-t="tOA" data-v="${lo}">計算どおり ${lo}%</button>`:`<span class="hint">計算では 今${lo+'〜'+hi}%</span>`;}
   // 「だいたい」で入れる設定なら、よく使う目安のボタンも出す
+  // 倒せる確率(16通りの乱数・急所・命中・持ち物の見込み)が五分五分に近いとき
+  if(myDmg&&cand&&cand.ko&&cand.ko.p[0]>0.005&&cand.ko.p[0]<0.995&&tg.op===op)q+=`<span class="hint">倒せる確率 ${CalcFeat.pctKo(cand.ko.p[0])}</span>`;
   if(PREF.hpTol==='rough')q+=[75,50,25].map(v=>`<button class="chip" data-act="qfill" data-t="tOA" data-v="${v}">約${v}%</button>`).join('');
   if(c.nohitVals)q+=`<button class="chip" data-act="qfill" data-t="tOA" data-v="${c.nohitVals.op}">ダメージなし</button>`;
   $('tOQ').innerHTML=q;
   let q2=`<button class="chip" data-act="qfill" data-t="tMA" data-v="0">たおされた</button>`;
   if(meR&&P.T.me.hit){const T=P.T.me,lo=Math.round(endOf(T,meR[1])),hi=Math.round(endOf(T,meR[0]));if(hi>0)q2+=lo===hi?`<button class="chip" data-act="qfill" data-t="tMA" data-v="${lo}">計算どおり ${lo}</button>`:`<span class="hint">計算では 今${lo+'〜'+hi}</span>`;}
   else if(noEff)q2+='<span class="hint">この技は効かない計算です</span>';
+  if(meR&&P.T.me.hit){const tk=threatKo(c.opAct);if(tk&&tk.p[0]>0.005&&tk.p[0]<0.995)q2+=`<span class="hint">倒される確率 ${CalcFeat.pctKo(tk.p[0])}</span>`;}
   if(c.nohitVals)q2+=`<button class="chip" data-act="qfill" data-t="tMA" data-v="${c.nohitVals.me}">ダメージなし</button>`;
   $('tMQ').innerHTML=q2;
 }

@@ -12,7 +12,7 @@
   const BN = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ', accuracy: '命中', evasion: '回避'};
   const ST = {brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
   const VN = {confusion: 'こんらん', leechseed: 'やどりぎのタネ', taunt: 'ちょうはつ', encore: 'アンコール', yawn: 'あくび', substitute: 'みがわり', flinch: 'ひるみ',
-    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ'};
+    partiallytrapped: 'バインド', trapped: 'にげられない', octolock: 'たこがため', saltcure: 'しおづけ', curse: 'のろい', aquaring: 'アクアリング', ingrain: 'ねをはる', healblock: 'かいふくふうじ', charge: 'じゅうでん', focusenergy: 'きあいだめ'};
   const WEATHER = {sunnyday: 'sunnyday', raindance: 'raindance', sandstorm: 'sandstorm', snowscape: 'snowscape', snow: 'snowscape', hail: 'snowscape'};
   const id = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const fl = Math.floor;
@@ -339,7 +339,15 @@
     const T = [], res = {texts: T, pivot: false, force: false};
     const status = mv.cat === 'Status';
     const hit = !!r.hit;
+    // メトロノーム(持ち物): 同じ技を続けて出した回数(ほかの技を出すと1に戻る)
+    user.metronomeN = user.last_move === mid && !r.charged ? (user.metronomeN || 1) + 1 : 1;
     user.last_move = mid;
+    // じゅうでん: でんき技を出すと消える(溜めている途中は消えない)
+    if (!status && mv.type === 'Electric' && !r.charged && (user.vol || []).includes('charge')) user.vol = user.vol.filter(v => v !== 'charge');
+    // ばけのかわ(ミミッキュ): 攻撃を1回受けると はがれる(交代しても戻らない)。かたやぶりなどは はがさずにダメージを与える
+    if (!status && hit && foe && !r.charged && foe.species === 'mimikyu' && !foe.disguiseBroken && this.ab(foeSide, foe) === 'disguise' && !['moldbreaker', 'teravolt', 'turboblaze'].includes(this.ab(side, user))) { foe.disguiseBroken = true; T.push(`${foeWho}の ばけのかわが はがれた`); }
+    // でんきにかえる: 攻撃技を受けると じゅうでん状態になる
+    if (!status && hit && foe && !r.charged && foe.hp > 0 && this.ab(foeSide, foe) === 'electromorphosis' && !(foe.vol || []).includes('charge')) { foe.vol = foe.vol || []; foe.vol.push('charge'); T.push(`${foeWho}は でんきにかえるで じゅうでんした`); }
     user.used = user.used || []; if (!user.used.includes(mid)) user.used.push(mid);
     // じだんだ・やけっぱち: 前のターンの技が失敗したか
     user.lastFailed = !r.charged && !hit;

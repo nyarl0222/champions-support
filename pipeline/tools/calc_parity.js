@@ -2,7 +2,8 @@
 // よく使われる型どうしを、天気・フィールド・能力変化・状態異常・壁・HP・メガシンカなどを変えながら、
 // 乱数16通りすべて(急所なし)で比べる。素早さ・HP・能力の実数値も比べる。
 //
-//   node pipeline/tools/calc_parity.js --app pipeline/app --ps pokemon-showdown --n 600 [--seed 1] [--show 20] [--min-match 0.97]
+//   node pipeline/tools/calc_parity.js --app pipeline/app --ps pokemon-showdown --n 600 [--seed 1] [--show 20] [--min-match 0.97] [--crit] [--multi]
+//   --crit: 急所に当たったときで比べる / --multi: 連続技も、1回ごとのダメージで比べる
 //
 // 返り値: 一致した割合が --min-match より低ければ 1(CIで使う)
 'use strict';
@@ -56,19 +57,21 @@ function build(scn) {
   return {b, P};
 }
 // 乱数を決めてダメージを出す(roll: 0〜15 → 100%〜85%)。技が当たらない(無効・吸収・サイコフィールドの先制技など)なら null
-function sdDamage(b, src, tgt, mid, roll) {
+function sdDamage(b, src, tgt, mid, roll, hitNo) {
   const move = b.dex.getActiveMove(mid);
-  if (!move.willCrit) move.willCrit = false;
+  if (A.crit) move.willCrit = true; else if (!move.willCrit) move.willCrit = false;
   b.activeMove = move; b.activePokemon = src; b.activeTarget = tgt;
   b.singleEvent('ModifyType', move, null, src, tgt, move, move);
   b.runEvent('ModifyType', src, tgt, move, move);
   b.singleEvent('ModifyMove', move, null, src, tgt, move, move);
   b.runEvent('ModifyMove', src, tgt, move, move);
   b.runEvent('PrepareHit', src, tgt, move); // へんげんじざい・リベロ(技のタイプになる)
-  move.hit = 1;
+  move.hit = hitNo || 1;
   const orig = b.random, origC = b.randomChance;
   b.random = (m, n) => (m === 16 && n === undefined ? roll : orig.call(b, m, n));
   b.randomChance = () => false;
+  // 一撃必殺: ぜったいれいどは こおりタイプに効かない(Showdownでは命中の前の段階で決まるので、ここで同じにする)
+  if (move.ohko === 'Ice' && tgt.hasType('Ice')) return null;
   let d;
   try {
     // 技そのものの TryHit(サイコファング・かわらわりは壁をこわす)と、受ける側の TryHit(ちょすい・もらいびなど)
@@ -136,13 +139,14 @@ for (let it = 0; it < N; it++) {
       const mid = ms.id, m = D.moves[mid];
       if (!m || m.cat === 'Status') continue;
       const mm = b.dex.moves.get(mid);
+      if (mm.multihit && A.multi && !mm.damageCallback) { cmpMulti(scn, xi, sx, sy, isMe, mid, mm, field); continue; }
       if (mm.multihit || (mm.damageCallback && !HALF_HP.has(mid)) || mm.damage) { nSkip++; continue; } // 連続技・固定ダメージは別に見る(一撃必殺・いかりのまえばは比べる)
       const sd = [];
       // ばけのかわ: Showdownでは getDamage のあとで0にして、最大HPの1/8を失う
       const disg = Y.species.id === 'mimikyu' && Y.ability === 'disguise' && X.ability !== 'moldbreaker';
       for (let r = 0; r < 16; r++) { const w = build(scn); const d = sdDamage(w.b, w.P[xi], w.P[1 - xi], mid, r); if (d === null) { sd.length = 0; break; } sd.push(d); if (A.fast) { while (sd.length < 16) sd.push(sdDamage(w.b, w.P[xi], w.P[1 - xi], mid, sd.length)); break; } }
       if (disg && sd.length && Math.max(...sd) > 0) sd.fill(Math.floor(Y.maxhp / 8));
-      const ours = K.rolls(sx, sy, mid, false, field, isMe);
+      const ours = K.rolls(sx, sy, mid, !!A.crit, field, isMe);
       nCmp++;
       const sdl = sd.length ? sd.slice().sort((a, c) => a - c) : null;
       const ol = ours && ours.exact ? ours.list.slice().sort((a, c) => a - c) : ours ? [ours.min, ours.max] : null;
@@ -162,6 +166,28 @@ for (let it = 0; it < N; it++) {
       if (sx.status) add('攻撃側の状態 ' + sx.status, ctx);
       for (const k of Object.keys(fc)) add('壁 ' + k, ctx);
     }
+  }
+}
+// 連続技: 1回ごとの16通りを比べる(何回目かで威力が変わる技も)
+function cmpMulti(scn, xi, sx, sy, isMe, mid, mm, field) {
+  const ours = K.rolls(sx, sy, mid, !!A.crit, field, isMe);
+  const per = ours && ours.per;
+  if (!per) { nCmp++; if (ours && ours.max === 0) { const w = build(scn); if (sdDamage(w.b, w.P[xi], w.P[1 - xi], mid, 0, 1) === null) { nOk++; return; } } add('連続技 ' + mm.name, '1回ごとのダメージがない'); bad.push(mm.name); return; }
+  for (let k = 1; k <= per.length; k++) {
+    const sd = [];
+    for (let r = 0; r < 16; r++) {
+      const w = build(scn), T = w.P[1 - xi];
+      // それまでの回で受けた分の能力変化(じきゅうりょく: ぼうぎょ+1、くだけるよろい: 物理で ぼうぎょ-1)
+      const clamp = v => Math.max(-6, Math.min(6, v));
+      if (k > 1 && T.ability === 'stamina') T.boosts.def = clamp((T.boosts.def || 0) + (k - 1));
+      if (k > 1 && T.ability === 'weakarmor' && mm.category === 'Physical') { T.boosts.def = clamp((T.boosts.def || 0) - (k - 1)); T.boosts.spe = clamp((T.boosts.spe || 0) + 2 * (k - 1)); }
+      const d = sdDamage(w.b, w.P[xi], T, mid, r, k); if (d === null) { sd.length = 0; break; } sd.push(d);
+    }
+    nCmp++;
+    const a = sd.slice().sort((x, y) => x - y).join(), o = per[k - 1].slice().sort((x, y) => x - y).join();
+    if (a === o || (!sd.length && per[k - 1].every(x => x === 0))) { nOk++; continue; }
+    const ctx = `${sx.species}(${sx.ability},${sx.item || '-'}) の ${mm.name} ${k}回目 → ${sy.species}(${sy.ability},${sy.item || '-'}) ours=${o} sd=${a}`;
+    bad.push(ctx); add('連続技 ' + mm.name, ctx);
   }
 }
 const rate = nCmp ? nOk / nCmp : 1;

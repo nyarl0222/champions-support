@@ -13,12 +13,30 @@ function speedInfo(mySpec,op,inf,fld){
     return{me,lo,hi,scarf,known:!!sm,trickroom:!!B.trickroom,meNote:notes.join('・'),note:'特性(すいすい等)は、分かっているときだけ反映しています。'};
   }catch(e){return null;}
 }
+// 相手が使いそうな攻撃技: 見えた技 + まだ見えていない技(型の見込みで30%以上。全部で4つまで)。[{id, seen, share}]
+function oppAttackMoves(op){
+  const bl=new Set(oppBlocked(op)),dm=id=>D.moves[id]&&D.moves[id].cat!=='Status'&&!bl.has(id);
+  if(op.recharge)return[];
+  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null;
+  if(lock)return dm(lock)?[{id:lock,seen:true,share:1}]:[];
+  const out=op.moves.filter(dm).map(id=>({id,seen:true,share:1}));
+  if(op.moves.length<4){let odds=null;try{odds=CF.moveOdds(Object.assign(oppEvidence(op),{canMega:!op.mega&&!megaUsed('op')}));}catch(e){}
+    if(odds)Object.keys(odds).filter(k=>!op.moves.includes(k)&&dm(k)&&odds[k]>=0.3).sort((a,b)=>odds[b]-odds[a]).slice(0,Math.max(0,4-op.moves.length)).forEach(k=>out.push({id:k,seen:false,share:odds[k]}));}
+  return out;
+}
+// 相手 → 自分の、何発で倒されるかの見立て(相手は型の見込みのいちばん多い型、自分は正確な型)
+function threatKo(id){
+  try{const sc=cachedByBattle('koscn',()=>{const scn=scenarioNow({moves:[]},true,[]);return{O:CF.spec(CF.form(scn.op.active)),Me:CF.spec(CF.form(scn.me.active)),f:scn.field};});
+    const op=oppActive(),ord=opOrder();return koInfo(Object.assign({},sc.O,{spec:ordSpec(sc.O.spec,ord)}),sc.Me,id,sc.f,false,null,bpFor('op',op,id,ord));}
+  catch(e){console.warn('threatKo',e);return null;}
+}
 // 会話用: 相手の技で受けるダメージ
 function threatsData(){
   const me=myActive(),op=oppActive();if(!op||me.hp<=0)return [];
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),inf=inferOf(op),fld=fieldNow(),L=oppFormLite(op);
-  const bl=new Set(oppBlocked(op));if(op.recharge)return[];
-  return op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status'&&!bl.has(id)).map(id=>{const rg=K.rangeFromOpp(L,spec,id,fld,inf,bpFor('op',op,id,opOrder()));return rg?{name:mvn(id),lo:rg[0],hi:rg[1],loP:Math.floor(rg[0]/mx*100),hiP:Math.ceil(rg[1]/mx*100)}:null;}).filter(Boolean);
+  if(op.recharge)return[];
+  return oppAttackMoves(op).map(({id,seen,share})=>{const rg=K.rangeFromOpp(L,spec,id,fld,inf,bpFor('op',op,id,opOrder()));if(!rg)return null;const ko=threatKo(id);
+    return{id,name:mvn(id)+(seen?'':'(まだ見ていない)'),seen,share,lo:rg[0],hi:rg[1],loP:Math.floor(rg[0]/mx*100),hiP:Math.ceil(rg[1]/mx*100),ko,label:ko&&ko.label||''};}).filter(Boolean);
 }
 // 会話用: 相手の型のまとめ
 function inferSummary(m){
@@ -145,12 +163,11 @@ function usageBox(m){
 }
 // 相手の技で自分が受けるダメージ
 function threatList(){
-  const me=myActive(),op=oppActive();if(!op||!op.moves.length||me.hp<=0)return '';
+  const me=myActive(),op=oppActive();if(!op||me.hp<=0)return '';
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),cur=Math.round(me.hp*mx),inf=inferOf(op),fld=fieldNow(),L=oppFormLite(op);
-  const bl=new Set(oppBlocked(op));
-  let list=op.recharge?[]:op.moves.filter(id=>D.moves[id]&&D.moves[id].cat!=='Status'&&!bl.has(id));
-  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&list.includes(op.last_move);
-  if(lock)list=[op.last_move];
+  const am=oppAttackMoves(op),seenOf=new Map(am.map(x=>[x.id,x]));
+  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&am.length===1&&am[0].id===op.last_move;
+  const list=am.map(x=>x.id);
   const rows=list.map(id=>{
     const rg=K.rangeFromOpp(L,spec,id,fld,inf,bpFor('op',op,id,opOrder()));if(!rg)return '';
     const sash=me.hp>=1&&(myItem(me)==='focussash'||spec.ability==='sturdy');
@@ -161,6 +178,11 @@ function threatList(){
     const amt=x=>{let a=Math.max(1,Math.round(Math.min(x,cur)*fx.drain));if(big)a=pkr(a*5324/4096);return Math.round(a/opMx*100);};
     const dr=fx.drain&&!(op.vol||[]).includes('healblock')?[rg[0],rg[1]].map(x=>ooze?amt(x):Math.min(amt(x),Math.round((1-op.hp)*100))):null;
     const extra=dr&&dr[1]>0?` <small>${ooze?'相手がヘドロえきで −':'相手が回復 +'}${dr[0]===dr[1]?dr[1]:dr[0]+'〜'+dr[1]}%</small>`:'';
-    return `<div class="thr"><span>${esc(mvn(id))} ${tag}${extra}</span><b>${rg[0]}〜${rg[1]}(${Math.floor(rg[0]/mx*100)}〜${Math.ceil(rg[1]/mx*100)}%)</b></div>`;}).join('');
-  return rows?`<h4>相手の技で受けるダメージ${lock?'(こだわり中)':''}</h4>${rows}`:'';
+    // 何発で倒されるか(16通りの乱数・急所・命中・自分の持ち物・ターンの終わりまで入れる)
+    const ko=threatKo(id),x=seenOf.get(id)||{seen:true};
+    const kl=ko&&ko.label?` <span class="badge${/1発/.test(ko.label)?'':' g'}">${esc(ko.label)}</span>`:'';
+    const km=ko&&ko.p.some(v=>v>0.005&&v<0.995)?`<small class="note" style="margin:0;display:block">${koMore(ko)}</small>`:'';
+    const un=x.seen?'':` <small class="note" style="margin:0">まだ見ていない・持っている見込み ${pctTxt(x.share)}</small>`;
+    return `<div class="thr"><span>${esc(mvn(id))}${un} ${kl||tag}${extra}${km}</span><b><button class="lnk" data-act="dcalc" data-dir="op" data-id="${esc(id)}" aria-label="${esc(mvn(id))}のダメージ計算を開く">${rg[0]}〜${rg[1]}(${Math.floor(rg[0]/mx*100)}〜${Math.ceil(rg[1]/mx*100)}%)</button></b></div>`;}).join('');
+  return rows?`<h4>相手の技で受けるダメージ${lock?'(こだわり中)':''}</h4>${rows}<p class="note">数字を押すと、ダメージ計算の画面で条件を変えて確かめられます。</p>`:'';
 }

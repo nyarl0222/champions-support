@@ -224,8 +224,12 @@
     if (m.unburden || (m.itemGone && spec.ability === 'unburden')) spec.unburden = true;
     if (m.toxN) spec.toxN = m.toxN;
     if ((m.vol || []).includes('healblock')) spec.healBlock = true;
+    // じゅうでん(次のでんき技が2倍)・メトロノームで続けて出した回数
+    if ((m.vol || []).includes('charge')) spec.charged = true;
+    if (m.disguiseBroken) spec.disguiseBroken = true;
+    if (m.metroLast && spec.item === 'metronome') { spec.metroLast = m.metroLast; spec.metronomeN = m.metronomeN || 1; }
     spec.curHP = Math.max(1, Math.round((m.hp == null ? 1 : m.hp) * mx));
-    return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx))};
+    return {spec, mx, cur: Math.max(0, Math.round((m.hp == null ? 1 : m.hp) * mx)), vol: (m.vol || []).slice()};
   };
   P.ok = function (m) { return !!(m && this.D.species[m.species]); };
   // メガシンカなどで姿が変わったとき、HPの割合と能力変化を引き継ぐ
@@ -277,11 +281,23 @@
     if (mid === 'thunder' || mid === 'hurricane') { if (w === 'raindance') return 1; if (w === 'sunnyday') acc = 50; }
     if (mid === 'blizzard' && (w === 'snowscape' || w === 'snow')) return 1;
     let a = acc / 100;
-    const st = Math.max(-6, Math.min(6, ((att.spec.boosts || {}).accuracy || 0) - ((def.spec.boosts || {}).evasion || 0)));
+    // 命中・回避の能力変化: てんねん(使う側)は相手の回避を、てんねん(受ける側)は使う側の命中を見ない。
+    // するどいめ・しんがん・はっこうは、相手の回避が上がっていても見ない(下がっているのは見る)
+    const brk = ['moldbreaker', 'teravolt', 'turboblaze'].includes(aab);
+    let accB = dab === 'unaware' && !brk ? 0 : ((att.spec.boosts || {}).accuracy || 0), evaB = aab === 'unaware' ? 0 : ((def.spec.boosts || {}).evasion || 0);
+    if ((aab === 'keeneye' || aab === 'mindseye' || aab === 'illuminate') && evaB > 0) evaB = 0;
+    const st = Math.max(-6, Math.min(6, accB - evaB));
     a *= st >= 0 ? (3 + st) / 3 : 3 / (3 - st);
+    // じゅうりょく: 命中が5/3倍
+    if ((field || {}).gravity) a *= 5 / 3;
+    // すながくれ(すなあらし)・ゆきがくれ(ゆき): 受ける側の回避が上がる(命中0.8倍)。ちどりあし: こんらん中は命中0.5倍
+    if (!brk && ((dab === 'sandveil' && w === 'sandstorm') || (dab === 'snowcloak' && (w === 'snowscape' || w === 'snow')))) a *= 0.8;
+    if (!brk && dab === 'tangledfeet' && (def.vol || []).includes('confusion')) a *= 0.5;
     if (aab === 'compoundeyes') a *= 1.3;
     if (aab === 'hustle' && m.cat === 'Physical') a *= 0.8;
     if (att.spec.item === 'widelens') a *= 1.1;
+    // フォーカスレンズ: 相手より後に動くとき 1.2倍
+    if (att.spec.item === 'zoomlens' && att.spec.movesFirst === false) a *= 1.2;
     // ひかりのこな・のんきのおこう(相手の持ち物): 命中が0.9倍
     if (def.spec.item === 'brightpowder' || def.spec.item === 'laxincense') a *= 0.9;
     return Math.min(1, a);
@@ -289,8 +305,13 @@
   // 急所に当たる確率(必ず急所の技は、計算機がもう急所で計算しているので0)
   P.critOf = function (att, def, mid) {
     const m = this.D.moves[mid]; if (!m || m.cat === 'Status' || (m.fx || {}).crit) return 0;
-    const dab = this.K.abilityId(def.spec); if (dab === 'shellarmor' || dab === 'battlearmor') return 0;
+    const dab = this.K.abilityId(def.spec), aab = this.K.abilityId(att.spec);
+    if ((dab === 'shellarmor' || dab === 'battlearmor') && !['moldbreaker', 'teravolt', 'turboblaze'].includes(aab)) return 0;
+    // ひとでなし: どく・もうどくの相手には必ず急所(計算機がもう急所で計算している)
+    if (aab === 'merciless' && (def.spec.status === 'psn' || def.spec.status === 'tox')) return 0;
     let stage = (m.fx && m.fx.cr ? m.fx.cr - 1 : HIGH_CRIT.has(mid) ? 1 : 0);
+    // きあいだめ: 急所ランク+2
+    if ((att.vol || []).includes('focusenergy')) stage += 2;
     if (this.K.abilityId(att.spec) === 'superluck') stage++;
     if (att.spec.item === 'scopelens' || att.spec.item === 'razorclaw') stage++;
     return [1 / 24, 1 / 8, 1 / 2, 1][Math.min(3, stage)];
@@ -299,7 +320,7 @@
   P.survives = function (att, def, mid, cur) {
     if ((cur == null ? def.cur : cur) < def.mx || this.K.multiHit(mid, att.spec)) return false;
     if (def.spec.item === 'focussash') return true;
-    return this.K.abilityId(def.spec) === 'sturdy' && this.K.abilityId(att.spec) !== 'moldbreaker';
+    return this.K.abilityId(def.spec) === 'sturdy' && !['moldbreaker', 'teravolt', 'turboblaze'].includes(this.K.abilityId(att.spec));
   };
   // 1回の攻撃: 最大HPに対する割合 [最小, 最大]、今のHPを削りきる割合(命中・急所・タスキも入れる)と、2回で倒す割合
   P.hit = function (att, def, mid, field, attackerIsMe) {
@@ -314,6 +335,226 @@
     const ko2 = ko2Of(r, cur);
     return {min: r.min / def.mx * 100, max: r.max / def.mx * 100, mean: meanOf(r) / def.mx * 100, ko: acc * ko, ko2: acc * acc * ko2, acc};
   };
+  // ---- 何発で倒せるか(画面に出す見立て。学習の特徴量には使わない) ----
+  const BREAK_AB = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
+  const RESIST_BERRY = {occaberry: 'Fire', passhoberry: 'Water', wacanberry: 'Electric', rindoberry: 'Grass', yacheberry: 'Ice', chopleberry: 'Fighting',
+    kebiaberry: 'Poison', shucaberry: 'Ground', cobaberry: 'Flying', payapaberry: 'Psychic', tangaberry: 'Bug', chartiberry: 'Rock', kasibberry: 'Ghost',
+    habanberry: 'Dragon', colburberry: 'Dark', babiriberry: 'Steel', roseliberry: 'Fairy', chilanberry: 'Normal'};
+  // 倒せるかに関わる持ち物(ほかの持ち物は「関係なし」にまとめる)
+  const KO_ITEMS = new Set(['focussash', 'focusband', 'sitrusberry', 'leftovers', 'blacksludge', 'assaultvest', 'airballoon', 'eviolite'].concat(Object.keys(RESIST_BERRY)));
+  // 受ける側の今のHPで威力・ダメージが変わる技(HPごとに計算し直す)
+  const HP_DEP = new Set(['brine', 'hardpress', 'crushgrip', 'wringout', 'superfang', 'ruination', 'naturesmadness']);
+  const NO_DROP_AB = new Set(['clearbody', 'whitesmoke', 'fullmetalbody']);
+  CalcFeat.RESIST_BERRY = RESIST_BERRY; CalcFeat.KO_ITEMS = KO_ITEMS;
+  const clampB = v => Math.max(-6, Math.min(6, v));
+  // 能力変化を足す(あまのじゃくは逆、たんじゅんは2倍)。lower: 相手から下げられる(クリアボディ・クリアチャームで防ぐ)
+  const addBoosts = (spec, b, ab, lower) => {
+    if (!b) return spec;
+    if (lower && (NO_DROP_AB.has(ab) || spec.item === 'clearamulet')) { const up = {}; for (const [k, v] of Object.entries(b)) if (v > 0) up[k] = v; b = up; }
+    const bo = Object.assign({}, spec.boosts || {});
+    for (const [k, v] of Object.entries(b)) bo[k] = clampB((bo[k] || 0) + v * (ab === 'contrary' ? -1 : ab === 'simple' ? 2 : 1));
+    return Object.assign({}, spec, {boosts: bo});
+  };
+  // ターンの終わりのHPの増減(rules.js の eotHP0 と同じ順・同じ量)。X: {spec, mx, vol}、toxN: もうどくの回数
+  P.eotOf = function (X, field, toxN) {
+    const sp = X.spec, mx = X.mx, ab = this.K.abilityId(sp), it = sp.item, mg = ab === 'magicguard', fl = Math.floor;
+    const t = sp.types || (this.D.species[sp.species] || {}).types || [], vol = X.vol || [], w = (field || {}).weather, ev = [];
+    if (w === 'sandstorm' && !mg && !t.some(x => x === 'Rock' || x === 'Ground' || x === 'Steel') && !['overcoat', 'sandveil', 'sandrush', 'sandforce'].includes(ab) && it !== 'safetygoggles') ev.push(['すなあらし', -Math.max(1, fl(mx / 16))]);
+    if (w === 'sunnyday' && (ab === 'dryskin' || ab === 'solarpower') && !mg) ev.push([ab === 'dryskin' ? 'かんそうはだ' : 'サンパワー', -Math.max(1, fl(mx / 8))]);
+    if (w === 'raindance' && ab === 'dryskin') ev.push(['かんそうはだ', fl(mx / 8)]);
+    if (w === 'raindance' && ab === 'raindish') ev.push(['あめうけざら', fl(mx / 16)]);
+    if ((w === 'snowscape' || w === 'snow') && ab === 'icebody') ev.push(['アイスボディ', fl(mx / 16)]);
+    if ((field || {}).terrain === 'grassyterrain' && this.grounded(X, field)) ev.push(['グラスフィールド', Math.max(1, fl(mx / 16))]);
+    if (it === 'leftovers') ev.push(['たべのこし', Math.max(1, fl(mx / 16))]);
+    if (it === 'blacksludge') ev.push(t.includes('Poison') ? ['くろいヘドロ', Math.max(1, fl(mx / 16))] : mg ? null : ['くろいヘドロ', -Math.max(1, fl(mx / 8))]);
+    if (vol.includes('leechseed') && !mg) ev.push(['やどりぎのタネ', -Math.max(1, fl(mx / 8))]);
+    if (sp.status === 'psn' || sp.status === 'tox') {
+      if (ab === 'poisonheal') ev.push(['ポイズンヒール', fl(mx / 8)]);
+      else if (!mg) ev.push(sp.status === 'psn' ? ['どく', -Math.max(1, fl(mx / 8))] : ['もうどく', -Math.max(1, fl(mx * Math.min(15, (toxN || 0) + 1) / 16))]);
+    }
+    if (sp.status === 'brn' && !mg) ev.push(['やけど', -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))]);
+    if (vol.includes('curse') && !mg) ev.push(['のろい', -Math.max(1, fl(mx / 4))]);
+    if (vol.includes('saltcure') && !mg) ev.push(['しおづけ', -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 4 : 8)))]);
+    if (vol.includes('partiallytrapped') && !mg) ev.push(['バインド', -Math.max(1, fl(mx / 8))]);
+    const out = ev.filter(Boolean);
+    return sp.healBlock || vol.includes('healblock') ? out.filter(e => e[1] < 0) : out;
+  };
+  // 1回使うごとの、使う側・受ける側の能力変化(りゅうせいぐんの とくこう-2、ほのおのムチの ぼうぎょ-1、じきゅうりょく など)
+  P.afterUse = function (att, def, mid, hits) {
+    const m = this.D.moves[mid] || {}, aab = this.K.abilityId(att), dab = this.K.abilityId(def), fx = m.fx || {};
+    let A = addBoosts(att, m.selfBoost, aab, false), Df = def;
+    const sheer = aab === 'sheerforce', shield = dab === 'shielddust' || def.item === 'covertcloak';
+    for (const s of fx.sec || []) {
+      if (!(s.c >= 100) || sheer) continue;
+      if (s.sb) A = addBoosts(A, s.sb, aab, false);
+      if (s.b && !shield) Df = addBoosts(Df, s.b, dab, true);
+    }
+    const n = Math.max(1, hits || 1);
+    if (dab === 'stamina') Df = addBoosts(Df, {def: n}, dab, false);
+    if (dab === 'weakarmor' && m.cat === 'Physical') Df = addBoosts(Df, {def: -n, spe: 2 * n}, dab, false);
+    if (dab === 'watercompaction' && m.type === 'Water') Df = addBoosts(Df, {def: 2 * n}, dab, false);
+    return [A, Df];
+  };
+  // 1〜maxN回の攻撃で倒す確率。att / def は spec() の形({spec, mx, cur, vol})
+  //   返り値 {p: [1回までに倒す確率, 2回まで, ...](急所・命中・持ち物・特性・ターンの終わりを入れる),
+  //           base: [同じ。ただし急所なし・必ず当たる](「確定2発」などの言い方に使う), notes: [入れたもの], acc, pc}
+  //   opt: {maxN, eot(ターンの終わりを入れるか。既定は入れる), bp(状況で決まる威力)}
+  P.nhko = function (att, def, mid, field, attackerIsMe, opt) {
+    opt = opt || {};
+    const K = this.K, D = this.D, m = D.moves[mid];
+    if (!m || m.cat === 'Status' || !att || !def) return null;
+    const N = Math.max(1, Math.min(6, opt.maxN || 4)), mx = def.mx, cur0 = Math.max(0, Math.min(mx, def.cur));
+    if (cur0 <= 0) return {p: Array(N).fill(1), base: Array(N).fill(1), notes: [], acc: 1, pc: 0};
+    const aab = K.abilityId(att.spec), dab = K.abilityId(def.spec), brk = BREAK_AB.has(aab), mh = K.multiHit(mid, att.spec);
+    const acc = this.prioBlocked(att, def, mid, field) ? 0 : this.accOf(att, def, mid, field), pc = this.critOf(att, def, mid);
+    const notes = new Set();
+    // 何回目に使うかの姿(能力変化・持ち物・HPで変わる分)
+    const eff = this._eff(m.type, def.spec.types || (D.species[def.spec.species] || {}).types || []);
+    const steps = [];
+    let A = att.spec, Df = def.spec;
+    const hitsGuess = mh ? (mh.skill ? mh.max : Math.round(Object.entries(mh.probs).reduce((a, [k, v]) => a + k * v, 0))) : 1;
+    for (let k = 0; k < N; k++) {
+      steps.push({A, Df});
+      [A, Df] = this.afterUse(A, Df, mid, hitsGuess);
+      if ((m.selfBoost || (m.fx || {}).sec) && JSON.stringify(A.boosts) !== JSON.stringify(steps[k].A.boosts)) notes.add('使う側の能力変化');
+      if (JSON.stringify(Df.boosts) !== JSON.stringify(steps[k].Df.boosts)) notes.add('受ける側の能力変化');
+      // 2回目からの受ける側: 満タンでない(マルチスケイルなし)、半減きのみ・ふうせんは使った、ばけのかわは破れた、はたきおとしたあとは持ち物なし
+      Df = Object.assign({}, Df);
+      const it = Df.item, rb = RESIST_BERRY[it];
+      if (rb && rb === m.type && (eff >= 2 || it === 'chilanberry')) { Df.item = null; notes.add('半減きのみは1回目だけ'); }
+      if (it === 'airballoon' && m.type !== 'Ground') Df.item = null;
+      if (mid === 'knockoff' && it && dab !== 'stickyhold' && !(D.items[it] || {}).mega) { Df.item = null; Df.itemUnknown = false; }
+      if (Df.species === 'mimikyu' && dab === 'disguise' && !brk) { Df.disguiseBroken = true; notes.add('ばけのかわ'); }
+      Df.curHP = Math.max(1, Math.min(Df.curHP || mx, mx - 1));
+      if (att.spec.item === 'metronome') A = Object.assign({}, A, {metroLast: mid, metronomeN: A.metroLast === mid ? (A.metronomeN || 1) + 1 : 1});
+      if (A.charged && m.type === 'Electric') A = Object.assign({}, A, {charged: false});
+    }
+    if (dab === 'multiscale' && !brk && cur0 === mx) notes.add('マルチスケイルは満タンのときだけ');
+    // k回目・HP h の1回分のダメージの分布 [[ダメージ, 割合]](急所・はずれも入れる)
+    const memo = new Map();
+    const hitDist = (k, h, full) => {
+      const s = steps[k], dep = HP_DEP.has(mid), key = k + '|' + (dep ? h : '') + '|' + (full ? 1 : 0);
+      if (memo.has(key)) return memo.get(key);
+      let Dk = s.Df;
+      if (dep) Dk = Object.assign({}, Dk, {curHP: Math.max(1, h)});
+      else if (k > 0) Dk = Object.assign({}, Dk, {curHP: Math.max(1, Math.min(h, mx - 1))});
+      const r = K.rolls(s.A, Dk, mid, false, field, attackerIsMe, opt.bp);
+      if (!r) { memo.set(key, null); return null; }
+      const d = new Map();
+      const put = (rr, w) => { for (const [v, q] of distOf(rr)) d.set(v, (d.get(v) || 0) + q * w); };
+      const a = full ? acc : 1, c = full ? pc : 0;
+      put(r, a * (1 - c));
+      if (c > 0) { const rc = K.rolls(s.A, Dk, mid, true, field, attackerIsMe, opt.bp); put(rc || r, a * c); }
+      if (a < 1) d.set(0, (d.get(0) || 0) + (1 - a));
+      const out = [...d.entries()];
+      memo.set(key, out); return out;
+    };
+    // タスキ・がんじょう(満タンから1回は耐える。連続技・かたやぶりのがんじょうは別)、きあいのハチマキ(10%で耐える)、オボンのみ
+    const item0 = def.spec.item, multi = !!mh;
+    const sash = item0 === 'focussash' && !multi, sturdy = dab === 'sturdy' && !brk && !multi, band = item0 === 'focusband', sitrus = item0 === 'sitrusberry';
+    const hb = def.spec.healBlock || (def.vol || []).includes('healblock');
+    if (sash) notes.add('きあいのタスキ'); if (sturdy) notes.add('がんじょう'); if (band) notes.add('きあいのハチマキ'); if (sitrus) notes.add('オボンのみ');
+    const useEot = opt.eot !== false;
+    const run = full => {
+      // 状態: HP・オボンを使ったか・タスキが残っているか
+      let st = new Map([[cur0 + '|0|' + (sash ? 1 : 0), 1]]), ko = 0, toxN = def.spec.toxN || 0;
+      const p = [];
+      for (let k = 0; k < N; k++) {
+        const nx = new Map(), add = (h, su, sa, w) => { const kk = h + '|' + su + '|' + sa; nx.set(kk, (nx.get(kk) || 0) + w); };
+        for (const [kk, w] of st) {
+          const [h, su, sa] = kk.split('|').map(Number);
+          const dist = hitDist(k, h, full);
+          if (!dist) return null;
+          for (const [dm, q] of dist) {
+            let pw = w * q, hh = h, u = su, s2 = sa;
+            if (dm >= hh) {
+              if (hh === mx && (s2 || sturdy) && dm > 0) { hh = 1; s2 = 0; }
+              else if (band) { ko += pw * 0.9; pw *= 0.1; hh = 1; }
+              else { ko += pw; continue; }
+            } else hh -= dm;
+            if (!u && sitrus && !hb && hh <= mx / 2) { hh = Math.min(mx, hh + Math.floor(mx / 4)); u = 1; }
+            add(hh, u, s2, pw);
+          }
+        }
+        p.push(Math.min(1, ko));
+        // ターンの終わり(次の攻撃の前): ここで倒れた分は、次の回の「倒した」に入る
+        if (k < N - 1 && useEot) {
+          const ev = this.eotOf(Object.assign({}, def, {spec: steps[Math.min(k + 1, N - 1)].Df}), field, toxN);
+          if (ev.length) {
+            ev.forEach(e => notes.add(e[0]));
+            const nx2 = new Map();
+            for (const [kk, w] of nx) {
+              let [h, u, s2] = kk.split('|').map(Number), dead = false;
+              for (const [, dv] of ev) { h = Math.min(mx, h + dv); if (h <= 0) { dead = true; break; } if (!u && sitrus && !hb && h <= mx / 2) { h = Math.min(mx, h + Math.floor(mx / 4)); u = 1; } }
+              if (dead) { ko += w; continue; }
+              const k2 = h + '|' + u + '|' + s2; nx2.set(k2, (nx2.get(k2) || 0) + w);
+            }
+            st = nx2; toxN++; continue;
+          }
+        }
+        if (def.spec.status === 'tox') toxN++;
+        st = nx;
+      }
+      return p;
+    };
+    const base = run(false), p = run(true);
+    if (!base || !p) return null;
+    if (acc < 1) notes.add('命中'); if (pc > 0) notes.add('急所');
+    return {p, base, notes: [...notes], acc, pc, ohko: !!(m.fx || {}).ohko};
+  };
+  // 持ち物の見込みで重みづけ: odds [[持ち物|null, 割合], ...](倒せるかに関わる持ち物だけ。ほかは null にまとめる)
+  P.nhkoMix = function (att, def, mid, field, attackerIsMe, opt, odds) {
+    if (!odds || odds.length <= 1) {
+      const it = odds && odds[0] ? odds[0][0] : undefined;
+      const d1 = it === undefined ? def : Object.assign({}, def, {spec: Object.assign({}, def.spec, {item: it, itemUnknown: false})});
+      const r = this.nhko(att, d1, mid, field, attackerIsMe, opt); if (r) r.items = it === undefined ? null : [[it, 1]]; return r;
+    }
+    let out = null; const per = [];
+    for (const [it, w] of odds) {
+      if (!(w > 0)) continue;
+      const d1 = Object.assign({}, def, {spec: Object.assign({}, def.spec, {item: it, itemUnknown: !it})});
+      const r = this.nhko(att, d1, mid, field, attackerIsMe, opt); if (!r) continue;
+      per.push({item: it, w, r});
+      if (!out) out = {p: r.p.map(() => 0), base: r.base.map(() => 0), notes: new Set(), acc: r.acc, pc: r.pc, ohko: r.ohko, wsum: 0};
+      r.p.forEach((v, i) => { out.p[i] += v * w; }); r.base.forEach((v, i) => { out.base[i] += v * w; });
+      r.notes.forEach(x => out.notes.add(x)); out.wsum += w;
+    }
+    if (!out) return null;
+    out.p = out.p.map(v => v / out.wsum); out.base = out.base.map(v => v / out.wsum); out.notes = [...out.notes];
+    out.items = per.map(x => [x.item, x.w / out.wsum]); out.per = per;
+    return out;
+  };
+  // 相手の持ち物の見込み(倒せるかに関わる持ち物だけ)。m: {species, item, itemGone, moves, ability, canMega, ...}
+  P.itemOddsOf = function (m) {
+    const D = this.D, s = m && D.species[m.species];
+    if (!s) return null;
+    if (m.itemGone) return [[null, 1]];
+    if (m.item) return [[KO_ITEMS.has(m.item) ? m.item : null, 1]];
+    if (s.mega) return [[null, 1]];
+    const acc = new Map(), addI = (k, v) => { const kk = KO_ITEMS.has(k) ? k : null; acc.set(kk, (acc.get(kk) || 0) + v); };
+    const post = this.setPosterior(m);
+    if (post && post.length) for (const {set, p} of post) { if (set.mega || !set.nItem) { addI(null, p); continue; } let t = 0; for (const [k, n] of set.items || []) { addI(k, p * n / set.nItem); t += n / set.nItem; } if (t < 1) addI(null, p * (1 - t)); }
+    else { const u = (D.usage || {})[s.base || m.species]; if (!u || !u.items || !u.nItem) return null; let t = 0; for (const [k, n] of u.items) { addI(k, n / u.nItem); t += n / u.nItem; } if (t < 1) addI(null, 1 - t); }
+    // 5%未満の持ち物は「関係なし」にまとめる
+    const out = []; let rest = 0;
+    for (const [k, v] of acc) { if (k && v < 0.05) rest += v; else if (k) out.push([k, v]); else rest += v; }
+    if (rest > 0) out.push([null, rest]);
+    const z = out.reduce((a, x) => a + x[1], 0) || 1;
+    return out.map(([k, v]) => [k, v / z]).sort((a, b) => b[1] - a[1]);
+  };
+  // 「確定2発」「乱数1発(43%)」の言い方。r: nhko の結果
+  const pctKo = v => v >= 0.995 ? '99%' : v < 0.01 ? '1%未満' : Math.round(v * 100) + '%';
+  CalcFeat.koLabel = function (r) {
+    if (!r) return '';
+    const b = r.base, n = b.length;
+    if (r.ohko) return b[0] > 0 ? '一撃必殺' : '';
+    for (let k = 0; k < n; k++) {
+      if (b[k] >= 0.9995) return `確定${k + 1}発`;
+      if (b[k] > 0.0005) return `乱数${k + 1}発(${pctKo(b[k])})` + (k + 1 < n && b[k + 1] >= 0.9995 ? `・確定${k + 2}発` : '');
+    }
+    return '';
+  };
+  CalcFeat.pctKo = pctKo;
   // 行動の優先度(グラススライダーはグラスフィールドで+1、はやてのつばさは満タンのときひこう技+1、いたずらごころは変化技+1、ヒーリングシフトは回復技+3)
   P.grounded = function (X, field) {
     if ((field || {}).gravity) return true;
@@ -409,8 +650,10 @@
         // 出てきたときの設置技のダメージを引いた残りHPで、相手の技を受ける
         const B = this.switchIn(b, meConds), hz = B.hz / B.mx * 100;
         let inMax = 0, inKo = 0;
+        // はりこみ: 交代で出てきたポケモンへの攻撃は2倍
+        const Os = this.K.abilityId(O.spec) === 'stakeout' ? Object.assign({}, O, {spec: Object.assign({}, O.spec, {abilityOn: true})}) : O;
         for (const mid of opMoves) {
-          const h = this.hit(O, B, mid, F, false); if (!h) continue;
+          const h = this.hit(Os, B, mid, F, false); if (!h) continue;
           inMax = Math.max(inMax, h.max + hz);
           inKo = Math.max(inKo, B.cur <= 0 ? 1 : h.ko);
         }
