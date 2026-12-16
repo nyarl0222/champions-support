@@ -25,7 +25,7 @@ if [ -d "$PS/dist" ]; then
   run parity  node "$R/pipeline/tools/calc_parity.js" --app "$APP" --ps "$PS" --n 400 --min-match 0.99
   run multi   node "$R/pipeline/tools/calc_parity.js" --app "$APP" --ps "$PS" --n 300 --seed 9 --multi --min-match 0.99
   run sweep   node "$R/pipeline/tools/calc_sweep.js" --app "$APP" --ps "$PS" --show 10 --min-match 0.999
-  run live    node "$R/pipeline/tools/calc_live.js" --app "$APP" --ps "$PS" --games 1500 --seed "${SEED:-$(date +%j)}" --show 10 --min-match 0.998
+  run live    node "$R/pipeline/tools/calc_live.js" --app "$APP" --ps "$PS" --games 1500 --seed "${SEED:-$(date +%j)}" --show 10 --min-match 0.998 --infer 300
   run ko      node "$R/pipeline/tools/calc_ko_check.js" --app "$APP" --ps "$PS"
 else
   echo "Showdown が $PS にないので、Showdownとのくらべは飛ばしました"; FAIL+=("showdown-missing")

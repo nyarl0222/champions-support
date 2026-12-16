@@ -234,13 +234,14 @@ function importRecords(txt){
   S.records=[...have.values()].sort((a,b)=>String(a.at||'').localeCompare(String(b.at||''))).slice(-300);
   return {add,total:S.records.length};
 }
-// 引っ込めたときに消えるもの(能力変化・状態変化・タイプや特性の変化・もうどくのカウントなど)。ねむりのカウントと、ふんどのこぶしの回数は残る
-function resetMon(m){m.transformInto=null;m.tfSet=null;m.tfFrom=null;m.boosts={};m.vol=[];m.last_move=null;m.turns_in=1;m.typesNow=null;m.abilityNow=null;m.proteanUsed=false;m.roosted=false;m.roostPrev=null;m.toxN=0;m.trapN=0;m.stockpile=0;m.lastIn=null;m.droppedTurn=null;m.lock=null;m.recharge=false;}
+// 引っ込めたときに消えるもの(能力変化・状態変化・タイプや特性の変化・もうどくのカウント・ふんどのこぶしの回数など。チャンピオンズでは引っ込むと回数も0に戻る)。ねむりのカウントは残る
+function resetMon(m){m.transformInto=null;m.tfSet=null;m.tfFrom=null;m.boosts={};m.vol=[];m.last_move=null;m.turns_in=1;m.typesNow=null;m.abilityNow=null;m.proteanUsed=false;m.roosted=false;m.roostPrev=null;m.toxN=0;m.trapN=0;m.stockpile=0;m.lastIn=null;m.droppedTurn=null;m.lock=null;m.recharge=false;
+  m.hitN=0;m.metronomeN=0;m.disableMove=null;m.encoreMove=null;m.choiceFree=false;m.movedTurn=null;m.lastFailed=false;m.perishN=0;m.subHP=null;for(const k of['taunt','encore','disable','throatchop','syrupbomb','magnetrise','yawn'])m[k+'N']=0;m.hbN=0;}
 // バインド・にげられない状態は、かけた側が引っ込んだり倒れたりすると解ける
 function releaseTraps(side){
   const B=S.battle,fs=side==='me'?'op':'me',P=B[fs];if(P.active==null)return;const f=P.mons[P.active];
   const had=(f.vol||[]).some(v=>v==='partiallytrapped'||v==='trapped'||v==='octolock');
-  f.vol=(f.vol||[]).filter(v=>v!=='partiallytrapped'&&v!=='trapped'&&v!=='octolock');
+  f.vol=(f.vol||[]).filter(v=>v!=='partiallytrapped'&&v!=='trapped'&&v!=='octolock'&&v!=='syrupbomb');
   if(had)addLog(`${fs==='me'?'自分':'相手'}の${nm(f.species)}: バインド・にげられない状態が解けた`);
 }
 // 交代できるか(交代はメガシンカより先なので、相手がこのターンにメガシンカしても、かげふみは次のターンから)
@@ -266,13 +267,13 @@ function useAction(kind,id){
     // 溜める技: パワフルハーブがあればすぐ攻撃(ハーブはなくなる)
     const charged=RU.needsCharge(id,'me',a,B),noHerb=RU.needsCharge(id,'me',Object.assign({},a,{itemNow:null}),B);
     if(noHerb&&!charged&&myItem(a)==='powerherb'){a.itemNow=null;addLog('自分: パワフルハーブで すぐに攻撃');}
-    a.used=a.used||[];if(!a.used.includes(id))a.used.push(id);a.last_move=id;B.pendingMove={mi:me.active,id,charged};
+    a.used=a.used||[];if(!a.used.includes(id))a.used.push(id);B.pendingMove={mi:me.active,id,charged};
     advance();return {myKind:'move',myMove:id,charged};
   }
   const i=+id,n=me.mons[i];
   addLog(pv?(pv.forced?`自分: ${nm(n.species)}が引きずり出された`:`自分: ${nm(a.species)} → ${nm(n.species)}(${mvn(pv.move)}のあと)`):forced?`自分: ${nm(n.species)}を出した`:`自分: ${nm(a.species)} → ${nm(n.species)}に交代`);
-  const pass=pv&&pv.move==='batonpass'?Object.assign({},a.boosts):null,sub=pv&&pv.move==='shedtail';
-  if(a.hp>0)switchOutFx('me',a);releaseTraps('me');resetMon(a);me.active=i;n.seen=true;n.turns_in=forced?1:0;n.boosts=pass||{};n.vol=sub?['substitute']:[];n.last_move=null;
+  const pass=pv&&pv.move?RU.passOn(a,RU.fx(pv.move).pivot):null;
+  if(a.hp>0)switchOutFx('me',a);releaseTraps('me');resetMon(a);me.active=i;n.seen=true;n.turns_in=forced?1:0;n.boosts={};n.vol=[];n.last_move=null;if(pass)Object.assign(n,pass);
   hazardsOnEntry('me',n);entryEffects('me',n);
   if(pv){B.pivot=null;return null;}
   if(forced)return null;advance();return {myKind:'switch'};

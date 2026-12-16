@@ -7,12 +7,26 @@ const bd=(t,c)=>{const q=String(t).replace(/<[^>]+>/g,'');return X&&X.term&&X.te
 function fieldTags(){
   // 残りのターン(このターンを入れて)。B.durV: 「何ターン目まで続くか」で持っている
   const B=S.battle;if(!B)return [];const a=[],left=u=>u?` あと${Math.max(1,B.durV?u-B.turn+1:u-B.turn)}`:'';
-  if(B.weather)a.push(WE[B.weather]+left(B.weatherUntil));if(B.terrain)a.push(TE[B.terrain]+left(B.terrainUntil));if(B.trickroom)a.push('トリックルーム'+left(B.trUntil));
-  for(const side of['op','me']){const P=B[side],u=P.condUntil||{};for(const [k,n] of Object.entries(P.conds||{}))if(n&&CO[k])a.push(`${side==='me'?'自分':'相手'}側 ${CO[k]}${k==='spikes'&&n>1?'×'+n:''}${left(u[k])}`);}
+  if(B.weather)a.push(WE[B.weather]+left(B.weatherUntil));if(B.terrain)a.push(TE[B.terrain]+left(B.terrainUntil));if(B.trickroom)a.push('トリックルーム'+left(B.trUntil));if(B.gravity)a.push('じゅうりょく'+left(B.gravityUntil));
+  for(const side of['op','me']){const P=B[side],u=P.condUntil||{};for(const [k,n] of Object.entries(P.conds||{}))if(n&&CO[k])a.push(`${side==='me'?'自分':'相手'}側 ${CO[k]}${(k==='spikes'||k==='toxicspikes')&&n>1?'×'+n:''}${left(u[k])}`);}
   return a;
 }
 // ダメージ計算では0になる攻撃技(受けたダメージを返す技・HPで決まる技)の説明
 const RETURN_MV={counter:['物理技','2倍'],mirrorcoat:['特殊技','2倍'],metalburst:['攻撃','1.5倍'],comeuppance:['攻撃','1.5倍']};
+// 攻撃したときに、自分に返ってくること(相手の特性・みちづれ)。[{t: 文, b: バッジ}]。f: このターンに動くときの相手の姿、can: 倒せることがあるか、first: 先に動くか(1/0/0.5)
+function hitBack(me,op,f,id,can,first){
+  const out=[],m=D.moves[id],fs=sp(f.species),ab=f.abilityNow||(fs.mega?fs.ab[0]:f.ability||likelyAbility('op',op)),mx=maxHPOf(S.team[me.slot],me.species),cur=Math.round(me.hp*mx),mg=knownAbility('me',me)==='magicguard';
+  if(!m||m.cat==='Status'||RU.hitsSub('me',me,op,id))return out;
+  const con=RU.contact('me',me,id);
+  if((op.vol||[]).includes('destinybond')&&can&&first!==0)out.push({t:'相手は <b>みちづれ</b> の状態。先に動いて たおすと 自分も倒れる',b:'みちづれ注意'});
+  if(ab==='innardsout'&&can&&!mg){const n=Math.round(op.hp*opMaxEst(op));out.push({t:`とびだすなかみ: たおすと 自分が約<b>${n}</b>受ける(今のHP ${cur})`,b:n>=cur?'たおすと相打ち':null});}
+  if(ab==='aftermath'&&can&&con&&!mg)out.push({t:'ゆうばく: 接触技で たおすと 自分のHPが1/4減る'});
+  if(ab==='roughskin'&&con&&!mg)out.push({t:`さめはだ: 自分のHPが <b>${Math.floor(mx/8)}</b> 減る`,b:Math.floor(mx/8)>=cur?'さめはだで倒れる':null});
+  if(op.item==='rockyhelmet'&&!op.itemGone&&con&&!mg)out.push({t:`ゴツゴツメット: 自分のHPが <b>${Math.floor(mx/6)}</b> 減る`,b:Math.floor(mx/6)>=cur?'ゴツゴツメットで倒れる':null});
+  if(ab==='spicyspray'&&!RU.statusBlocked('brn','me',me,null,S.battle))out.push({t:'スパイシースプレー: 攻撃すると 自分が やけどになる',b:'やけどになる'});
+  if(ab==='toxicdebris'&&m.cat==='Physical'&&(S.battle.me.conds.toxicspikes||0)<2)out.push({t:'どくげしょう: 物理技を当てると 自分の側に どくびし'});
+  return out;
+}
 // 何発で倒せるか(Explainer の「確定2発」などの短い言い方)
 const hitsTxt=(lo,hi,hpP)=>{try{return Explainer.hitsLabel(lo,hi,hpP)||'';}catch(e){return '';}};
 function matchBar(L){
@@ -138,6 +152,7 @@ function renderRecs(){
             if(m.vol==='partiallytrapped'&&!(op.vol||[]).includes('partiallytrapped'))o.key.push(`バインド: 4〜5ターン 毎ターン${myItem(me)==='bindingband'?'1/6':'1/8'}・交代できなくする${RU.types(op).includes('Ghost')?'(ゴーストは交代できる)':''}`);
             if((n.includes('sash')||n.includes('sturdy'))&&rg.lo>=hpP)o.badges.push(bd(n.includes('sash')?'タスキなら耐える':'がんじょうなら耐える','warn'));}
           else if(!rg)o.key.push(`相手のHPを 約<b>${Math.round(r.row.mv_dmg*100)}%</b> 削る`);
+          if(rg&&rg.hi>0)hitBack(me,op,opLite,r.id,rg.hi>=hpP,r.cf?r.cf.cf_first:null).forEach(x=>{o.key.push(x.t);if(x.b)o.badges.push(bd(x.b,'warn'));});
           if(n.includes('balloon'))o.badges.push(bd('ふうせんなら無効','warn'));
         }
       }else o.key.push('変化技');

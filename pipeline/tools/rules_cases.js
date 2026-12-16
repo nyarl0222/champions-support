@@ -103,5 +103,55 @@ t('だいちのはどう: 浮いているとノーマルのまま',R.moveType('m
 {const b=B(),u=mon('latios'),f=mon('snorlax',{vol:['substitute']});R.afterMove('me','mysticalfire',{hit:true},b,ctx(u,f));t('みがわり: マジカルフレイムで相手の とくこうは下がらない',!(f.boosts||{}).spa);}
 t('みがわり: 音の技は本体に当たる',!R.hitsSub('me',mon('primarina'),mon('snorlax',{vol:['substitute']}),'hypervoice')&&R.hitsSub('me',mon('garchomp'),mon('snorlax',{vol:['substitute']}),'earthquake'));
 {const ev=R.selfHP('me',mon('kingambit'),'ironhead',{hit:true,sub:true,dealt:50,mx:176,foe:mon('garchomp',{ability:'roughskin'}),foeSide:'op',B:B()});t('みがわり: さめはだ は起きない',!ev.some(e=>e.k==='roughskin'));}
+// ---- 定期改良(第1回)で足した決まり ----
+// しおづけ(チャンピオンズは1/16、みず・はがねは1/8)
+{const d=(sp,mx)=>R.eotHP('me',mon(sp,{vol:['saltcure']}),B(),mx,'op',null,0).find(e=>e.k==='saltcure').d;t('しおづけ: 1/16(みず・はがねは1/8)',d('garchomp',183)===-11&&d('primarina',187)===-23&&d('kingambit',176)===-22);}
+// 設置技: それぞれ切り捨て・マジックガード・どくびし
+{const b=B();b.me.conds={stealthrock:1,spikes:2};const r=R.hazards('me',mon('garchomp'),b,{mx:183,hp:183,who:''});t('設置技: ステルスロックと まきびし2回を別々に切り捨て(183 → 11と30)',r.ev.map(e=>e.d).join()==='-11,-30');}
+{const b=B();b.me.conds={stealthrock:1,toxicspikes:1,stickyweb:1};const m=mon('clefable',{ability:'magicguard'}),r=R.hazards('me',m,b,{mx:170,hp:170,who:''});t('マジックガード: 設置技のダメージは受けないが、どくびし・ねばねばネットは受ける',!r.ev.length&&m.status==='psn'&&m.boosts.spe===-1);}
+{const b=B({terrain:'mistyterrain'});b.me.conds={toxicspikes:2};const m=mon('garchomp');R.hazards('me',m,b,{mx:183,hp:183,who:''});t('どくびし: ミストフィールドでは どくにならない',!m.status);}
+// しろいハーブ(自分の技で下がったとき)・シード
+{const b=B(),u=mon('blastoise',{item:'whiteherb'}),f=mon('garchomp');R.afterMove('me','shellsmash',{hit:true},b,ctx(u,f));t('しろいハーブ: からをやぶるで下がった能力も戻る',u.boosts.atk===2&&!u.boosts.def&&!u.boosts.spd&&u.itemGone);}
+{const b=B(),u=mon('indeedee',{ability:'psychicsurge',item:'psychicseed'}),f=mon('garchomp');const r=R.entry('me',u,f,b,{mx:150,hp:150,who:'',foeWho:''});t('サイコシード: サイコメイカーで出ると とくぼう+1',b.terrain==='psychicterrain'&&u.boosts.spd===1&&u.itemGone&&!r.ev.length);}
+// 特性
+{const b=B(),u=mon('garchomp'),f=mon('glimmora',{ability:'toxicdebris'});R.onHit('op',f,{mid:'earthquake',before:1,after:0.5,attackerSide:'me',attacker:u,noBerry:true},b,'相手','あなた');t('どくげしょう: 物理技を受けると 相手の側に どくびし',b.me.conds.toxicspikes===1);
+  const b2=B();R.onHit('op',f,{mid:'earthpower',before:1,after:0.5,attackerSide:'me',attacker:u,noBerry:true},b2,'相手','あなた');t('どくげしょう: 特殊技では まかない',!b2.me.conds.toxicspikes);}
+if(has('scovillainmega')){const b=B(),u=mon('garchomp'),f=mon('scovillainmega',{ability:'spicyspray'});R.afterMove('me','earthquake',{hit:true},b,ctx(u,f));t('スパイシースプレー: 攻撃した側が やけど',u.status==='brn');}
+if(has('victreebelmega')){const ev=R.selfHP('me',mon('garchomp'),'earthquake',{hit:true,ko:true,dealt:60,mx:183,foe:mon('victreebelmega',{ability:'innardsout'}),foeSide:'op',B:B()});t('とびだすなかみ: 倒したときに残っていたHPの分だけ受ける',ev.some(e=>e.k==='innardsout'&&e.d===-60));}
+{const b=B(),u=mon('garchomp'),f=mon('hatterene',{ability:'magicbounce'});R.afterMove('me','stealthrock',{hit:true},b,ctx(u,f));t('マジックミラー: ステルスロックが自分の側に返ってくる',b.me.conds.stealthrock===1&&!b.op.conds.stealthrock);}
+{const b=B(),u=mon('clefable'),f=mon('umbreon',{ability:'synchronize'});R.afterMove('me','thunderwave',{hit:true},b,ctx(u,f));t('シンクロ: まひが うつる',u.status==='par'&&f.status==='par');}
+{const b=B(),u=mon('armarouge'),f=mon('ceruledge',{ability:'flashfire'});R.afterMove('me','willowisp',{hit:true},b,ctx(u,f));t('もらいび: おにびでも発動して やけどにならない',!f.status&&f.vol.includes('flashfire'));}
+{const b=B(),u=mon('garchomp',{ability:'sheerforce'}),f=mon('dragonite');R.afterMove('me','mysticalfire',{hit:true},b,ctx(u,f));t('ちからずく: 追加効果(とくこう-1)は起きない',!(f.boosts||{}).spa);}
+{const b=B(),u=mon('garchomp'),f=mon('dragonite',{ability:'shielddust'});R.afterMove('me','mysticalfire',{hit:true},b,ctx(u,f));t('りんぷん: 追加効果を受けない',!(f.boosts||{}).spa);}
+// 守る技
+{const u=mon('garchomp'),r=R.onBlocked('me',u,'dragonclaw','kingsshield',B(),'あなた','op',mon('aegislash'),183);t('キングシールド: 接触技で こうげき-1',u.boosts.atk===-1&&!r.ev.length);}
+{const u=mon('garchomp'),r=R.onBlocked('me',u,'earthquake','kingsshield',B(),'あなた','op',mon('aegislash'),183);t('キングシールド: 接触しない技なら下がらない',!u.boosts.atk);}
+{const r=R.onBlocked('me',mon('garchomp'),'dragonclaw','spikyshield',B(),'あなた','op',mon('chesnaught'),183);t('ニードルガード: 1/8',r.ev.length===1&&r.ev[0].d===-22);}
+// 技の固定・かなしばり・アンコール・ちょうはつの長さ
+t('こだわり: 前の技に固定',(R.lockedMove('me',mon('garchomp',{item:'choicescarf',last_move:'earthquake'}))||{}).move==='earthquake');
+t('こだわり: トリックで受け取った直後は、まだ固定されない',!R.lockedMove('me',mon('garchomp',{item:'choicescarf',last_move:'earthquake',choiceFree:true})));
+t('かなしばり: かけられた技だけ(そのあと出した技ではない)',!R.check('earthquake','me',mon('garchomp',{vol:['disable'],disableMove:'earthquake',last_move:'dragonclaw'}),mon('dragonite'),B()).ok&&R.check('dragonclaw','me',mon('garchomp',{vol:['disable'],disableMove:'earthquake',last_move:'dragonclaw'}),mon('dragonite'),B()).ok);
+{const b=B(),n=m=>{let k=0;while((m.vol||[]).includes('disable')&&k<9){R.endTurn('op',m,b,'');k++;}return k;};const a=mon('garchomp',{last_move:'earthquake'}),c=mon('garchomp',{last_move:'earthquake',movedTurn:2});R.startVol('op',a,'disable',b);R.startVol('op',c,'disable',b);t('かなしばり: 4ターン(もう動いたあとなら5ターン)',n(a)===4&&n(c)===5);}
+t('とつげきチョッキ: 変化技が出せない',!R.check('swordsdance','me',mon('garchomp',{item:'assaultvest'}),mon('dragonite'),B()).ok);
+t('のろい(ゴースト以外): おうごんのからだ の相手がいても使える',R.check('curse','me',mon('snorlax'),mon('gholdengo',{ability:'goodasgold'}),B()).ok);
+// みがわり
+{const b=B(),u=mon('heatran'),f=mon('delphox',{vol:['substitute']});R.afterMove('me','magmastorm',{hit:true},b,ctx(u,f));t('みがわり: マグマストームの バインドにならない',!f.vol.includes('partiallytrapped'));}
+{const b=B(),u=mon('heatran',{vol:['partiallytrapped']}),f=mon('garchomp');R.afterMove('me','substitute',{hit:true},b,ctx(u,f));t('みがわりを出すと バインドが解ける',u.vol.join()==='substitute');}
+t('みがわり: あくびは効かない',R.statusFails('me','yawn',mon('hippowdon'),mon('heatran',{vol:['substitute']}),B())==='みがわり');
+// 場
+{const b=B({durV:2,resolving:true}),u=mon('clefable'),f=mon('dragonite');R.afterMove('me','gravity',{hit:true},b,ctx(u,f));t('じゅうりょく: 5ターン(1ターン目なら5ターン目まで)',b.gravity===true&&b.gravityUntil===5);}
+{const b=B({terrain:'grassyterrain'}),u=mon('corviknight'),f=mon('garchomp');b.op.conds={reflect:1,stealthrock:1};b.me.conds={stealthrock:1};R.afterMove('me','defog',{hit:true},b,ctx(u,f));t('きりばらい: 設置技・相手の壁・フィールドがなくなり、相手の回避率-1',!b.terrain&&!b.op.conds.reflect&&!b.me.conds.stealthrock&&f.boosts.evasion===-1);}
+t('はれ: こおらない',R.statusBlocked('frz','op',mon('garchomp'),'icebeam',B({weather:'sunnyday'})));
+t('メガストーンは はたきおとせない',R.stoneFixed(mon('garchomp'),'garchompitez')&&!R.stoneFixed(mon('garchomp'),'leftovers')&&!R.stoneFixed(mon('dragonite'),'garchompitez'));
+{const b=B(),u=mon('sneasler',{item:'normalgem',ability:'unburden'}),f=mon('garchomp');R.afterMove('me','fakeout',{hit:true},b,ctx(u,f));t('ノーマルジュエル: ノーマル技を当てると なくなる',u.itemGone);}
+{const b=B(),m=mon('garchomp'),f=mon('gengar');R.afterMove('op','perishsong',{hit:true},b,ctx(f,m));for(let i=0;i<3;i++)R.endTurn('me',m,b,'');t('ほろびのうた: 4回目のターンの終わりに倒れる',R.eotHP('me',m,b,183,'op',f,150).some(e=>e.k==='perishsong'&&e.set===0));}
+{const ev=R.selfHP('me',mon('registeel'),'explosion',{hit:false,dealt:0,mx:187,foe:mon('garchomp'),foeSide:'op',B:B()});t('だいばくはつ: 守られても倒れる',ev.some(e=>e.set===0));}
+// 連続技の回数が分かっている記録(infer.js の withHits)
+{const me=S('garchomp'),o={kind:'def',move:'scaleshot',me,opSpecies:'dragonite',opBoosts:{},opStatus:'',field:{},before:100,after:20,tol:1};
+  const n=h=>{const r=K.infer({species:'dragonite',item:null,ability:'innerfocus'},[Object.assign({},o,h?{hits:h}:{})]);return r.combos.length;};t('連続技の回数: 2回と5回で、ありうる型が変わる',n(2)!==n(5));}
+// バトンタッチ・しっぽきり・さいきのいのり
+{const o=R.passOn(mon('espeon',{boosts:{spa:2,def:-1},vol:['substitute','encore','leechseed'],subHP:0.2}),'copyvolatile');t('バトンタッチ: 能力変化・みがわり・やどりぎは引きつぐ、アンコールは引きつがない',o.boosts.spa===2&&o.boosts.def===-1&&o.vol.join()==='substitute,leechseed'&&o.subHP===0.2);}
+{const o=R.passOn(mon('cyclizar' in D.species?'cyclizar':'garchomp',{boosts:{atk:2}}),'shedtail');t('しっぽきり: みがわりだけを引きつぐ',!Object.keys(o.boosts).length&&o.vol.join()==='substitute');}
+if(has('revivalblessing'))t('さいきのいのり: 交代する技ではない',!R.fx('revivalblessing').pivot&&R.fx('revivalblessing').revive===1);
 console.log(`技・特性の決まりごと: ${ok}/${ok+ng} OK`);
 if(ng)process.exit(1);

@@ -9,12 +9,14 @@ function engineState(){
     me:{mons:me,active:me[B.me.active],conds:Object.assign({},B.me.conds),teamsize:3},
     op:{mons:op,active:B.op.active==null?null:op[B.op.active],conds:Object.assign({},B.op.conds),teamsize:3}};
 }
-const fieldNow=()=>{const B=S.battle;return{weather:B.weather,terrain:B.terrain,trickroom:!!B.trickroom,meConds:Object.assign({},B.me.conds),opConds:Object.assign({},B.op.conds)};};
+const fieldNow=()=>{const B=S.battle;return{weather:B.weather,terrain:B.terrain,trickroom:!!B.trickroom,gravity:B.gravity||undefined,meConds:Object.assign({},B.me.conds),opConds:Object.assign({},B.op.conds)};};
 const myActive=()=>{const B=S.battle;return B.me.mons[B.me.active];};
 const oppActive=()=>{const B=S.battle;return B.op.active==null?null:B.op.mons[B.op.active];};
 // 相手の計算用の姿。types/abilityNow: 対戦中に変わったタイプ・特性、alliesDown: 倒れた味方の数、notChoice/notAV: 持っていないと分かった持ち物
 const oppSpecLite=m=>({species:m.species,boosts:Object.assign({},m.boosts),status:m.status||'',hp:m.hp,item:m.item,itemGone:!!m.itemGone,ability:m.ability,abilityNow:m.abilityNow||null,types:m.typesNow||undefined,alliesDown:fainted('op'),notChoice:!!m.notChoice,notAV:!!m.notAV,
-  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,transformInto:m.transformInto||undefined,tfSet:m.tfSet||undefined,disguiseBroken:m.disguiseBroken||undefined,glaiveRush:(m.vol||[]).includes('glaiverush')||undefined,slowStart:(m.abilityNow||m.ability)==='slowstart'&&(m.turns_in||1)<=5||undefined});
+  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,transformInto:m.transformInto||undefined,tfSet:m.tfSet||undefined,disguiseBroken:m.disguiseBroken||undefined,glaiveRush:(m.vol||[]).includes('glaiverush')||undefined,slowStart:(m.abilityNow||m.ability)==='slowstart'&&(m.turns_in||1)<=5||undefined,
+  // イカサマの計算用: 型の見込みの こうげき の振り方
+  atkGuess:(()=>{try{return oppRepSet(m,null)||CF.stdSet(m.species);}catch(e){return undefined;}})()});
 // このターンに動くときの相手の姿(メガシンカしそうならメガシンカ後)
 function oppFormLite(m){const l=oppSpecLite(m),to=oppPlan(m);if(to){l.species=to;l.ability=null;l.abilityNow=null;l.types=undefined;l.item=sp(to).stone||K.stoneOf(to);l.itemGone=false;if(sp(to).ab[0]==='specialorder')l.boosts=Object.assign({},l.boosts,{spa:Math.min(6,((l.boosts||{}).spa||0)+1)});}return l;}
 
@@ -46,10 +48,17 @@ const RULE_HOOKS={
   guessAbility:(side,m)=>likelyAbility(side,m)||sp(m.species).ab[0],
   itemOf:(side,m)=>side==='me'?myItem(m):(m.itemGone?null:m.item||null),
   setItem:(side,m,it)=>{if(side==='me')m.itemNow=it;else{m.item=it;m.itemGone=!it;}},
+  // 能力の実数値(うなぎのぼりで上がる能力・ダウンロード)。自分は正確な型、相手は型の見込み
+  statsOf:(side,m)=>{const set=m.tfSet&&m.transformInto?m.tfSet:side==='me'?S.team[m.slot]:oppRepSet(m,inferOf(m));if(!set)return null;const o={};for(const k of['atk','def','spa','spd','spe'])o[k]=statOf(set,m.transformInto||m.species,k);return o;},
+  // 持ち物がまだ見えていないが、メガストーンを持っていそうか(はたきおとすで「なくなった」にしない)
+  likelyStone:(side,m)=>side==='op'&&!m.item&&!!oppPlan(m),
   swapItems:side=>{const me=myActive(),op=oppActive();if(!me||!op)return;const a=myItem(me),b=op.itemGone?null:op.item||null;me.itemNow=b;op.item=a;op.itemGone=!a;},
   log:t=>{if(t)addLog(t);}
 };
 const ruleCtx=(side)=>({user:side==='me'?myActive():oppActive(),foe:side==='me'?oppActive():myActive(),who:side==='me'?'あなた':'相手',foeWho:side==='me'?'相手':'あなた',condName:k=>CO[k]||k});
+// 技が1つに固定されているか(こだわり・アンコール・溜め・あばれる)。{move, why, text}。なければ null
+const LOCK_WHY={charge:'溜めている技',rampage:'あばれている技',encore:'アンコールで固定'};
+function lockedOf(side,m){const l=m&&RU.lockedMove(side,m);if(!l||!D.moves[l.move])return null;return Object.assign({text:l.why==='choice'?itn(l.item)+'で固定':LOCK_WHY[l.why]},l);}
 // 相手が今使えない技(であいがしら・ねこだましは出てすぐだけ、など)
 function oppBlocked(op){
   const me=myActive();if(!op||!me)return[];
@@ -64,9 +73,8 @@ function myMoveLimits(){
   if(me.recharge)return{moves:[],why:['反動で動けないターン'],notes,recharge:true};
   const si=RU.sleepInfo(me);if(si)why.push(si.pWake>=1?'ねむり: このターンは必ず起きる':si.pWake>0?`ねむり: このターンに起きる確率 ${pctTxt(si.pWake)}(ねごと・いびき以外は起きたときだけ出る)`:'ねむり: このターンは起きない(ねごと・いびきだけ出る)');
   if(me.status==='frz')why.push('こおり: 1ターンに25%で溶ける(3ターン目には必ず溶ける)');
-  if(me.lock&&moves.includes(me.lock.move)){moves=[me.lock.move];why.push(`${mvn(me.lock.move)}${me.lock.charge?'を溜めている':'で あばれている'}`);}
-  if(CHOICE.has(it)&&me.last_move&&moves.includes(me.last_move)&&!me.lock){moves=[me.last_move];why.push(itn(it)+'で'+mvn(me.last_move)+'に固定');}
-  if(me.vol.includes('encore')&&me.last_move&&moves.includes(me.last_move)){moves=[me.last_move];why.push('アンコールで'+mvn(me.last_move)+'に固定');}
+  const lk=lockedOf('me',me);
+  if(lk&&moves.includes(lk.move)){moves=[lk.move];why.push(lk.why==='charge'?`${mvn(lk.move)}を溜めている`:lk.why==='rampage'?`${mvn(lk.move)}で あばれている`:lk.why==='choice'?itn(it)+'で'+mvn(lk.move)+'に固定':'アンコールで'+mvn(lk.move)+'に固定');}
   const nonStatus=x=>D.moves[x]&&D.moves[x].cat!=='Status';
   if(me.vol.includes('taunt')&&moves.some(x=>!nonStatus(x))){moves=moves.filter(nonStatus);why.push('ちょうはつで変化技なし');}
   if(it==='assaultvest'&&moves.some(x=>!nonStatus(x))){moves=moves.filter(nonStatus);why.push('とつげきチョッキで変化技なし');}
@@ -84,7 +92,7 @@ function scenarioNow(lim,forced,switchIdx){
   const rep=oppRepSet(op,inf);
   const repIt=rep&&rep.item&&!(op.notChoice&&CHOICE.has(rep.item))?rep.item:null;
   const o={species:op.species,hp:op.hp,status:op.status||null,vol:(op.vol||[]).slice(),disguiseBroken:!!op.disguiseBroken,turns_in:op.turns_in,transformInto:op.transformInto||null,tfSet:op.tfSet||null,metroLast:op.last_move||null,metronomeN:op.metronomeN||1,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||repIt,abilityNow:op.abilityNow||null,typesNow:op.typesNow||null,alliesDown:fainted('op'),itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,
-    proteanUsed:!!op.proteanUsed,toxN:op.toxN||0,itemUnknown:!op.item&&!op.itemGone&&!repIt,unburden:op.ability==='unburden'&&!!op.itemGone,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:op.lock?op.lock.move:(CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null)};
+    proteanUsed:!!op.proteanUsed,toxN:op.toxN||0,itemUnknown:!op.item&&!op.itemGone&&!repIt,unburden:op.ability==='unburden'&&!!op.itemGone,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:(lockedOf('op',op)||{}).move||null};
   if(op.recharge)o.blocked=Object.keys(D.moves);
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
   // 相手の、これから出てきうるポケモン(見えている控え + まだ見えていない数。3匹選出)
@@ -132,9 +140,7 @@ function oppPredict0(){
     for(const k of fill){if(moves.length>=4)break;if(!moves.includes(k)&&D.moves[k])moves.push(k);}
     if(op.recharge)return{list:[{kind:'none',name:'反動で動けない',p:1}],pSwitch:0,locked:null};
     // 技がしばられている: あばれる・溜め、こだわり、アンコール(前の技)、ちょうはつ・とつげきチョッキ(変化技なし)
-    const enc=op.vol.includes('encore')&&op.last_move&&D.moves[op.last_move]?op.last_move:null;
-    const lockM=op.lock?op.lock.move:CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:enc;
-    const lockWhy=op.lock?(op.lock.charge?'溜めている技':'あばれている技'):CHOICE.has(op.item)&&!op.itemGone&&lockM?itn(op.item)+'で固定':enc?'アンコールで固定':null;
+    const lk=lockedOf('op',op),lockM=lk?lk.move:null,lockWhy=lk?lk.text:null;
     const bl=new Set(oppBlocked(op));moves=moves.filter(x=>!bl.has(x));
     if(lockM)moves=[lockM];
     const noSt=op.vol.includes('taunt')?'ちょうはつで変化技なし':op.item==='assaultvest'&&!op.itemGone?'とつげきチョッキで変化技なし':null;
@@ -166,7 +172,7 @@ function oppPredict0(){
       un.forEach(x=>{x.p*=Math.min(1,slots*bw(x)/tot);});const zz=list.reduce((a,x)=>a+x.p,0)||1;list.forEach(x=>{x.p/=zz;});}
     let choiceP=null;
     // こだわりの見込み: 持ち物が分からない相手が前のターンに技を出していたら、こだわりで固定されている見込みの分だけ、その技に寄せる
-    if(!lockM&&!op.item&&!op.itemGone&&!op.notChoice&&op.last_move&&moves.includes(op.last_move)&&u&&u.items){
+    if(!lockM&&!op.item&&!op.itemGone&&!op.notChoice&&!op.choiceFree&&op.last_move&&moves.includes(op.last_move)&&u&&u.items){
       // こだわりの見込み: 型の見込み(使った技・メガシンカなどで絞ったもの)の持ち物の割合。なければ使用率
       const post=oppSetGuess(op),chShare=k=>k&&k.nItem?(k.items||[]).filter(([x])=>CHOICE.has(x)).reduce((a,[,v])=>a+v,0)/k.nItem:0;
       const pc=post&&post.length?post.reduce((a,x)=>a+x.p*chShare(x.set),0):u.items.filter(([k])=>CHOICE.has(k)).reduce((a,[,v])=>a+v,0)/(u.nItem||u.n||1);
@@ -209,9 +215,9 @@ function prioWarnOf0(){
   const keep=me.hp>=1&&(myItem(me)==='focussash'||knownAbility('me',me)==='sturdy');
   const cand=new Map();op.moves.forEach(m=>cand.set(m,{seen:true,share:1}));
   if(u&&op.moves.length<4)u.moves.forEach(([k,v])=>{if(!cand.has(k)&&v/u.n>=0.15)cand.set(k,{seen:false,share:v/u.n});});
-  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move,bl=new Set(oppBlocked(op));
+  const lock=(lockedOf('op',op)||{}).move,bl=new Set(oppBlocked(op));
   const out=[];if(op.recharge)return out;
-  for(const [m,x] of cand){const mv=D.moves[m];if(!mv||mv.cat==='Status'||!(RU.priority('op',op,m,S.battle)>0)||bl.has(m))continue;if(lock&&op.last_move!==m)continue;if(keep&&!K.multiHit(m,L))continue;
+  for(const [m,x] of cand){const mv=D.moves[m];if(!mv||mv.cat==='Status'||!(RU.priority('op',op,m,S.battle)>0)||bl.has(m))continue;if(lock&&lock!==m)continue;if(keep&&!K.multiHit(m,L))continue;
     const rg=K.rangeFromOpp(L,spec,m,fld,inf,bpFor('op',op,m,opOrder()));if(rg&&rg[1]>0&&rg[1]>=cur)out.push({move:m,lo:rg[0],hi:rg[1],seen:x.seen,share:x.share});}
   return out;
 }

@@ -7,8 +7,8 @@ const SL={hp:'H',atk:'A',def:'B',spa:'C',spd:'D',spe:'S'};
 const SLN={hp:'HP',atk:'こうげき',def:'ぼうぎょ',spa:'とくこう',spd:'とくぼう',spe:'すばやさ'};
 const WE={sunnyday:'はれ',raindance:'あめ',sandstorm:'すなあらし',snowscape:'ゆき'};
 const TE={electricterrain:'エレキフィールド',grassyterrain:'グラスフィールド',mistyterrain:'ミストフィールド',psychicterrain:'サイコフィールド'};
-const CO={stealthrock:'ステルスロック',spikes:'まきびし',toxicspikes:'どくびし',stickyweb:'ねばねばネット',reflect:'リフレクター',lightscreen:'ひかりのかべ',auroraveil:'オーロラベール',tailwind:'おいかぜ'};
-const VO={substitute:'みがわり',confusion:'こんらん',leechseed:'やどりぎ',taunt:'ちょうはつ',encore:'アンコール',yawn:'あくび',partiallytrapped:'バインド',trapped:'にげられない',octolock:'たこがため',saltcure:'しおづけ',curse:'のろい',aquaring:'アクアリング',ingrain:'ねをはる',flashfire:'もらいび',charge:'じゅうでん(次のでんき技2倍)',glaiverush:'ブレイブチャージのあと(受けるダメージ2倍・必ず当たる)',focusenergy:'きあいだめ(急所に当たりやすい)',healblock:'かいふくふうじ'};
+const CO={stealthrock:'ステルスロック',spikes:'まきびし',toxicspikes:'どくびし',stickyweb:'ねばねばネット',reflect:'リフレクター',lightscreen:'ひかりのかべ',auroraveil:'オーロラベール',tailwind:'おいかぜ',safeguard:'しんぴのまもり'};
+const VO={substitute:'みがわり',confusion:'こんらん',leechseed:'やどりぎ',taunt:'ちょうはつ',encore:'アンコール',yawn:'あくび',partiallytrapped:'バインド',trapped:'にげられない',octolock:'たこがため',saltcure:'しおづけ',curse:'のろい',aquaring:'アクアリング',ingrain:'ねをはる',flashfire:'もらいび',charge:'じゅうでん(次のでんき技2倍)',glaiverush:'ブレイブチャージのあと(受けるダメージ2倍・必ず当たる)',focusenergy:'きあいだめ(急所に当たりやすい)',healblock:'かいふくふうじ',disable:'かなしばり',torment:'いちゃもん',throatchop:'じごくづき(音の技が出せない)',perishsong:'ほろびのうた',destinybond:'みちづれ(たおすと道連れ)',magnetrise:'でんじふゆう'};
 // 対戦中のタイプ(へんげんじざい・みずびたしなどで変わったら、そのタイプ)
 const typesNowHtml=m=>m.typesNow?m.typesNow.map(t=>t==='???'?'<span class="t" style="background:#888">なし</span>':tchip(t)).join(' ')+' <small class="tchg">変化</small>':types(m.species);
 // 状態異常・状態変化・能力変化の短い表示
@@ -20,9 +20,14 @@ function stateTags(m){
     a.push(t);}
   if(m.disguiseBroken)a.push('ばけのかわ はがれた');
   if(m.transformInto)a.push(`へんしん: ${nm(m.transformInto)}`);
-  for(const v of m.vol||[])if(VO[v]){if(v==='partiallytrapped'){const l=RU.trapLeft(m);a.push(`バインド${l?(l.lo===l.hi?`(あと${l.hi})`:`(あと${l.lo}〜${l.hi})`):''}`);}else a.push(VO[v]);}
+  for(const v of m.vol||[])if(VO[v]){if(v==='partiallytrapped'){const l=RU.trapLeft(m);a.push(`バインド${l?(l.lo===l.hi?`(あと${l.hi})`:`(あと${l.lo}〜${l.hi})`):''}`);}
+    else if(v==='perishsong')a.push(`ほろびのうた(あと${Math.max(1,4-(m.perishN||0))})`);
+    else if(v==='disable'&&m.disableMove&&D.moves[m.disableMove])a.push('かなしばり: '+mvn(m.disableMove));
+    else if(v==='encore'&&m.encoreMove&&D.moves[m.encoreMove])a.push('アンコール: '+mvn(m.encoreMove));
+    else if(v==='substitute'&&m.subHP)a.push(`みがわり(残り 最大HPの約${Math.max(1,Math.round(m.subHP*100))}%)`);
+    else a.push(VO[v]);}
   if(m.abilityNow)a.push('特性 '+(m.abilityNow==='_none'?'なし':abName(m.abilityNow)));
-  const b=Object.entries(m.boosts||{}).filter(([,v])=>v).map(([k,v])=>`${SL[k]||k}${v>0?'+':''}${v}`);if(b.length)a.push(b.join(' '));
+  const b=Object.entries(m.boosts||{}).filter(([,v])=>v).map(([k,v])=>`${SL[k]||(k==='accuracy'?'命中':k==='evasion'?'回避':k)}${v>0?'+':''}${v}`);if(b.length)a.push(b.join(' '));
   return a;
 }
 const SAMPLE_OPP=['garchomp','primarina','golisopod','dragonite','heatran','gholdengo'];
@@ -85,7 +90,8 @@ const oppMegaP=m=>{const post=oppSetGuess(m);if(post)return post.filter(x=>x.set
 // メガシンカすると、タイプ・特性の変化(へんげんじざい・スキルスワップなど)は消える
 // (メガシンカで上がる能力: スペシャルオーダーは とくこう+1)
 const asForm=(m,to)=>{if(!to)return m;const bo=Object.assign({},m.boosts||{});if(sp(to)&&sp(to).ab[0]==='specialorder')bo.spa=Math.min(6,(bo.spa||0)+1);return Object.assign({},m,{species:to,typesNow:null,abilityNow:null,boosts:bo});};
-const fainted=side=>S.battle?S.battle[side].mons.filter(m=>m.hp<=0).length:0;
+// たおれた味方の数(おはかまいり・そうだいしょう)。さいきのいのりで復活した分も数える(Showdownと同じ)
+const fainted=side=>S.battle?S.battle[side].mons.filter(m=>m.hp<=0).length+(S.battle[side].revived||0):0;
 const abName=id=>D.abilityJa[id]||id||'';
 function myFormSpec(m){return slotSpec(S.team[m.slot],asForm(m,myPlan(m)));}
 function applyOppMega(m,v){if(!v||m.mega)return;m.preMega={ability:m.ability,item:m.item,itemGone:m.itemGone};m.species=v;m.mega=true;m.typesNow=null;m.abilityNow=null;m.ability=sp(v).ab[0];m.item=sp(v).stone||K.stoneOf(v);m.itemGone=false;}

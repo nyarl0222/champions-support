@@ -241,5 +241,35 @@ if (has('ditto', 'aegislash', 'garchomp')) {
   const real = R(ag, S('garchomp'), 'shadowclaw'), dit = R(tf, S('garchomp'), 'shadowclaw');
   ok(real && dit && dit.max < real.max * 0.6, 'へんしんしたギルガルドは バトルスイッチで姿が変わらない');
 }
+// ---- 定期改良(第1回)で足したもの ----
+// 相手のHPが1/3以下のとき: げきりゅう などで1.5倍(相手の技で受けるダメージ・型の推定の記録)
+if (has('swampert', 'garchomp', 'waterfall')) {
+  const opp = hp => ({species: 'swampert', hp, boosts: {}, status: '', item: null, itemGone: false, ability: 'torrent'}), me = S('garchomp');
+  const a = K.rangeFromOpp(opp(1), me, 'waterfall', {}, null), b = K.rangeFromOpp(opp(0.3), me, 'waterfall', {}, null);
+  ok(a && b && b[1] > a[1] * 1.4, 'げきりゅう: HPが1/3以下の相手の みず技は1.5倍');
+  // 特化ラグラージの たきのぼり(HP30%)を受けた記録から、本当の型(いじっぱり こうげき32)が残る
+  const r = K.rolls({species: 'swampert', nature: 'adamant', sp: {atk: 32}, item: null, ability: 'torrent', boosts: {}, status: '', curHP: 50}, me, 'waterfall', false, {}, false);
+  const mx = K.maxHP('garchomp', 2), o = {kind: 'off', move: 'waterfall', crit: false, tol: 1, tolHP: 0, me: Object.assign({}, me, {curHP: mx}), opSpecies: 'swampert', opBoosts: {}, opStatus: '', opHP: 0.3, field: {}, before: mx, after: mx - r.max};
+  const inf = K.infer({species: 'swampert', item: null, ability: null}, [o]);
+  ok(inf.combos.some(c => c.item === '_none' && c.ab === 'torrent' && c.nat.plus === 'atk' && c.sp.atk.includes(32)), '型の推定: げきりゅうの1.5倍を入れて絞り込む');
+}
+// イカサマ: 相手の こうげき で決まる
+if (has('umbreon', 'salamence', 'foulplay')) {
+  const me = S('umbreon', {nature: 'calm', sp: {hp: 32, spd: 32}, ability: 'synchronize'}), opp = {species: 'salamence', hp: 1, boosts: {}, status: '', item: null, itemGone: false, ability: 'intimidate'};
+  const lo = K.rangeVsOpp(me, Object.assign({atkGuess: {nature: 'modest', sp: {atk: 0}}}, opp), 'foulplay', {}, null), hi = K.rangeVsOpp(me, Object.assign({atkGuess: {nature: 'adamant', sp: {atk: 32}}}, opp), 'foulplay', {}, null);
+  ok(lo && hi && hi.lo > lo.lo * 1.3, 'イカサマ: 相手の こうげき の振り方でダメージが変わる');
+  const t = K.rolls(me, {species: 'salamence', nature: 'adamant', sp: {hp: 1, atk: 32, def: 1}, item: null, ability: 'intimidate', boosts: {}, status: ''}, 'foulplay', false, {}, true), mx = K.maxHP('salamence', 1);
+  const inf = K.infer({species: 'salamence', item: null, ability: null}, [{kind: 'def', move: 'foulplay', crit: false, tol: 1, tolHP: 1, me, opSpecies: 'salamence', opBoosts: {}, opStatus: '', field: {}, before: 100, after: 100 - Math.round(t.max / mx * 100)}]);
+  ok(inf.combos.some(c => c.hp.includes(1) && c.sp.def.includes(1)), '型の推定: イカサマの記録で、本当の型を外さない');
+}
+// はたきおとす: 自分がメガシンカできるメガストーンを持っている見込みも残す(威力が1.5倍にならない)
+if (has('garchomp', 'garchompmega', 'meowscarada', 'knockoff')) {
+  const st = K.stoneOf('garchompmega'), me = S('meowscarada', {ability: 'overgrow'}), d = it => R(me, {species: 'garchomp', nature: 'serious', sp: {}, item: it, ability: 'roughskin', boosts: {}, status: ''}, 'knockoff');
+  ok(d(st).max < d('leftovers').max, 'はたきおとす: メガストーンには1.5倍にならない');
+  const mx = K.maxHP('garchomp', 0), inf = K.infer({species: 'garchomp', item: null, ability: null}, [{kind: 'def', move: 'knockoff', crit: false, tol: 1, tolHP: 1, me, opSpecies: 'garchomp', opBoosts: {}, opStatus: '', field: {}, before: 100, after: 100 - Math.round(d(st).min / mx * 100)}]);
+  ok(inf.combos.some(c => c.item === st && c.hp.includes(0)), '型の推定: はたきおとすの記録で、メガストーンの見込みを残す');
+}
+// 設置技: HPの実数は、それぞれ切り捨て
+ok(CF.hazard({species: 'garchomp', ability: 'roughskin'}, {stealthrock: 1, spikes: 2}, 183) === 11 + 30, '設置技の実数: ステルスロック11 + まきびし2回30');
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

@@ -110,7 +110,7 @@ function closeForm(){const wasTurn=formKind==='turn';if(wasTurn){saveTurnDraft(t
   if(wasTurn){rerender();if(draftOk())toast('ターンの結果を入れずに閉じました <button data-act="reform">入れ直す</button>',4000);}}
 function snapshot(kind,extra){
   const me=myActive(),op=oppActive();
-  const o=Object.assign({kind,tol:PREF.hpTol==='exact'?1:3,tolHP:PREF.hpTol==='exact'?1:2,me:slotSpec(S.team[me.slot],me),opSpecies:op.species,opBoosts:Object.assign({},op.boosts),opStatus:op.status||'',field:fieldNow()},extra);
+  const o=Object.assign({kind,tol:PREF.hpTol==='exact'?1:3,tolHP:PREF.hpTol==='exact'?1:2,me:slotSpec(S.team[me.slot],me),opSpecies:op.species,opBoosts:Object.assign({},op.boosts),opStatus:op.status||'',opHP:Math.round(op.hp*1000)/1000,field:fieldNow()},extra);
   // 記録したときに変わっていたタイプ・特性と、倒れた味方の数(そうだいしょう)
   if(op.typesNow)o.opTypes=op.typesNow.slice();if(op.abilityNow)o.opAbility=op.abilityNow;const f=fainted('op');if(f)o.opFainted=f;
   if(op.itemGone&&!o.opItem)o.opItem='_none';

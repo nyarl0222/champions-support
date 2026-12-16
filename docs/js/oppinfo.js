@@ -17,7 +17,7 @@ function speedInfo(mySpec,op,inf,fld){
 function oppAttackMoves(op){
   const bl=new Set(oppBlocked(op)),dm=id=>D.moves[id]&&D.moves[id].cat!=='Status'&&!bl.has(id);
   if(op.recharge)return[];
-  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&op.moves.includes(op.last_move)?op.last_move:null;
+  const lock=(lockedOf('op',op)||{}).move||null;
   if(lock)return dm(lock)?[{id:lock,seen:true,share:1}]:[];
   const out=op.moves.filter(dm).map(id=>({id,seen:true,share:1}));
   if(op.moves.length<4){let odds=null;try{odds=CF.moveOdds(Object.assign(oppEvidence(op),{canMega:!op.mega&&!megaUsed('op')}));}catch(e){}
@@ -166,7 +166,7 @@ function threatList(){
   const me=myActive(),op=oppActive();if(!op||me.hp<=0)return '';
   const t=S.team[me.slot],spec=myFormSpec(me),mx=maxHPOf(t,me.species),cur=Math.round(me.hp*mx),inf=inferOf(op),fld=fieldNow(),L=oppFormLite(op);
   const am=oppAttackMoves(op),seenOf=new Map(am.map(x=>[x.id,x]));
-  const lock=CHOICE.has(op.item)&&!op.itemGone&&op.last_move&&am.length===1&&am[0].id===op.last_move;
+  const lk=lockedOf('op',op),lock=lk&&lk.why==='choice'&&am.length===1&&am[0].id===lk.move;
   const list=am.map(x=>x.id);
   const rows=list.map(id=>{
     const rg=K.rangeFromOpp(L,spec,id,fld,inf,bpFor('op',op,id,opOrder()));if(!rg)return '';

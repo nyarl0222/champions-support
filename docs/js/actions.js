@@ -36,12 +36,17 @@ document.addEventListener('click',ev=>{
   else if(act==='tmega'){formCtx.mega=el.dataset.v||null;drawTurnForm();}
   else if(act==='tact'){const v=el.dataset.v;
     if(v==='__other'){const m=oppActive();openSheet('相手の技',moveItems(sp(m.base).pool||[],m.species),k=>{if(!formCtx.moveList.includes(k))formCtx.moveList.unshift(k);formCtx.opAct=k;formCtx.firstManual=false;setTimeout(drawTurnForm,50);});}
-    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();
+    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;formCtx.opHits=null;formCtx.subBroke={};formCtx.abEv=(formCtx.abEv||[]).filter(x=>x.startsWith('me:'));if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();
       // 相手の行動を選んだら、次に入れるHPの欄へ送る(交代先を選ぶときは送らない)
       // 交代先が1匹しかありえないなら、それを選んでおく
       if(v==='__switch'&&formCtx.opAct==='__switch'&&formCtx.swTo==null){const B=S.battle,cur=oppActive(),cand=B.op.mons.map((m,j)=>j).filter(j=>B.op.mons[j]!==cur&&opCanCome(B,B.op.mons[j]));if(cand.length===1){formCtx.swTo=cand[0];drawTurnForm();}}
       if(formCtx.opAct&&v!=='__switch'){const q=$('tHPq');if(q&&q.scrollIntoView)setTimeout(()=>q.scrollIntoView({behavior:SMOOTH(),block:'start'}),60);}}}
   else if(act==='tabst'){formCtx.myAbSt=formCtx.myAbSt===el.dataset.v?null:el.dataset.v;drawTurnForm();}
+  else if(act==='tabev'){const v=el.dataset.v,a=formCtx.abEv||[];formCtx.abEv=a.includes(v)?a.filter(x=>x!==v):a.concat(v);drawTurnForm();}
+  else if(act==='tsub'){formCtx.subBroke=Object.assign({},formCtx.subBroke,{[el.dataset.s]:el.dataset.v==='1'});drawTurnForm();}
+  else if(act==='thits'){const k=el.dataset.s==='me'?'myHits':'opHits',v=+el.dataset.v;formCtx[k]=formCtx[k]===v?null:v;drawTurnForm();}
+  else if(act==='trevive'){formCtx.revive=Object.assign({},formCtx.revive,{[el.dataset.s]:+el.dataset.v});drawTurnForm();}
+  else if(act==='tgone'){formCtx.rev.gone=el.dataset.v==='1';drawTurnForm();}
   else if(act==='tsw'){formCtx.swTo=+el.dataset.v;drawTurnForm();}
   else if(act==='tfirst'){formCtx.first=el.dataset.v;formCtx.firstManual=true;drawTurnForm();}
   else if(act==='tch'){const k=el.dataset.s==='me'?'myCh':'opCh',v=+el.dataset.i;formCtx[k]=formCtx[k].includes(v)?formCtx[k].filter(x=>x!==v):formCtx[k].concat(v);drawTurnForm();}
@@ -56,9 +61,11 @@ document.addEventListener('click',ev=>{
     if(v==='__other')openSheet('相手の持ち物',itemItems(),x=>{if(formCtx)formCtx.rev.item=x==='_none'?null:x;setTimeout(drawTurnForm,50);});
     else{formCtx.rev[k]=formCtx.rev[k]===v?null:v;drawTurnForm();}}
   else if(act==='boost'){pushHist('boost-'+el.dataset.s);const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.boosts[k]=Math.max(-6,Math.min(6,(m.boosts[k]||0)+(+el.dataset.d)));rerender();}
-  else if(act==='vol'){pushHist('vol');const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;m.vol=m.vol.includes(k)?m.vol.filter(x=>x!==k):m.vol.concat(k);rerender();}
-  else if(act==='cond'){pushHist('cond');const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1;if(n>=mx)delete c[k];else c[k]=n+1;rerender();}
-  else if(act==='tr'){pushHist();B.trickroom=!B.trickroom;rerender();}
+  else if(act==='vol'){pushHist('vol');const P=B[el.dataset.s],m=P.mons[P.active],k=el.dataset.k;if(m.vol.includes(k))m.vol=m.vol.filter(x=>x!==k);else RU.startVol(el.dataset.s,m,k,B);rerender();}
+  else if(act==='cond'){pushHist('cond');const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1,P=B[el.dataset.s],u=P.condUntil=P.condUntil||{};if(n>=mx){delete c[k];delete u[k];}else{c[k]=n+1;const d={reflect:5,lightscreen:5,auroraveil:5,safeguard:5,tailwind:4}[k];if(d)u[k]=RU.untilOf(B,d);}rerender();}
+  // 手で入れた場の効果は、このターンに始まったものとして残りのターンを数える
+  else if(act==='tr'){pushHist();B.trickroom=!B.trickroom;B.trUntil=B.trickroom?RU.untilOf(B,5):null;rerender();}
+  else if(act==='grav'){pushHist();B.gravity=!B.gravity;B.gravityUntil=B.gravity?RU.untilOf(B,5):null;rerender();}
   else if(act==='nomega'){B.noMega=!B.noMega;rerender();}
   else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();if(LAST&&S.battle&&!S.battle.over)renderPanel();else renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:SMOOTH(),block:'start'});}}
   else if(act==='settings')openSettings();
@@ -232,7 +239,7 @@ document.addEventListener('change',ev=>{
     if(v){if(side==='op')applyOppMega(m,v);else{m.species=v;m.mega=true;}entryEffects(side,m,true);}
     else{m.species=m.base;m.mega=false;if(m.preMega){Object.assign(m,m.preMega);delete m.preMega;}}}
   else if(k==='ability'){oppActive().ability=v;}
-  else if(k==='weather'){B.weather=v;B.weatherUntil=null;}else if(k==='terrain'){B.terrain=v;B.terrainUntil=null;}
+  else if(k==='weather'){B.weather=v;B.weatherUntil=v?RU.untilOf(B,5):null;}else if(k==='terrain'){B.terrain=v;B.terrainUntil=v?RU.untilOf(B,5):null;}
   else if(k==='tab')S.team[+s.dataset.i].ability=v;
   else if(k==='tnat')S.team[+s.dataset.i].nature=v||'serious';
   else if(k==='tmega'){const t=S.team[+s.dataset.i];t.mega=v;if(v){const st=K.stoneOf(v);if(st)t.item=st;}}

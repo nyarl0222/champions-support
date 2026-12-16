@@ -395,7 +395,7 @@
     }
     if (sp.status === 'brn' && !mg) ev.push(['やけど', -Math.max(1, fl(mx / (ab === 'heatproof' ? 32 : 16)))]);
     if (vol.includes('curse') && !mg) ev.push(['のろい', -Math.max(1, fl(mx / 4))]);
-    if (vol.includes('saltcure') && !mg) ev.push(['しおづけ', -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 4 : 8)))]);
+    if (vol.includes('saltcure') && !mg) ev.push(['しおづけ', -Math.max(1, fl(mx / (t.includes('Water') || t.includes('Steel') ? 8 : 16)))]);
     if (vol.includes('partiallytrapped') && !mg) ev.push(['バインド', -Math.max(1, fl(mx / 8))]);
     const out = ev.filter(Boolean);
     return sp.healBlock || vol.includes('healblock') ? out.filter(e => e[1] < 0) : out;
@@ -599,9 +599,10 @@
     return t;
   };
   P.grounded = function (X, field) {
-    if ((field || {}).gravity) return true;
+    const v = X.vol || [], ab = this.K.abilityId(X.spec);
+    if ((field || {}).gravity || X.spec.item === 'ironball' || v.includes('ingrain')) return true;
     const t = X.spec.types || (this.D.species[X.spec.species] || {}).types || [];
-    return !t.includes('Flying') && this.K.abilityId(X.spec) !== 'levitate' && X.spec.item !== 'airballoon';
+    return !t.includes('Flying') && ab !== 'levitate' && ab !== 'eelevate' && !v.includes('magnetrise') && X.spec.item !== 'airballoon';
   };
   P.prioOf = function (X, mid, field) {
     const m = this.D.moves[mid]; if (!m) return 0;
@@ -627,25 +628,27 @@
     return (field.trickroom ? sa < sb : sa > sb) ? 1 : 0;
   };
   // 出てきたときの設置技のダメージ(最大HPの%)。マジックガードは受けない、まきびしは浮いているポケモン(ひこう・ふゆう・ふうせん)には効かない
-  P.hazard = function (m, conds) {
+  // mx を渡すと、HPの実数(Showdownと同じく、それぞれ切り捨て・1より少なければ1)で返す
+  P.hazard = function (m, conds, mx) {
     const sd = this.D.species[m.species], t = m.typesNow || sd.types;
     const ab = m.abilityNow || (sd.mega ? sd.ab[0] : m.ability) || (new Set(sd.ab).size === 1 ? sd.ab[0] : null);
     if (ab === 'magicguard') return 0;
     let h = 0;
-    if (conds.stealthrock) h += 12.5 * this._eff('Rock', t);
-    if (conds.spikes && !t.includes('Flying') && ab !== 'levitate' && m.item !== 'airballoon') h += [0, 12.5, 100 / 6, 25][Math.min(3, conds.spikes)];
+    const add = p => { if (p > 0) h += mx ? Math.max(1, Math.floor(p * mx / 100 + 1e-9)) : p; };
+    if (conds.stealthrock) add(12.5 * this._eff('Rock', t));
+    if (conds.spikes && (m.item === 'ironball' || (!t.includes('Flying') && ab !== 'levitate' && ab !== 'eelevate' && m.item !== 'airballoon'))) add([0, 12.5, 100 / 6, 25][Math.min(3, conds.spikes)]);
     return h;
   };
   // 交代で出てきた直後の姿: 能力変化はなし(ねばねばネットがあれば、浮いていないポケモンは素早さ-1)、設置技のダメージを引いたHP
   P.switchIn = function (b, conds) {
     const B = this.spec(b); B.spec.boosts = {};
-    const hz = this.hazard(b, conds) / 100 * B.mx;
+    const hz = this.hazard(b, conds, B.mx);
     if (conds.stickyweb && this.grounded(B, {})) {
       const ab = this.K.abilityId(B.spec);
       if (ab !== 'clearbody' && ab !== 'whitesmoke' && ab !== 'fullmetalbody') B.spec.boosts.spe = ab === 'contrary' ? 1 : ab === 'simple' ? -2 : -1;
     }
     B.hz = hz;
-    if (hz > 0) { B.cur = Math.max(0, Math.round(B.cur - hz)); B.spec.curHP = Math.max(1, B.cur); }
+    if (hz > 0) { B.cur = Math.max(0, B.cur - hz); B.spec.curHP = Math.max(1, B.cur); }
     return B;
   };
   P._eff = function (type, defTypes) {
