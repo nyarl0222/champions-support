@@ -12,6 +12,10 @@ function applyPrefs(){
 }
 applyPrefs();
 // 学習の状態(上位勢まね・毎晩の自己対戦のモデルを、いま使っているか)
+// 保存の使用量(この端末のブラウザの保存場所。戦績・「1つ戻す」の控え・設定)
+function storageUse(){let n=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);n+=(k.length+(localStorage.getItem(k)||'').length)*2;}}catch(e){}
+  const kb=Math.round(n/1024);setTimeout(()=>{try{navigator.storage&&navigator.storage.estimate&&navigator.storage.estimate().then(x=>{const el=$('storageUse');if(el&&x&&x.usage)el.textContent=`このアプリのデータ 約${kb}KB(戦績${(S.records||[]).length}件・「1つ戻す」の控え${(S.hist||[]).length}個)。ブラウザ全体で ${Math.round(x.usage/1048576)}MB 使用中`;});}catch(e){}},50);
+  return `このアプリのデータ 約${kb}KB(戦績${(S.records||[]).length}件・「1つ戻す」の控え${(S.hist||[]).length}個)`;}
 function learnState(){const a=[],rl=D.rl,ad=D.adv,d=x=>x?String(x).slice(5,10).replace('-','/'):'';
   a.push(`上位勢まね: 同じ行動を当てた割合 ${Math.round((D.valTop1||0)*100)}%${D.meta&&D.meta.updated?`(${d(D.meta.updated)} 学習)`:''}`);
   if(rl)a.push(rl.w>0?`自己対戦の勝率モデル: 使っている(版${rl.version||'-'}${rl.updated?`・${d(rl.updated)}`:''})`:'自己対戦の勝率モデル: 使っていない(使わない方が勝てたため)');
@@ -28,6 +32,7 @@ function openSettings(){
    <div class="optrow"><b>相手のHPの入れ方</b><div class="chips">${opt('hpTol','exact','ぴったり(%を見て入れる)')}${opt('hpTol','rough','だいたい')}</div><p class="note" style="margin:0">型の推定で、入れたHPにどれだけ幅を持たせるかです。「ぴったり」は±1%(%の切り捨て・四捨五入のずれ分)、「だいたい」は±3%。</p></div>
    <div class="optrow"><b>対戦の画面</b><div class="chips">${opt('wake',true,'画面を消さない')}${opt('wake',false,'ふつう')}</div></div>
    <div class="optrow"><b>押したときの振動</b><div class="chips">${opt('buzz',true,'あり')}${opt('buzz',false,'なし')}</div></div>
+   <div class="optrow"><b>保存の使用量</b><p class="note" style="margin:0" id="storageUse">${storageUse()}</p></div>
    <div class="optrow"><b>学習の状態</b><p class="note" style="margin:0">${learnState()}</p></div>
    ${(S.errLog||[]).length?`<div class="optrow"><b>最近のエラー</b><p class="note" style="margin:0">${S.errLog.slice().reverse().map(x=>esc(new Date(x.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' '+(x.v||'')+': '+x.m)).join('<br>')}</p><div class="chips"><button class="chip" data-act="errclear">消す</button></div></div>`:''}
    <div class="optrow"><b>使い方の案内</b><div class="chips"><button class="chip" data-act="guideagain">選出・対戦・ターンの結果の案内を、もう一度出す</button></div></div>
@@ -44,6 +49,8 @@ function show(){const h=location.hash.slice(1),v=VIEWS.includes(h)?h:(S.battle?'
   for(const a of $('tabs').querySelectorAll('a')){const on=a.getAttribute('href')==='#'+v;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
   // 対戦中は「対戦」のタブに印をつける
   const live=!!S.battle&&!S.battle.sample&&!S.battle.over;$('tabs').querySelector('a[href="#battle"]').classList.toggle('live',live);
-  if(v==='party')renderParty();if(v==='pick')renderPick();if(v==='battle')renderBattle();
+  // 描画で思わぬエラーが起きても白い画面にしない(エラーは記録して、戻す手段を出す)
+  try{if(v==='party')renderParty();if(v==='pick')renderPick();if(v==='battle')renderBattle();}
+  catch(e){console.error(e);try{onAppError({message:'画面の表示: '+(e&&e.message||e)});}catch(x){}const el=$('v-'+v);if(el)el.innerHTML=`<div class="empty"><h2>表示できませんでした</h2><p class="note">入力した内容は残っています。「1つ戻す」で直前の状態に戻すか、ほかのタブを開いてから戻ってください。</p><div class="row" style="justify-content:center"><button class="btn sm" data-act="undo">1つ戻す</button><button class="btn sm" data-act="reloadapp">読み込み直す</button></div></div>`;}
   keepAwake(v==='battle'&&!!S.battle);}
 function rerender(){save();show();}

@@ -19,7 +19,7 @@ addEventListener('online',()=>{if(D)showVersion();});addEventListener('offline',
 // 対戦の途中(両方にまだ動けるポケモンがいる)は切り替えない。終わってから、または別の画面に移ってから切り替える
 const inBattleNow=()=>{const B=S&&S.battle;return !!B&&!B.sample&&(location.hash==='#battle'||!location.hash)&&B.op.active!=null&&B.me.mons.some(m=>m.hp>0)&&B.op.mons.some(m=>m.hp>0);};
 const safeToReload=()=>!anyLayer()&&!inBattleNow()&&!(document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
-function applyUpdate(){try{sessionStorage.setItem('justUpdated','1');}catch(e){}location.reload();}
+function applyUpdate(){try{sessionStorage.setItem('justUpdated','1');}catch(e){}try{flushSave();}catch(e){}location.reload();}
 function applyPendingUpdate(){if(pendingUpdate&&safeToReload())applyUpdate();}
 function onNewVersion(){
   pendingUpdate=true;showVersion(false);

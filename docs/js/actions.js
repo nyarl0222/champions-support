@@ -1,3 +1,7 @@
+// 二度押しを防ぐ操作
+const ONCE_ACTS=new Set(['tsave','use','start','nextgame','bulkinline','bulkgo','recmemo','endgame','setres','flipres']);let LAST_TAP={act:null,at:0};
+// 消した相手の6匹の控え(「元に戻す」用)
+let OPP_UNDO=null;
 // 消した戦績の控え(「元に戻す」用)
 let REC_UNDO=null;
 // タップなどの操作
@@ -11,8 +15,13 @@ document.addEventListener('click',ev=>{
   const tp=$('tip');if(tp&&!ev.target.closest('#tip')&&!ev.target.closest('[data-act="term"]'))tp.remove();
   const el=ev.target.closest('[data-act]');if(!el)return;
   const act=el.dataset.act,i=+el.dataset.i,B=S.battle;
+  // 二度押し: 記録・行動の決定・対戦の開始などは、同じボタンを0.6秒のうちに2回押しても1回だけ(2回記録しない)
+  if(ONCE_ACTS.has(act)){const now=Date.now();if(LAST_TAP.act===act&&now-LAST_TAP.at<600)return;LAST_TAP={act,at:now};}
   if(act==='opp')openOppSlot(i);
-  else if(act==='oppclear'){S.opp6=Array(6).fill(null);S.sampleOpp=false;S.pick=null;S.pickAt=null;rerender();}
+  else if(act==='oppclear'){OPP_UNDO={opp6:S.opp6.slice(),sampleOpp:S.sampleOpp,pick:S.pick,pickAt:S.pickAt};S.opp6=Array(6).fill(null);S.sampleOpp=false;S.pick=null;S.pickAt=null;rerender();
+    if(OPP_UNDO.opp6.some(Boolean))toast('相手の6匹を消しました <button data-act="oppundo">元に戻す</button>',4000);}
+  else if(act==='oppundo'){if(OPP_UNDO){Object.assign(S,OPP_UNDO);OPP_UNDO=null;save();rerender();const t=$('toast');if(t)t.remove();}}
+  else if(act==='pickreset'){const r=pickResult();if(r){S.pick={sel:r.top.slice(),lead:r.lead,auto:true};save();rerender();toast('おすすめの選出に戻しました',2000);}}
   else if(act==='psel'){const p=S.pick;if(!p.sel.includes(i)&&p.sel.length>=3){toast('もう3匹選んでいます。入れ替えるときは、先に1匹外してください',2500);return;}p.auto=false;if(p.sel.includes(i))p.sel=p.sel.filter(x=>x!==i);else p.sel.push(i);if(!p.sel.includes(p.lead))p.lead=p.sel[0];buzz();rerender();}
   else if(act==='plead'){S.pick.lead=i;S.pick.auto=false;rerender();}
   else if(act==='start'){startBattle(false);S.hist=[];S.pickAt=null;save();location.hash='#battle';}
@@ -51,10 +60,17 @@ document.addEventListener('click',ev=>{
   else if(act==='cond'){pushHist('cond');const c=B[el.dataset.s].conds,k=el.dataset.k;const n=c[k]||0,mx=k==='spikes'?3:k==='toxicspikes'?2:1;if(n>=mx)delete c[k];else c[k]=n+1;rerender();}
   else if(act==='tr'){pushHist();B.trickroom=!B.trickroom;rerender();}
   else if(act==='nomega'){B.noMega=!B.noMega;rerender();}
-  else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:SMOOTH(),block:'start'});}}
+  else if(act==='panel'){S.ui=S.ui||{};S.ui.panel=el.dataset.k;save();if(LAST&&S.battle&&!S.battle.over)renderPanel();else renderBattle();if(el.dataset.scroll){const t=$('bctl');if(t)t.scrollIntoView({behavior:SMOOTH(),block:'start'});}}
   else if(act==='settings')openSettings();
   else if(act==='guidebattle'){S.guideBattle=true;save();rerender();}
   else if(act==='guideturn'){S.guideTurn=true;save();drawTurnForm();}
+  else if(act==='chatclear'){CHAT=[];try{sessionStorage.removeItem('chat');}catch(e){}X.mem={};const c=chatCtx();CHAT.push({a:X.help(c)});drawChat(X.defaultChips(c));}
+  else if(act==='reloadapp'){flushSave();location.reload();}
+  else if(act==='recopen')openRecord(el.dataset.id);
+  else if(act==='recmemo'){const r=(S.records||[]).find(x=>x.id===(formCtx&&formCtx.recId));if(r){r.memo=($('recMemo').value||'').slice(0,500);save();toast('メモを保存しました',1800);}}
+  else if(act==='recfilter'){REC_FILTER=el.dataset.v||null;REC_ALL=false;rerender();}
+  else if(act==='recall'){REC_ALL=!REC_ALL;rerender();}
+  else if(act==='exportcsv')exportRecordsCSV();
   else if(act==='errclear'){S.errLog=[];save();openSettings();}
   else if(act==='guideagain'){S.guideDone=false;S.guideBattle=false;S.guideTurn=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
   else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);}
@@ -63,8 +79,8 @@ document.addEventListener('click',ev=>{
     if(el.dataset.t==='tOA'&&el.dataset.v==='0'&&formCtx&&formCtx.first==='me'&&!formCtx.opAct){formCtx.opAct='__status';for(const b of document.querySelectorAll('#tActC [data-act="tact"]'))b.classList.toggle('on',b.dataset.v==='__status');}}
   else if(act==='bulk')openBulk();
   else if(act==='bulkgo')saveBulk();
-  else if(act==='bulkinline'){const r=bulkParse(($('bulkInline')||{}).value||'');if(!r.list.length){toast('ポケモンの名前を読み取れませんでした',2500);return;}
-    S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();rerender();buzz();scrollToPick();if(r.bad.length)toast(`読み取れなかった名前: ${esc(r.bad.join('、'))}`,3500);}
+  else if(act==='bulkinline'){const r=bulkParse(($('bulkInline')||{}).value||'');if(!r.list.length){toast('ポケモンの名前を読み取れませんでした'+(r.bad.length?`: ${esc(badText(r.bad))}`:''),4000);return;}
+    S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();rerender();buzz();scrollToPick();if(r.bad.length)toast(`読み取れなかった名前: ${esc(badText(r.bad))}`,4500);}
   else if(act==='opp6set'){const o=RECENT6[i];if(o){S.opp6=o.slice(0,6);S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}}
   else if(act==='guideok'){S.guideDone=true;rerender();}
   else if(act==='pedit'){PARTY_OPEN=PARTY_OPEN===i?null:i;renderParty();}

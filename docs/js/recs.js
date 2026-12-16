@@ -217,6 +217,7 @@ let TMR=0;
 function tickTimer(){
   const upd=()=>{for(const el of document.querySelectorAll('.tmr[data-since]')){const t0=+el.dataset.since;if(!t0){el.textContent='';continue;}
     const sec=Math.max(0,Math.floor((Date.now()-t0)/1000));if(sec>=3600){el.textContent='';continue;}el.textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;if(!el.classList.contains('all'))el.classList.toggle('long',sec>=60);}};
-  upd();if(!TMR)TMR=setInterval(()=>{if(document.hidden)return;upd();},1000);
+  // 数えるものがない(対戦の画面でない)ときは止める(電池のため)。画面を描き直すと、また動く
+  upd();if(!TMR)TMR=setInterval(()=>{if(document.hidden)return;if(!document.querySelector('.tmr[data-since]:not([data-since=""])')){clearInterval(TMR);TMR=0;return;}upd();},1000);
 }
 function stepper(side,k,v){return `<div class="stp"><span>${BO[k]}</span><button data-act="boost" data-s="${side}" data-k="${k}" data-d="-1" aria-label="${BO[k]}を下げる">−</button><b>${v>0?'+'+v:v}</b><button data-act="boost" data-s="${side}" data-k="${k}" data-d="1" aria-label="${BO[k]}を上げる">＋</button></div>`;}

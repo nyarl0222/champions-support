@@ -48,7 +48,9 @@ function makeRecord(B,result,auto){
     my:B.me.mons.map(m=>({s:S.team[m.slot].species,mega:m.mega?m.species:null,hp:r2(m.hp),out:!!m.seen})),
     op6:S.opp6.filter(Boolean),opLead:B.opLead||null,
     op:opShown(B).map(m=>({s:m.base||m.species,mega:m.mega?m.species:null,hp:r2(m.hp),moves:m.moves.slice(),item:m.item||null,ability:m.ability||null})),
-    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40),first:firstKO(B),pred:predScore(B)};
+    kos:B.op.mons.filter(m=>m.seen&&m.hp<=0).length,lost:B.me.mons.filter(m=>m.hp<=0).length,dec:(B.dec||[]).slice(-40),first:firstKO(B),pred:predScore(B),
+    // 対戦の時間(秒)と、流れ(あとで見返せるように、短い文で最後の60行)
+    dur:B.startAt?Math.round((Date.now()-B.startAt)/1000):null,log:(B.log||[]).slice(-60).map(e=>[e.t,String(e.s||'').slice(0,120)]),memo:(((S.records||[]).find(x=>x.id===B.recId))||{}).memo||''};
 }
 // 相手の予想が当たったか: 先発(いちばんありそうなもの)、選出(上位3匹のうち出てきた数)、行動(ターンごとの1位)
 function predScore(B){const pr=B.opPred;if(!pr)return B.predAct?{act:B.predAct}:null;const ix=B.op.mons.map((_,i)=>i);
@@ -74,11 +76,21 @@ function renderResult(B){
     <div class="hn">${RES_JA[res]||res}${w?'!':''}</div><p class="note" style="margin:4px 0 8px">${why}</p>
     <div class="note" style="margin:0 0 4px">自分</div><div class="chips">${mine}</div>
     <div class="note" style="margin:8px 0 4px">相手</div><div class="chips">${ops}</div>
+    ${resultExtras(B,r)}
     <p class="note" style="margin:10px 0 0">${r?'この対戦を戦績に記録しました。':'この対戦は記録していません。'}</p>
     <div class="ha"><button class="btn pri big" data-act="nextgame">次の対戦へ</button></div>
     <div class="row" style="margin-top:8px">${res!=='draw'?`<button class="btn sm" data-act="flipres">${w?'負け':'勝ち'}に直す</button>`:`<button class="btn sm" data-act="setres" data-v="win">勝ちにする</button><button class="btn sm" data-act="setres" data-v="lose">負けにする</button>`}
     <button class="btn sm" data-act="undo" ${(S.hist||[]).length?'':'disabled'}>1つ戻す</button>${r?'<button class="btn sm" data-act="delrec">記録を消す</button>':'<button class="btn sm" data-act="saverec">記録する</button>'}</div></div>${reviewBox(B)}${recordsBox()}`;
 }
+// 対戦の結果の画面に足すもの: 時間・倒した/倒された順・相手の予想の当たり・前にも当たった相手
+const durTxt=s=>s==null?'':s>=60?`${Math.floor(s/60)}分${s%60?String(s%60).padStart(2,'0')+'秒':''}`:`${s}秒`;
+function resultExtras(B,r){const L=[];
+  if(B.startAt)L.push(`対戦の時間: ${durTxt(Math.round((Date.now()-B.startAt)/1000))}`);
+  const ko=(B.log||[]).filter(e=>/たおした|たおされた/.test(e.s||'')).map(e=>`ターン${e.t}: ${String(e.s).slice(0,80)}`).slice(0,8);
+  const ps=predScore(B);if(ps){const a=[];if(ps.lead!=null)a.push(`先発 ${ps.lead?'当たり':'はずれ'}`);if(ps.act&&ps.act[1])a.push(`行動 ${ps.act[0]}/${ps.act[1]}ターン`);if(a.length)L.push('相手の予想: '+a.join('・'));}
+  const same=(S.records||[]).filter(x=>x.id!==(r&&r.id)&&x.op6&&S.opp6.filter(Boolean).filter(s=>x.op6.includes(s)).length>=5);
+  if(same.length){const w=same.filter(x=>x.result==='win').length;L.push(`ほぼ同じ相手の6匹と前にも ${same.length}回 当たっています(${w}勝${same.length-w}敗)`);}
+  return (L.length?`<p class="note" style="margin:8px 0 0">${L.map(esc).join('<br>')}</p>`:'')+(ko.length?`<details class="info" style="margin-top:6px"><summary>倒した・倒された順</summary><p class="note" style="margin:4px 0 0">${ko.map(esc).join('<br>')}</p></details>`:'');}
 // 振り返り: この対戦で、おすすめ1位と違う行動をしたターン
 function reviewBox(B){
   const dec=(B.dec||[]).filter(d=>!d.forced||d.rank>1);if(!dec.length)return '';
@@ -99,22 +111,51 @@ function recordsBox(){
   if(!R.length)return `<div class="box"><h3>戦績</h3><p class="note">対戦が終わると(どちらかの3匹がすべて倒れたら)、ここに自動で記録されます。降参・時間切れのときは、対戦画面の「終える」から記録できます。</p></div>`;
   const W=x=>x.filter(r=>r.result==='win').length,n=R.length,w=W(R),last=R.slice(-20);
   const agg=keyFn=>{const m={};for(const r of R)for(const k of new Set(keyFn(r).filter(Boolean))){m[k]=m[k]||{n:0,w:0};m[k].n++;if(r.result==='win')m[k].w++;}return Object.entries(m).map(([k,v])=>({k,n:v.n,r:v.w/v.n}));};
-  const tbl=(title,rows)=>rows.length?`<h4>${title}</h4>${rows.map(x=>`<div class="thr"><span>${esc(nm(x.k))}</span><b>${pctTxt(x.r)} <small class="note" style="margin:0">${x.n}戦</small></b></div>`).join('')}`:'';
+  const tbl=(title,rows,fl)=>rows.length?`<h4>${title}</h4>${rows.map(x=>`<div class="thr"><span>${fl?`<button class="tl" data-act="recfilter" data-v="${esc(x.k)}">${esc(nm(x.k))}</button>`:esc(nm(x.k))}</span><b>${pctTxt(x.r)} <small class="note" style="margin:0">${x.n}戦</small></b></div>`).join('')}`:'';
   const mine=agg(r=>r.my.map(x=>x.s)).sort((a,b)=>b.n-a.n);
   const lead=agg(r=>[r.my[0]&&r.my[0].s]).sort((a,b)=>b.n-a.n);
   const tough=agg(r=>r.op.map(x=>x.s)).filter(x=>x.n>=3).sort((a,b)=>a.r-b.r).slice(0,6);
   const dec=R.flatMap(r=>r.dec||[]).filter(d=>!d.forced),follow=dec.length?dec.filter(d=>d.rank===1).length/dec.length:null;
   const rate=w/n,bar=`<div class="meter" style="position:relative;height:12px;margin:6px 0 2px"><i style="width:${(rate*100).toFixed(0)}%;background:${rate>=GOAL?'var(--ok)':'var(--acc)'}"></i><span style="position:absolute;left:${GOAL*100}%;top:-3px;bottom:-3px;border-left:2px dashed var(--ink)"></span></div>`;
-  const recent=all.slice(-10).reverse().map(r=>`<div class="obs"><span><b>${RES_JA[r.result]||r.result}</b> ${esc(r.my.map(x=>nm(x.s)).join('・'))} vs ${esc(r.op.map(x=>nm(x.s)).join('・')||'-')} <small class="note" style="margin:0">${r.turns}ターン ・ ${esc(new Date(r.at).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'}))}</small></span><button class="btn sm" data-act="delrecid" data-id="${esc(r.id)}" aria-label="この記録を消す">消す</button></div>`).join('');
+  const flt=REC_FILTER?all.filter(r=>(r.op||[]).some(x=>x.s===REC_FILTER)||(r.op6||[]).includes(REC_FILTER)):all;
+  const recent=flt.slice(-(REC_ALL?200:10)).reverse().map(r=>`<div class="obs"><button class="recrow" data-act="recopen" data-id="${esc(r.id)}"><b>${RES_JA[r.result]||r.result}</b> ${esc(r.my.map(x=>nm(x.s)).join('・'))} vs ${esc(r.op.map(x=>nm(x.s)).join('・')||'-')} <small class="note" style="margin:0">${r.turns}ターン${r.dur?' ・ '+durTxt(r.dur):''} ・ ${esc(new Date(r.at).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'}))}${r.memo?' ・ メモあり':''}</small></button><button class="btn sm" data-act="delrecid" data-id="${esc(r.id)}" aria-label="この記録を消す">消す</button></div>`).join('');
   return `<div class="box"><h3>戦績</h3>
     <div class="row" style="justify-content:space-between"><b style="font-size:22px">${pctTxt(rate)}</b><span class="note" style="margin:0">${n}戦 ${w}勝${n-w}敗 ・ 目標 ${pctTxt(GOAL)}${(()=>{let k=0;const e=R[R.length-1].result;for(let i=R.length-1;i>=0&&R[i].result===e;i--)k++;return k>=2?` ・ いま${k}${e==='win'?'連勝':'連敗'}`:'';})()}</span></div>${bar}
     <p class="note" style="margin:4px 0">最近${last.length}戦: ${pctTxt(W(last)/last.length)}${follow!=null?` ・ おすすめ1位を選んだ割合 ${pctTxt(follow)}(${dec.length}回)`:''}</p>
-    ${tbl('先発ごとの勝率',lead)}${tbl('選出したポケモンごとの勝率',mine)}${tbl('相手が出してきたポケモン(勝率が低い順・3戦以上)',tough)}
+    ${tbl('先発ごとの勝率',lead)}${tbl('選出したポケモンごとの勝率',mine)}${tbl('相手が出してきたポケモン(勝率が低い順・3戦以上。押すと、その対戦だけ出す)',tough,true)}${tbl('相手の先発ごとの勝率(2戦以上)',agg(r=>[r.opLead]).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n).slice(0,6))}${tbl('メガシンカしたポケモンごとの勝率',agg(r=>r.my.filter(x=>x.mega).map(x=>x.s)).sort((a,b)=>b.n-a.n))}${trioBox(R)}${tbl('相手の6匹にいたポケモン(勝率が低い順・3戦以上)',agg(r=>r.op6||[]).filter(x=>x.n>=3).sort((a,b)=>a.r-b.r).slice(0,6),true)}${recStats(R)}
     ${rangeLine(n,w)}${trendBox(R)}${backupNote()}${recDetails(R,tough)}
-    <h4>最近の対戦</h4>${recent}
-    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="exportrec">記録を書き出す</button><button class="btn sm" data-act="exportrecgh">夜の分析用に書き出す</button><button class="btn sm" data-act="importrec">取り込む</button><button class="btn sm" data-act="clearrec">全部消す</button></div>
+    <h4>最近の対戦${REC_FILTER?`(${esc(nm(REC_FILTER))}と当たった対戦)`:''}</h4>${REC_FILTER?`<div class="chips"><button class="chip" data-act="recfilter" data-v="">絞り込みをやめる</button></div>`:''}${recent}${flt.length>10?`<div class="chips"><button class="chip" data-act="recall">${REC_ALL?'10件だけ出す':`全部出す(${flt.length}件)`}</button></div>`:''}
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-act="exportrec">記録を書き出す</button><button class="btn sm" data-act="exportrecgh">夜の分析用に書き出す</button><button class="btn sm" data-act="exportcsv">表計算用(CSV)</button><button class="btn sm" data-act="importrec">取り込む</button><button class="btn sm" data-act="clearrec">全部消す</button></div>
     <p class="note">記録はこの端末にだけ保存されます。「書き出す」でコピーしたものを貼れば、Claude と一緒に分析できます。「夜の分析用に書き出す」でダウンロードしたファイルを GitHub の pipeline/records に置くと、実際に当たった相手で、夜の自己対戦・パーティの分析・選出の学習をします。「取り込む」で、ほかの端末で書き出した記録をまとめられます。</p></div>`;
 }
+// 戦績のこまかい数字: 直近の並び・平均ターン数・平均時間・おすすめどおりに選んだ対戦の勝率
+let REC_FILTER=null,REC_ALL=false;
+function recStats(R){const L=[],avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null,win=R.filter(r=>r.result==='win'),lose=R.filter(r=>r.result==='lose');
+  L.push(`<div class="thr"><span>直近の勝ち負け(右が新しい)</span><b style="letter-spacing:1px">${R.slice(-15).map(r=>r.result==='win'?'○':'●').join('')}</b></div>`);
+  const tw=avg(win.map(r=>r.turns)),tl=avg(lose.map(r=>r.turns));if(tw!=null||tl!=null)L.push(`<div class="thr"><span>平均のターン数</span><b>勝ち ${tw!=null?tw.toFixed(1):'-'} ・ 負け ${tl!=null?tl.toFixed(1):'-'}</b></div>`);
+  const d=R.map(r=>r.dur).filter(x=>x>0);if(d.length)L.push(`<div class="thr"><span>平均の対戦時間</span><b>${durTxt(Math.round(avg(d)))} <small class="note" style="margin:0">${d.length}戦</small></b></div>`);
+  const fol=R.filter(r=>(r.dec||[]).filter(x=>!x.forced).length>=3),all1=fol.filter(r=>(r.dec||[]).filter(x=>!x.forced).every(x=>x.rank===1)),oth=fol.filter(r=>!all1.includes(r));
+  if(all1.length>=3&&oth.length>=3)L.push(`<div class="thr"><span>おすすめ1位だけを選んだ対戦 / そうでない対戦</span><b>${pctTxt(all1.filter(r=>r.result==='win').length/all1.length)} / ${pctTxt(oth.filter(r=>r.result==='win').length/oth.length)}</b></div>`);
+  return `<h4>こまかい数字</h4>${L.join('')}`;}
+// 選出(3匹の組)ごとの勝率(2戦以上)
+function trioBox(R){const m={};for(const r of R){const k=r.my.map(x=>x.s).slice().sort().join(',');if(r.my.length!==3)continue;m[k]=m[k]||{n:0,w:0,lead:{}};m[k].n++;if(r.result==='win')m[k].w++;}
+  const L=Object.entries(m).filter(([,v])=>v.n>=2).sort((a,b)=>b[1].n-a[1].n).slice(0,6);if(!L.length)return '';
+  return `<h4>選出(3匹の組)ごとの勝率</h4>${L.map(([k,v])=>`<div class="thr"><span>${esc(k.split(',').map(nm).join('・'))}</span><b>${pctTxt(v.w/v.n)} <small class="note" style="margin:0">${v.n}戦</small></b></div>`).join('')}`;}
+// 1つの対戦の記録を開く(選出・相手・時間・予想の当たり・メモ・流れ)
+function openRecord(id){const r=(S.records||[]).find(x=>x.id===id);if(!r)return;formKind='rec';formCtx={recId:id};$('fmT').textContent=`${RES_JA[r.result]||r.result} ・ ${new Date(r.at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}`;
+  const ps=r.pred||{},line=(a,b)=>`<div class="thr"><span>${a}</span><b>${b}</b></div>`;
+  $('fmB').innerHTML=`<div class="frm">${line('自分の選出',esc(r.my.map(x=>nm(x.s)+(x.mega?'(メガ)':'')+(x.hp<=0?' ✕':'')).join('・')))}${line('相手',esc(r.op.map(x=>nm(x.s)+(x.hp<=0?' ✕':'')).join('・')||'-'))}${r.op6&&r.op6.length?line('相手の6匹',esc(r.op6.map(nm).join('・'))):''}
+    ${line('ターン数',r.turns)}${r.dur?line('時間',durTxt(r.dur)):''}${ps.lead!=null?line('相手の先発の予想',ps.lead?'当たり':'はずれ'):''}${ps.act&&ps.act[1]?line('相手の行動の予想',`${ps.act[0]}/${ps.act[1]}ターン`):''}
+    ${(r.dec||[]).length?line('おすすめ1位を選んだターン',`${r.dec.filter(d=>d.rank===1).length}/${r.dec.length}`):''}
+    <label class="note" style="display:block;margin-top:10px">メモ(相手の特徴・反省など)<textarea id="recMemo" rows="3" style="width:100%;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px;font:inherit">${esc(r.memo||'')}</textarea></label>
+    <div class="row" style="margin-top:6px"><button class="btn pri sm" data-act="recmemo">メモを保存</button></div>
+    ${(r.log||[]).length?`<details class="info" style="margin-top:10px"><summary>この対戦の流れ</summary><p class="note" style="margin:4px 0 0">${r.log.map(([t,s])=>`ターン${t}: ${esc(s)}`).join('<br>')}</p></details>`:'<p class="note">この記録には流れが残っていません(このアプリの前の版の記録)。</p>'}</div>`;
+  openLayer('form');}
+// 表計算用に書き出す(1行1対戦)
+function exportRecordsCSV(){const q=v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`;
+  const rows=[['日時','結果','ターン数','時間(秒)','自分の選出','相手','相手の6匹','相手の先発','メモ']].concat((S.records||[]).map(r=>[r.at,RES_JA[r.result]||r.result,r.turns,r.dur||'',r.my.map(x=>nm(x.s)).join('・'),r.op.map(x=>nm(x.s)).join('・'),(r.op6||[]).map(nm).join('・'),r.opLead?nm(r.opLead):'',r.memo||'']));
+  const txt='\ufeff'+rows.map(x=>x.map(q).join(',')).join('\n');
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/csv'}));a.download='champions-records.csv';document.body.appendChild(a);a.click();a.remove();toast('戦績を表計算用(CSV)で書き出しました',3000);}catch(e){toast('書き出せませんでした',2500);}}
 // 勝率の幅: 戦数が少ないうちは勝率が大きくぶれるので、95%の幅と、目標以上の見込み(一様な事前分布のベータ分布)
 function rangeLine(n,w){
   if(n<3)return '';

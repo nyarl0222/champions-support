@@ -40,7 +40,9 @@ const kopen=(k,dflt)=>(KEEP.has(k)||(dflt&&!KEEP.has('-'+k)))?'open':'';
 
 // ---------- 読み込み(進み具合を表示) ----------
 async function getJSON(url,label){
-  const r=await fetch(url);if(!r.ok)throw new Error(url+' '+r.status);
+  // 通信が一時的に切れたときのために、1回だけやり直す
+  let r;try{r=await fetch(url);}catch(e){await new Promise(z=>setTimeout(z,1500));r=await fetch(url);}
+  if(!r.ok){await new Promise(z=>setTimeout(z,1500));r=await fetch(url);}if(!r.ok)throw new Error(url+' '+r.status);
   const rd=r.body&&r.body.getReader?r.body.getReader():null;
   if(!rd)return r.json();
   const parts=[];let n=0;
@@ -114,9 +116,16 @@ const spTotal=t=>STATS.reduce((a,k)=>a+((t.sp||{})[k]||0),0);
 
 // ---------- 保存 ----------
 // 保存。端末の保存場所がいっぱいのときは、「1つ戻す」の控えを減らしてもう一度試し、それでもだめなら1回だけ知らせる
-let SAVE_WARNED=false;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true;}catch(e){}
+let SAVE_WARNED=false,SAVE_T=null;
+// 押すたびに保存すると重い(戦績・「1つ戻す」の控えが多いと1回数十ミリ秒)ので、0.4秒まとめて保存する。
+// 画面を閉じる・裏に回る・読み込み直す前は、すぐに保存する(flushSave)
+function save(){if(SAVE_T)clearTimeout(SAVE_T);SAVE_T=setTimeout(saveNow,400);return true;}
+function flushSave(){if(SAVE_T){clearTimeout(SAVE_T);SAVE_T=null;saveNow();}}
+try{addEventListener('pagehide',flushSave);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave();});addEventListener('beforeunload',flushSave);}catch(e){}
+function saveNow(){SAVE_T=null;try{localStorage.setItem(KEY,JSON.stringify(S));return true;}catch(e){}
   try{if(S&&S.hist&&S.hist.length>3){S.hist=S.hist.slice(-3);localStorage.setItem(KEY,JSON.stringify(S));return true;}}catch(e){}
+  // まだ入らないとき: 古い記録(最新50件より前)の対戦の流れだけを消す(勝ち負け・選出・メモは残す)
+  try{const R=S&&S.records;if(R&&R.length>50){let cut=0;R.slice(0,-50).forEach(r=>{if(r.log){delete r.log;cut++;}});if(cut){localStorage.setItem(KEY,JSON.stringify(S));if(typeof toast==='function')toast(`保存場所が足りないため、古い記録${cut}件の対戦の流れを消しました(勝ち負けとメモは残っています)`,5000);return true;}}}catch(e){}
   if(!SAVE_WARNED&&typeof toast==='function'){SAVE_WARNED=true;try{toast('端末に保存できませんでした(保存場所がいっぱいかもしれません)。戦績の書き出しで控えをとってください',6000);}catch(e){}}
   return false;}
 function sampleTeam(){return D.sampleTeam.map(t=>{const m=megasOf(t.species).find(k=>D.species[k].stone===t.item)||null;return{species:t.species,ability:t.ability,moves:t.moves.slice(0,4),mega:m,item:t.item||null,nature:t.nature||'serious',sp:Object.assign({},t.sp)};});}
@@ -127,5 +136,8 @@ function migrate(s){
   if(s.battle)for(const m of s.battle.op.mons){m.obs=m.obs||[];m.item=m.item||null;}
   return s;
 }
-function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.team&&s.team.length===6)return migrate(s);}catch(e){}return null;}
+// 保存したデータが壊れて読めないときは、消さずに別の名前で控えを残す(上書きで戦績が消えないように)
+let LOAD_BROKEN=false;
+function load(){let raw=null;try{raw=localStorage.getItem(KEY);const s=JSON.parse(raw||'null');if(s&&s.team&&s.team.length===6)return migrate(s);}catch(e){
+    if(raw){LOAD_BROKEN=true;try{localStorage.setItem(KEY+'_broken_'+Date.now(),raw);}catch(x){}}}return null;}
 const freshMon=(species,extra)=>Object.assign({species,base:species,hp:1,status:null,boosts:{},vol:[],turns_in:1,last_move:null,seen:false,mega:false,moves:[],ability:null,item:null,obs:[]},extra||{});

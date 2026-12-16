@@ -200,6 +200,26 @@ def main():
             assert n >= 1, "記録が残らない"
         step("対戦の記録", finish)
 
+        def rec_open():
+            # 記録を開いて、メモを残せる
+            pg.locator('[data-act="recopen"]').first.click()
+            pg.wait_for_timeout(500)
+            pg.fill("#recMemo", "テストのメモ")
+            pg.locator('[data-act="recmemo"]').click()
+            pg.wait_for_timeout(300)
+            assert pg.evaluate("() => (__app.S.records || []).some(r => r.memo === 'テストのメモ')"), "記録にメモが残らない"
+            pg.locator('[data-act="fclose"]').first.click()
+            pg.wait_for_timeout(300)
+        step("記録を開いてメモ", rec_open)
+
+        def chat_calc():
+            # AIに聞く: ダメージ・素早さくらべ・パーティの弱点
+            r = pg.evaluate("() => { const t = q => { const a = X.answer(q, chatCtx()); const d = document.createElement('div'); d.innerHTML = a.html || ''; return d.textContent; }; return [t('ガブリアスのじしんでサーフゴーは何%?'), t('ガブリアスとサーフゴーどっちが速い?'), t('このパーティの弱点は?')]; }")
+            assert "%" in r[0] and "→" in r[0], "ダメージを答えられない: " + r[0][:60]
+            assert "最速" in r[1], "素早さくらべを答えられない: " + r[1][:60]
+            assert "抜群" in r[2] or "ありません" in r[2], "パーティの弱点を答えられない: " + r[2][:60]
+        step("AIに聞く(計算)", chat_calc)
+
         def rec_undo():
             # 戦績を消しても、すぐなら「元に戻す」で戻せる
             n0 = pg.evaluate("() => (__app.S.records || []).length")
