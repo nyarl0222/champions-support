@@ -10,7 +10,7 @@ const HPK={lifeorb:'いのちのたま',recoil:'反動',drain:'吸収',rockyhelm
   leftovers:'たべのこし',blacksludge:'くろいヘドロ',grassyterrain:'グラスフィールド',sandstorm:'すなあらし',psn:'どく',tox:'もうどく',brn:'やけど',leechseed:'やどりぎ',leechseedgain:'やどりぎで回復',curse:'のろい',
   partiallytrapped:'バインド',liquidooze:'ヘドロえき',saltcure:'しおづけ',aquaring:'アクアリング',ingrain:'ねをはる',poisonheal:'ポイズンヒール',sitrusberry:'オボンのみ',oranberry:'オレンのみ',hazards:'設置技',regenerator:'さいせいりょく',
   stealthrock:'ステルスロック',spikes:'まきびし',innardsout:'とびだすなかみ',aftermath:'ゆうばく',spikyshield:'ニードルガード',perishsong:'ほろびのうた',
-  dryskin:'かんそうはだ',solarpower:'サンパワー',raindish:'あめうけざら',icebody:'アイスボディ'};
+  wish:'ねがいごと',confusion:'こんらんの自傷',dryskin:'かんそうはだ',solarpower:'サンパワー',raindish:'あめうけざら',icebody:'アイスボディ'};
 const hpkName=k=>HPK[k]||(D.moves[k]?mvn(k):D.abilityJa[k]?abName(k):k);
 const HEAL_BERRIES=new Set(['sitrusberry','oranberry']);
 function opMaxEst(m){const rep=oppRepSet(m,inferOf(m))||CF.stdSet(m.species);return K.maxHP(m.species,(rep.sp||{}).hp||0);}
@@ -29,27 +29,77 @@ function hitsOf(c,side,m,mid){const v=c[side==='me'?'myHits':'opHits'];if(v)retu
   const mh=K.multiHit(mid,{species:m.species,ability:knownAbility(side,m)});return !mh?1:mh.skill?mh.max:mh.max===5&&mh.probs[2]?3:mh.max;}
 // さいきのいのりで復活させるポケモン(結果の画面で選んだもの。たおれた味方が1匹だけなら、それ)
 function reviveIdx(c,side){const L=S.battle[side].mons.map((m,i)=>m.hp<=0&&(side==='me'||m.seen)?i:-1).filter(i=>i>=0),v=(c.revive||{})[side];return v!=null&&L.includes(v)?v:L.length===1?L[0]:null;}
+// 行動を決めたあとの、自分の今の姿(メガシンカは、もう入っている。「メガシンカしない」にしたターンは、しないまま)
+const nowSpec=m=>slotSpec(S.team[m.slot],m);
 // みがわりに当たった攻撃のダメージ(みがわりを出している側の最大HPに対する割合 [小さいとき, 大きいとき])。on: みがわりの側、L: 相手の計算用の姿
 function subDmg(on,mid,L){
   try{const me=myActive(),op=oppActive(),f=fieldNow(),inf=inferOf(op);
-    if(on==='op'){const r=K.rangeVsOpp(myFormSpec(me),L,mid,f,inf,bpFor('me',me,mid,null));return r?[r.lo/100,r.hi/100]:null;}
-    const r=K.rangeFromOpp(L,myFormSpec(me),mid,f,inf,bpFor('op',op,mid,null)),mx=hpMx('me',me);return r?[r[0]/mx,r[1]/mx]:null;}catch(e){return null;}}
+    if(on==='op'){const r=K.rangeVsOpp(nowSpec(me),L,mid,f,inf,bpFor('me',me,mid,null));return r?[r.lo/100,r.hi/100]:null;}
+    const r=K.rangeFromOpp(L,nowSpec(me),mid,f,inf,bpFor('op',op,mid,null)),mx=hpMx('me',me);return r?[r[0]/mx,r[1]/mx]:null;}catch(e){return null;}}
 // みがわりが消えたか: 結果の画面で選んだもの。選んでいなければ、ダメージの小さいときでも みがわりのHP(最大HPの1/4)を超えるなら「消えた」
 function subBreaks(c,on,mid,r){const v=(c.subBroke||{})[on];if(v!=null)return v;const m=on==='op'?oppActive():myActive();return !!(r&&m&&r[0]>=(m.subHP||0.25)-1e-9);}
 // 運で起きる特性: 攻撃した側(side)・受けた側で、起きたら押してもらうもの。[{key, ab, owner: 特性の持ち主, on: 影響を受ける側, st|vol, label}]
 // (自分の攻撃で、相手の ほのおのからだ などを受けるのは、前からある「tabst」のボタン)
 function abLuck(side,m,mid,foe){
   const mv=D.moves[mid],out=[];if(!mv||mv.cat==='Status'||!foe||!m)return out;
-  const fs=side==='me'?'op':'me',con=RU.contact(side,m,mid),U=side==='me'?'自分':'相手',F=side==='me'?'相手':'自分',cand=(s,x)=>{const k=knownAbility(s,x);return k?[k]:[...new Set(sp(x.species).ab)];};
+  const fs=side==='me'?'op':'me',con=RU.contact(side,m,mid),U=side==='me'?'自分':'相手',F=side==='me'?'相手':'自分',cand=(s,x)=>{const k=sureAbility(s,x);return k?[k]:[...new Set(sp(x.species).ab)];};
   for(const a of cand(fs,foe)){
     if(con&&side==='op'&&CONTACT_ST[a]&&!RU.statusBlocked(CONTACT_ST[a],side,m,null,S.battle))out.push({key:side+':'+a,ab:a,owner:'foe',on:'user',st:CONTACT_ST[a],label:`自分の${abName(a)}で 相手が${ST[CONTACT_ST[a]]}`});
     if(a==='cursedbody'&&!(m.vol||[]).includes('disable'))out.push({key:side+':'+a,ab:a,owner:'foe',on:'user',vol:'disable',label:`${F}の${abName(a)}で ${U}の${mvn(mid)}が かなしばり`});}
   for(const a of cand(side,m))if(con&&a==='poisontouch'&&!RU.statusBlocked('psn',fs,foe,null,S.battle))out.push({key:side+':'+a,ab:a,owner:'user',on:'foe',st:'psn',label:`${U}の${abName(a)}で ${F}が どく`});
   return out;
 }
+// ふいうち・かみなりのまえばが失敗したか: 相手がもう動いたあと・相手が交代した・相手の技が変化技(相手が何を選んだか分からないときは false)
+function suckerFails(c,side,order){
+  const foe=side==='me'?'op':'me',mid=foe==='me'?(c.myKind==='move'?c.myMove:null):(c.opAct&&!c.opAct.startsWith('__')?c.opAct:null);
+  if(foe==='me'?c.myKind==='switch':c.opAct==='__switch')return true;
+  if(!mid)return false;if(order[1]===side&&!(foe==='me'&&c.myNoAct))return true;
+  return (D.moves[mid]||{}).cat==='Status'&&mid!=='mefirst';
+}
+// 技が当たったとしたときのダメージの見込み(HPの実数 [小さいとき, 大きいとき])。分からなければ null。side: 技を受けた側、T: 受けたポケモンの流れ
+// 技を受けるときの状態で計算したダメージの幅 [相手: HPの実数(見込みの最大HPで), 自分: HP]。先に動いた側の技で変わった能力・姿・タイプ・持ち物・天気なども入れる
+// (インファイトのあとに受ける技は ぼうぎょ-1 で、ギルガルドが攻撃したあとに当てる技は ブレードフォルムで)。T: dryTurn の R.T の片側(T.ob: そのときの記録)
+function rangeAt(c,side,T){
+  const o=T&&T.ob,B=S.battle,m=o?B.op.mons[o.opIdx]:null;if(!m)return null;
+  const L=c.mega&&m===oppActive()?oppAfterForm(c):oppSpecLite(m);
+  Object.assign(L,{species:o.opSpecies,boosts:o.opBoosts,status:o.opStatus,proteanUsed:!!o.opProteanUsed,flashFire:!!o.opFlashFire,disguiseBroken:!!o.opBusted||undefined,
+    glaiveRush:undefined,charged:undefined}); // (ブレイブチャージのあと・じゅうでん中の攻撃は記録しないので、記録があれば もう解けている)
+  if(o.opTypes)L.types=o.opTypes;if(o.opAbility)L.abilityNow=o.opAbility;if(o.opItem==='_none'){L.item=null;L.itemGone=true;}
+  if(side==='op'){L.hp=Math.min(1,T.before/T.mx);const g=K.rangeVsOpp(o.me,L,o.move,o.field,inferOf(m),o.bp||null);return g?[g.lo/100*T.mx,g.hi/100*T.mx]:null;}
+  L.hp=o.opHP;const g=K.rangeFromOpp(L,o.me,o.move,o.field,inferOf(m),o.bp||null);return g?[g[0],g[1]]:null;
+}
+function hitEst(c,side,T){
+  const ob=T.ob,key=side+(c.mega||'')+(c.opAct||'')+T.idx+(c.first||'')+(ob?JSON.stringify([ob.opIdx,ob.opSpecies,ob.opBoosts,ob.opStatus,ob.opTypes,ob.opItem,ob.opAbility,ob.me.species,ob.me.boosts,ob.me.item,ob.me.ability,ob.me.types,ob.me.status,ob.field,ob.bp,T.before>=T.mx-0.5]):'');c.estC=c.estC||{};if(key in c.estC)return c.estC[key];let r=null;
+  try{const B=S.battle,m=B[side].mons[T.idx],op=oppActive(),me=myActive(),f=fieldNow();
+    if(ob)r=rangeAt(c,side,T);
+    if(r);else if(side==='op'){const g=K.rangeVsOpp(nowSpec(me),m===op?oppAfterForm(c):oppSpecLite(m),c.myMove,f,inferOf(m),bpFor('me',me,c.myMove,null));if(g)r=[g.lo/100*T.mx,g.hi/100*T.mx];}
+    else{const g=K.rangeFromOpp(oppAfterForm(c),m===me?nowSpec(m):slotSpec(S.team[m.slot],m),c.opAct,f,inferOf(op),bpFor('op',op,c.opAct,null));if(g)r=[g[0],g[1]];}}catch(e){r=null;}
+  // 受けたダメージで決まる技(カウンター・ミラーコート など)は、計算では0になるだけなので「分からない」にする
+  if(r&&r[1]<=0&&!((D.moves[side==='op'?c.myMove:c.opAct]||{}).bp>0))r=null;
+  // へんげんじざい・リベロで、先に動いてタイプが変わっているとき: 変わったあとのタイプで効くかどうかを見る
+  if(r&&r[1]<=0){const first=c.first===side,m=S.battle[side].mons[T.idx],mv=side==='me'?c.myMove:c.opAct,ab=m&&knownAbility(side,m);if(first&&(ab==='protean'||ab==='libero')&&!m.proteanUsed&&mv&&D.moves[mv])r=null;}
+  return c.estC[key]=r;
+}
+// 終わりのHPが「当たっていない」ときとも合うとき(じこさいせい・たべのこし・吸収などで戻る、どくなどで どちらにしても倒れる): 当たったとみなすか。
+// 追加効果・急所・とんぼがえりの交代先を押してあれば当たっている。守る技・効かないタイプや特性・見込みのダメージと合わない → 当たっていない。
+// c.hitSel: 画面で選んだもの(true: 当たった / false: 当たっていない)。HPの欄にまだ触っていなければ null(はっきりしない)
+function hitGuess(c,side,T,s){
+  const mine=side==='op',mid=mine?c.myMove:c.opAct,mv=D.moves[mid],dm=mine?c.opAct:c.myMove;if(!mv)return null;
+  const sel=(c.hitSel||{})[side];if(sel!=null)return sel;
+  if((mid==='suckerpunch'||mid==='thunderclap')&&suckerFails(c,mine?'me':'op',c.first==='op'?['op','me']:['me','op']))return false;
+  if((mine?c.myCh:c.opCh).length||(mine?c.myCrit:c.opCrit)||(mine?c.itemTip:false)||(RU.fx(mid).pivot&&(mine?c.myPivotTo:c.swTo)!=null&&mv.cat!=='Status'))return true;
+  if(dm&&RU.isProtect(dm)&&dm!=='endure'&&!(mine?c.opMiss:c.myMiss)&&(mv.flags||[]).includes('protect'))return false;
+  const at=mine?myActive():oppActive(),as=mine?'me':'op',tm=S.battle[side].mons[T.idx];
+  // 溜めるターン・失敗すると決まっている技(でんきを失った でんこうそうげき など)
+  if(at&&(mine?c.charged:RU.needsCharge(mid,as,at,S.battle)))return false;
+  if(at&&!RU.check(mid,as,Object.assign({},at,{lock:null,recharge:false,vol:[],turns_in:Math.max(1,(at.turns_in||1)-1)}),tm,S.battle).ok)return false;
+  // 倒れたなら、見込みのダメージはいくら大きくてもよい
+  const e=hitEst(c,side,T);if(!e)return null;if(e[1]<=0)return false;
+  return s.lo<=0||e[0]<=T.before-s.lo+T.mx*0.011?((c.touched||{})[side]?true:null):false;
+}
 // 1ターンをたどる。A: 技を受けた直後のHP({v}/'probe'(仮に当たったことにする)/null(当たっていない))
 function simTurn(c,A){
-  const B=S.battle,R={T:{},obs:[],myRes:{},opRes:{},forcedMe:false,hitMe:false,hitOp:false};
+  const B=S.battle,R={exit:{},T:{},obs:[],myRes:{},opRes:{},forcedMe:false,hitMe:false,hitOp:false};
   // ターンの結果を入れている最中(天気などの続くターンの数え方に使う)
   B.resolving=true;try{return simTurn0(c,A,B,R);}finally{B.resolving=false;}
 }
@@ -58,7 +108,6 @@ function simTurn0(c,A,B,R){
   const opMove=c.opAct&&!c.opAct.startsWith('__')?c.opAct:null,myMove=c.myKind==='move'?c.myMove:null,myAct=!!myMove&&!c.myNoAct;
   // 素早さの記録: 優先度(はやてのつばさ・いたずらごころなども入れる)が同じで、せんせいのツメ・クイックドロウで先に動いたかもしれないときは取らない
   const qc=(side,m)=>{const it=side==='me'?myItem(m):(m.itemGone?null:m.item);return it==='quickclaw'||knownAbility(side,m)==='quickdraw';};
-  if(!DRY&&c.first&&c.firstManual&&opMove&&myMove&&RU.priority('me',me0,myMove,B)===RU.priority('op',op0,opMove,B)&&!qc('me',me0)&&!qc('op',op0))op0.obs.push(snapshot('spe',{first:c.first}));
   const H=new Map();
   const hs=(side,m)=>{if(!H.has(m)){const mx=hpMx(side,m);let hp=m.hp*mx;
       if(side==='me'&&m===tg.me&&c.vals.mb>=0)hp=c.vals.mb;else if(side==='op'&&m===tg.op&&c.vals.ob>=0)hp=c.vals.ob/100*mx;
@@ -66,7 +115,7 @@ function simTurn0(c,A,B,R){
       H.set(m,{side,m,mx,hp,start:hp,hit:false,before:null,pre:[],post:[],ate:false,ateBefore:false,berry:mode===false?null:RU.berryOf(side,m,mx)});}
     return H.get(m);};
   const sync=h=>{h.m.hp=h.hp/h.mx;};
-  const berryCheck=h=>{if(!h.berry||h.ate||h.hp<=0||h.hp>h.mx/2)return;h.hp=Math.min(h.mx,h.hp+h.berry.d);h.ate=true;sync(h);
+  const berryCheck=h=>{if(!h.berry||h.ate||h.hp<=0||h.hp>h.mx/2||RU.noEat(h.side,B))return;h.hp=Math.min(h.mx,h.hp+h.berry.d);h.ate=true;sync(h);
     RU.useItem(h.side,h.m,`${h.side==='me'?'自分':'相手'}の${nm(h.m.species)}: ${itn(h.berry.k)}で回復`);};
   const ev=(side,m,e)=>{const h=hs(side,m);if(h.hp<=0)return;
     if(e.maybe){e=Object.assign({},e);const br=c.trapBranch?c.trapBranch[side]:null;e.use=br!==false;m.trapStill=e.use;}
@@ -76,9 +125,10 @@ function simTurn0(c,A,B,R){
     const v=a==='probe'?Math.max(0,before-1):a.v;if(!(v<before-0.25))return null;
     h.hit=true;h.before=before;h.ateBefore=h.ate;h.hp=Math.max(0,v);sync(h);return{before,after:h.hp,dealt:before-h.hp};};
   const doSwitch=(side,n,text,kind)=>{const P=B[side],out=P.active==null?null:P.mons[P.active],pass=out&&kind?RU.passOn(out,kind):null;
-    if(out&&out.hp>0)switchOutFx(side,out,f=>ev(side,out,{k:'regenerator',d:Math.floor(f*hs(side,out).mx)}));
-    releaseTraps(side);if(out)resetMon(out);P.active=P.mons.indexOf(n);n.seen=true;n.turns_in=1;n.boosts={};n.vol=[];n.last_move=null;if(pass)Object.assign(n,pass);addLog(text);
-    hs(side,n);hazardsOnEntry(side,n,e=>ev(side,n,e));entryEffects(side,n);};
+    // さいせいりょくの回復は、引っ込んだあと(画面では見えない)なので、HPの流れには入れず、最後に足す(regen)
+    if(out&&out.hp>0)switchOutFx(side,out,f=>{const h=hs(side,out);h.regen=Math.floor(f*h.mx);h.left=true;});else if(out)hs(side,out).left=true;
+    releaseTraps(side);if(out)resetMon(out);P.active=P.mons.indexOf(n);n.seen=true;n.turns_in=1;n.justIn=true;n.boosts={};n.vol=[];n.last_move=null;if(pass)Object.assign(n,pass);addLog(text);
+    hs(side,n);hazardsOnEntry(side,n,e=>ev(side,n,e));berryCheck(hs(side,n));entryEffects(side,n);};
   const order=c.first==='op'?['op','me']:['me','op'];
   const actMove=(side,m,mid,o)=>{
     const fs=side==='me'?'op':'me',who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた',mv=D.moves[mid],name=`${side==='me'?'自分':'相手'}の${nm(m.species)}`;
@@ -88,28 +138,43 @@ function simTurn0(c,A,B,R){
       if(mv.cat==='Status')m.notAV=true;
       m.acts=(m.acts||0)+1;}
     m.movedTurn=B.turn;
-    m.lastIn=mid;const hp0=m.hp,nHit=hitsOf(c,side,m,mid);
+    // ほかの技を出せたなら、あばれる・溜め・アンコールなどのしばりは、もう解けている
+    if(m.lock&&m.lock.move!==mid)m.lock=null;m.recharge=false;
+    if((m.vol||[]).includes('encore')&&m.encoreMove&&m.encoreMove!==mid)m.vol=m.vol.filter(v=>v!=='encore');if((m.vol||[]).includes('taunt')&&mv.cat==='Status')m.vol=m.vol.filter(v=>v!=='taunt');
+    if(RU.confTurn(m,(c.confEnd||{})[side]))addLog(`${name}の こんらんが解けた`);
+    m.lastIn=mid;const hp0=m.hp,st0=m.status,nHit=hitsOf(c,side,m,mid);
     // 技を出せたなら、ねむり・こおりは治っている(ねごと・いびきを除く)
     if(m.status==='slp'){if(mid==='sleeptalk'||mid==='snore')m.slpN=(m.slpN||0)+1;else{m.status=null;addLog(`${name}は目を覚ました`);}}
     if(m.status==='frz'){m.status=null;addLog(`${name}の こおりが溶けた`);}
-    const foeMv=side==='me'?c.opAct:c.myMove,foeProt=RU.isProtect(foeMv)&&foeMv!=='endure';
-    const pm=RU.preMove(side,m,mid,B,who);if(pm.length)addLog(pm.join('、'));
+    const foeMv=side==='me'?c.opAct:c.myMove,foeProt=RU.isProtect(foeMv)&&foeMv!=='endure'&&!(side==='me'?c.opMiss:c.myMiss);
     const dmg=mv.cat!=='Status',foe=side==='me'?oppActive():myActive();
+    // 失敗すると分かっている技: 場面から決まるもの(もうみがわりがある など)、ふいうち(相手が攻撃技でない・もう動いた)
+    let why=!dmg&&!o.miss?RU.willFail(side,mid,m,foe,B,Math.max(1,(m.turns_in||1)-1)):'',sucker=(mid==='suckerpunch'||mid==='thunderclap')&&suckerFails(c,side,order);
+    if(!why&&!dmg&&!o.miss&&side==='op'&&RU.hpCost(mid)&&m===tg.op&&(c.touched||{}).op&&c.vals.oa>=hs(side,m).hp/hs(side,m).mx*100-2)why='HPが減っていない';
+    // 相手が先に反動などで倒れていて、技を向ける相手がいない
+    const none=RU.toFoe(mv)&&!(mid==='curse'&&!RU.types(m).includes('Ghost'))&&(!foe||hs(fs,foe).hp<=0);if(none&&!why)why='相手がいない';
+    if(why){o=Object.assign({},o,{miss:true});addLog(`${name}の${mvn(mid)}は失敗した(${why})`);}
+    if(!why&&!sucker){const pm=RU.preMove(side,m,mid,B,who);if(pm.length)addLog(pm.join('、'));}
     // みがわりに当たる攻撃は、受けた側の特性・持ち物・接触の効果・相手への追加効果が起きない
     const subHit=!!(foe&&RU.hitsSub(side,m,foe,mid));
-    let hr=null,draft=null;
+    let hr=null,draft=null,red=false;
     if(dmg&&foe&&!o.charged){
       const fh=hs(fs,foe),tgt=foe===tg[fs];
       // へんしんした相手(メタモン)は、能力値がうつした相手のものなので、型の推定には使わない
-      if(tgt&&!fh.pre.some(e=>e.unknown)&&!(side==='me'?foe:m).transformInto){
+      // 一撃必殺・受けたダメージを返す技・HPで決まる技、ばけのかわ が受けた攻撃、じゅうでん中・ブレイブチャージのあと も使わない
+      if(foe.species==='mimikyu'&&!foe.disguiseBroken&&knownAbility(fs,foe)==='disguise'&&!['moldbreaker','teravolt','turboblaze'].includes(knownAbility(side,m)))R.busted=side;
+      const odd=(mv.fx||{}).ohko||['counter','mirrorcoat','metalburst','comeuppance','finalgambit','endeavor','superfang','naturesmadness','ruination','seismictoss','nightshade'].includes(mid)||(foe.species==='mimikyu'&&!foe.disguiseBroken&&knownAbility(fs,foe)==='disguise')||((side==='me'?foe:m).vol||[]).some(v=>v==='charge'||v==='glaiverush');
+      if(tgt&&!odd&&!fh.pre.some(e=>e.unknown||e.soft)&&!(side==='me'?foe:m).transformInto){
         draft=snapshot(side==='me'?'def':'off',{move:mid,crit:!!o.crit});draft.opIdx=B.op.mons.indexOf(oppActive());
-        const bp=bpFor(side,m,mid,order[0]===side?'first':'last',{obs:true,hitFirst:side==='me'?R.hitMe:R.hitOp,foeHurt:fh.pre.some(e=>e.d<0)});if(bp)draft.bp=bp;
+        const bp=bpFor(side,m,mid,order[0]===side?'first':'last',{obs:true,hitFirst:(R.hitBy||{})[side]===foe,foeHurt:fh.pre.some(e=>e.d<0)});if(bp)draft.bp=bp;
         if(side==='me')draft.me.curHP=Math.round(hs('me',m).hp);
         if(c[side==='me'?'myHits':'opHits'])draft.hits=nHit;}
       // みがわりが受けるときは、HPが減ったと入れてあるときだけ本体に当たったことにする(連続技で、途中で みがわりが消えたとき など)
       const seenDrop=c.nohitVals&&(fs==='op'?c.vals.oa<c.nohitVals.op-0.5:c.vals.ma<c.nohitVals.me-0.5);
       hr=hitOn(fs,foe,tgt&&!(subHit&&A[fs]==='probe'&&!seenDrop)?A[fs]:null);
-      if(hr){if(side==='me')R.hitOp=true;else R.hitMe=true;if(draft){draft.before=hr.before;draft.after=hr.after;if(side==='op')draft.me.curHP=Math.round(hr.before);R.obs.push(draft);}}
+      // はたきおとす: オボンのみは、HPが半分以下になっても食べる前に落とされる
+      if(hr&&mid==='knockoff'&&!subHit&&o.knock!==false&&m.hp>0&&knownAbility(fs,foe)!=='stickyhold')fh.berry=null;
+      if(hr){(R.hitBy=R.hitBy||{})[fs]=m;if(side==='me')R.hitOp=true;else R.hitMe=true;if(draft){draft.before=hr.before;draft.after=hr.after;if(side==='op')draft.me.curHP=Math.round(hr.before);R.obs.push(draft);}}
     }
     const charged=side==='op'?(RU.needsCharge(mid,'op',m,B)&&!hr):!!o.charged;
     // みがわりに当たった攻撃: 受けた側のHPは減らないが、当たっている(りゅうせいぐんの とくこう-2 など、使った側の効果は起きる)
@@ -119,12 +184,12 @@ function simTurn0(c,A,B,R){
       const r=subDmg(fs,mid,side==='op'?oppSpecLite(m):oppSpecLite(foe));
       if(hr||subBreaks(c,fs,mid,r))noSub();else if(r)foe.subHP=Math.max(0.01,(foe.subHP||0.25)-(r[0]+r[1])/2);}
     // 守る技(キングシールド・ニードルガード・トーチカ など)に接触技を当てた
-    if(dmg&&foe&&foeProt&&!hr&&!charged&&!o.miss){const b=RU.onBlocked(side,m,mid,foeMv,B,who,fs,foe,hs(side,m).mx);b.ev.forEach(e=>ev(side,m,e));if(b.texts.length)addLog(`${name}: ${mvn(foeMv)}に触れて ${b.texts.join('、')}`);}
+    if(dmg&&foe&&foeProt&&!hr&&!charged&&!o.miss&&!sucker){const b=RU.onBlocked(side,m,mid,foeMv,B,who,fs,foe,hs(side,m).mx);b.ev.forEach(e=>ev(side,m,e));if(b.texts.length)addLog(`${name}: ${mvn(foeMv)}に触れて ${b.texts.join('、')}`);}
     if(hr){const fh=hs(fs,foe);
       // 発動した持ち物は先に入れる(じゃくてんほけんの能力の上がり方などを、受けたときの効果で入れるため)
       if(draft&&o.item)applyOpItem(draft,foe,o.item,mid);
       // がんじょうで耐えた記録(満タンから1%くらい残った): 与えたダメージは「それ以上」として型の推定に使う
-      if(draft&&side==='me'&&!draft.endured&&hr.before>=fh.mx*0.995&&hr.after>0&&hr.after<=Math.max(1.5,fh.mx*0.0125)&&knownAbility('op',foe)==='sturdy')draft.endured=true;
+      if(draft&&side==='me'&&!draft.endured&&hr.before>=fh.mx*0.995&&hr.after>0&&hr.after<=Math.max(1.5,fh.mx*0.0145)&&(knownAbility('op',foe)==='sturdy'||!foe.itemGone&&foe.item==='focussash'))draft.endured=true;
       const t2=subHit?[]:RU.onHit(fs,foe,{mid,mx:fs==='me'?fh.mx:undefined,before:hr.before/fh.mx,after:hr.after/fh.mx,attackerSide:side,attacker:m,noBerry:true,hits:nHit},B,foeWho,who);if(t2.length)addLog(t2.join('、'));
       // レッドカード: 攻撃を受けた側が倒れていなければ、攻撃した側を入れ替える
       // 接触して相手の特性で状態異常になった(ターンの結果で押したもの)。相手の特性も分かる
@@ -133,29 +198,58 @@ function simTurn0(c,A,B,R){
       if(!subHit)abLuck(side,m,mid,foe).filter(x=>(c.abEv||[]).includes(x.key)).forEach(x=>{const own=x.owner==='foe'?foe:m,ownS=x.owner==='foe'?fs:side;if(ownS==='op'&&!own.ability&&!own.abilityNow)own.ability=x.ab;
         const T=x.on==='user'?m:foe,Ts=x.on==='user'?side:fs;if(T.hp<=0)return;
         if(x.st)RU.setStatus(Ts,T,x.st,null,B,Ts==='me'?'あなた':'相手');else{T.last_move=mid;RU.startVol(Ts,T,x.vol,B,true);}addLog(x.label);});
+      // 連続技の途中で ほのおのからだ などで やけどになった: 残りの回のダメージが半分になり、何回目からか分からないので、型の推定には使わない
+      if(draft&&m.status&&!st0&&K.multiHit(mid,null)&&R.obs.includes(draft))R.obs.splice(R.obs.indexOf(draft),1);
       if(hr.after>0){if(side==='me'&&o.item==='redcard')R.redCardMe=true;
-        if(side==='op'&&myItem(foe)==='redcard'){R.redCardOp=true;foe.itemNow=null;addLog('自分のレッドカードが発動');}}
+        if(side==='op'&&myItem(foe)==='redcard'&&B.op.mons.some(x=>x!==m&&opCanCome(B,x)))red=true;}
       berryCheck(fh);
       if(ko){const t3=RU.onKO(side,m,B,who);if(t3.length)addLog(t3.join('、'));}}
     // 吸収・反動・かいがらのすず: 相手の最大HPがはっきりしないと、量にも幅が出る(自分の技: 与えたダメージの幅、相手の技: 相手の最大HPの幅)
     // 連続技の回数(回数が決まっている技。ゴツゴツメット・さめはだは1回ごと)
-    const so={hit,ko,sub:subHit,dealt:hr?hr.dealt:0,mx:hs(side,m).mx,foe,foeSide:fs,B,hits:nHit};
-    if(hr&&side==='me'){const fr=opMaxRange(foe),fm=hs(fs,foe).mx;so.dealtLo=hr.dealt*fr[0]/fm;so.dealtHi=hr.dealt*fr[1]/fm;}
+    const so={hit,ko,sub:subHit,dealt:hr&&R.busted!==side?hr.dealt:0,mx:hs(side,m).mx,foe,foeSide:fs,B,hits:nHit};
+    if(hr&&side==='me'&&R.busted!==side){const fr=opMaxRange(foe),fm=hs(fs,foe).mx;so.dealtLo=hr.dealt*fr[0]/fm;so.dealtHi=hr.dealt*fr[1]/fm;}
     if(side==='op'){const mr=opMaxRange(m);so.mxLo=mr[0];so.mxHi=mr[1];}
-    RU.selfHP(side,m,mid,so).forEach(e=>ev(side,m,Object.assign(e,{by:mid})));
+    RU.selfHP(side,m,mid,so).forEach(e=>{e.by=mid;
+      // いたみわけ・ちからをすいとる: 相手のHP・こうげきの見込みから、だいたいの量を出す(soft: 量がはっきりしないので、型の推定には使わない)
+      if(e.unknown&&hit&&foe&&mid==='painsplit'&&!subHit){const fh=hs(fs,foe),v=Math.floor((hs(side,m).hp+fh.hp)/2);ev(side,m,{k:e.k,set:Math.max(1,Math.min(hs(side,m).mx,v)),soft:true,by:mid});ev(fs,foe,{k:e.k,set:Math.max(1,Math.min(fh.mx,v)),soft:true,by:mid});return;}
+      if(e.unknown&&hit&&foe&&mid==='strengthsap'&&!subHit){const st=RULE_HOOKS.statsOf(fs,foe),b=(foe.boosts||{}).atk||0;if(st){ev(side,m,{k:e.k,d:Math.floor(b>=0?st.atk*(2+b)/2:st.atk*2/(2-b)),soft:true,by:mid});return;}}
+      ev(side,m,e);});
+    if(red&&m.hp>0){R.redCardOp=true;foe.itemNow=null;addLog('自分のレッドカードが発動');}
     const foeHid=!!(foe&&foe.lock&&foe.lock.charge);
     if(mid==='revivalblessing'&&hit){const ri=reviveIdx(c,side);if(ri!=null){const x=B[side].mons[ri],xm=hpMx(side,x);x.hp=side==='me'?Math.max(1,Math.floor(xm/2))/xm:0.5;x.status=null;resetMon(x);B[side].revived=(B[side].revived||0)+1;addLog(`${side==='me'?'自分':'相手'}の${nm(x.species)}が 復活した(HP半分)`);}}
-    const res=applyMove(side,mid,{hit,ko,chances:o.ch,continueLock:o.cont,charged,hits:nHit,hp0,knock:o.knock,sub:onSub||undefined,blocked:!!o.miss||foeProt||foeHid});res.hit=hit;return res;
+    const res=applyMove(side,mid,{hit,ko,chances:o.ch,continueLock:o.cont,fatigue:(c.fat||{})[side],charged,hits:nHit,hp0,knock:o.knock,sub:onSub||undefined,blocked:!!o.miss||foeProt||foeHid});res.hit=hit;if(mid==='transform')fillTransform(side,m,foe);return res;
   };
   // 見えた持ち物・特性(このターンの計算に使う)
   if(c.rev){if(c.rev.item){tg.op.item=c.rev.item;tg.op.itemGone=false;}if(c.rev.ab)tg.op.ability=c.rev.ab;}
   hs('me',tg.me);hs('op',tg.op);
   // メガシンカ・交代(技より先)・動けなかった
-  if(c.canMega&&c.mega&&c.opAct!=='__switch'){const n0=nm(op0.species);applyOppMega(op0,c.mega);addLog(`相手: ${n0}が${nm(op0.species)}にメガシンカ`);entryEffects('op',op0,true);}
-  if(c.opAct==='__switch'&&c.swTo!=null)doSwitch('op',B.op.mons[c.swTo],`相手: ${nm(op0.species)} → ${nm(B.op.mons[c.swTo].species)}に交代`);
-  else if(c.opAct==='__status'){if(op0.status==='slp')op0.slpN=(op0.slpN||0)+1;addLog(op0.recharge?'相手: 反動で動けなかった':'相手: 動けなかった');op0.recharge=false;}
-  if(myMove&&c.myNoAct){if(me0.status==='slp')me0.slpN=(me0.slpN||0)+1;me0.lastFailed=true;addLog(`自分: ${nm(me0.species)}は動けなかった`);}
+  if(c.canMega&&c.mega&&c.opAct!=='__switch'){const n0=nm(op0.species);applyOppMega(op0,c.mega);addLog(`相手: ${n0}が${nm(op0.species)}にメガシンカ`);entryEffects('op',op0,true);
+    // おたがいにメガシンカして、相手の方が速いとき: 自分があとなので、天気・フィールドは自分の特性のものになる
+    if(c.myKind==='move'&&B.preMega&&B.preMega.fast==='op'&&B.me.mons[B.preMega.mi]===me0){const f=RU.fieldAbility('me',me0,knownAbility('me',me0),B);if(f)addLog(`自分の${nm(me0.species)}が あとからメガシンカ: ${f.weather?WE[B.weather]:TE[B.terrain]}(${f.turns}ターン)`);}}
+  const noAct=(side,m)=>{if(RU.confTurn(m,(c.confEnd||{})[side]))addLog(`${side==='me'?'自分':'相手'}の${nm(m.species)}の こんらんが解けた`);m.vol=(m.vol||[]).filter(v=>v!=='glaiverush'&&v!=='destinybond');
+    // こんらんしていて動けなかった: 自分を攻撃したことが多い(ねむり・こおり・まひでないとき)。量は こうげき・ぼうぎょ から出す見込みなので、型の推定には使わない
+    if((m.vol||[]).includes('confusion')&&!['slp','frz','par'].includes(m.status)&&m.hp>0){const st=RULE_HOOKS.statsOf(side,m),bo=m.boosts||{},v=k=>{const b=bo[k]||0;return b>=0?st[k]*(2+b)/2:st[k]*2/(2-b);};if(st)ev(side,m,{k:'confusion',d:-Math.floor((Math.floor(Math.floor(22*40*Math.floor(v('atk'))/Math.floor(v('def')))/50)+2)*0.925),soft:true});}
+    const t=RU.cantAct(side,m,B,side==='me'?'あなた':'相手',(c.fat||{})[side]);if(t.length)addLog(t.join('、'));};
+  // (メガシンカしたターンは、メガシンカしたあとの素早さで決まるので、下のメガシンカのあとに残す)
+  const speObs=()=>{if(!DRY&&!op0.transformInto&&c.first&&c.firstManual&&opMove&&myMove&&!c.myNoAct&&!['encore'].includes(myMove)&&opMove!=='encore'&&RU.priority('me',me0,myMove,B)===RU.priority('op',op0,opMove,B)&&!qc('me',me0)&&!qc('op',op0))op0.obs.push(snapshot('spe',{first:c.first}));};
+  // 交代はメガシンカより先: 相手が交代したターンに自分がメガシンカしていたら、相手が出てきたあとにメガシンカしたことにして入れ直す
+  const pre=c.opAct==='__switch'&&c.swTo!=null&&c.myKind==='move'&&B.preMega&&B.me.mons[B.preMega.mi]===me0?B.preMega:null;
+  if(pre){const keep={turns_in:me0.turns_in,used:me0.used};for(const k of Object.keys(me0))delete me0[k];Object.assign(me0,JSON.parse(pre.m),keep);[B.weather,B.weatherUntil,B.terrain,B.terrainUntil]=pre.w;const ls=pre.logs.slice();B.log=(B.log||[]).filter(x=>{const i=ls.indexOf(x.s);if(i<0)return true;ls.splice(i,1);return false;});}
+  const ps=c.opAct==='__switch'&&c.swTo!=null&&c.myKind==='switch'&&c.first==='op'&&B.preSw&&B.me.mons[B.preSw.ni]===me0?B.preSw:null,dropLogs=L=>{const ls=L.slice();B.log=(B.log||[]).filter(x=>{const i=ls.indexOf(x.s);if(i<0)return true;ls.splice(i,1);return false;});};
+  if(ps){dropLogs(ps.logs);[B.weather,B.weatherUntil,B.terrain,B.terrainUntil]=ps.w;const cur=B.me.mons[ps.oi];B.me.mons[ps.oi]=JSON.parse(ps.old);B.me.active=ps.oi;
+    doSwitch('op',B.op.mons[c.swTo],`相手: ${nm(op0.species)} → ${nm(B.op.mons[c.swTo].species)}に交代`);
+    B.me.mons[ps.oi]=cur;B.me.active=ps.ni;const keep={hp:me0.hp,turns_in:me0.turns_in,justIn:me0.justIn};for(const k of Object.keys(me0))delete me0[k];Object.assign(me0,JSON.parse(ps.n),keep);entryEffects('me',me0);}
+  else if(c.opAct==='__switch'&&c.swTo!=null)doSwitch('op',B.op.mons[c.swTo],`相手: ${nm(op0.species)} → ${nm(B.op.mons[c.swTo].species)}に交代`);
+  // おたがいに交代して、相手が先だったとき: 相手のポケモンは「引っ込む前の自分のポケモン」に向かって出てくる(いかく・ダウンロード・かわりもの など)。自分のポケモンは、そのあとに出る
+  if(pre){me0.species=pre.to;me0.mega=true;me0.typesNow=null;me0.abilityNow=null;me0.proteanUsed=false;entryEffects('me',me0,true);}
+  // ききかいひ・にげごし: 技のダメージ(反動なども)で半分以下になると、その場で引っ込む(そのターンにまだ動いていなければ動けない。ターンの終わりの効果は、次に出たほうが受ける)
+  const half=side=>{const P=B[side],m=P.active==null?null:P.mons[P.active];return m&&m.hp>0?{m,hp:hs(side,m).hp}:null;};
+  const exitCheck=(side,b)=>{const a=half(side);if(!a||!b||a.m!==b.m||R.exit[side])return;const h=hs(side,a.m),ab=knownAbility(side,a.m);
+    if((ab==='emergencyexit'||ab==='wimpout')&&b.hp>h.mx/2&&h.hp<=h.mx/2&&(side==='me'?B.me.mons.some(x=>x!==a.m&&x.hp>0):B.op.mons.some(x=>x!==a.m&&opCanCome(B,x)))){R.exit[side]=true;h.left=true;}};
+  speObs();
   for(const side of order){
+    if(R.exit[side])continue;
+    const h0={me:half('me'),op:half('op')};
     if(side==='me'&&myAct){
       const me=myActive();if(me!==me0||hs('me',me).hp<=0||R.forcedMe)continue;
       R.myRes=actMove('me',me,myMove,{charged:c.charged,ch:c.myCh,miss:c.myMiss,cont:c.myCont,crit:c.myCrit,item:c.itemTip,knock:c.rev&&c.rev.gone!=null?c.rev.gone:undefined});
@@ -166,19 +260,38 @@ function simTurn0(c,A,B,R){
       const op=oppActive();if(op!==op0||hs('op',op).hp<=0)continue;
       R.opRes=actMove('op',op,opMove,{ch:c.opCh,miss:c.opMiss,cont:c.opCont,crit:c.opCrit});
       if(R.opRes.pivot&&c.swTo!=null&&hs('op',op).hp>0&&B.op.mons[c.swTo].hp>0){const n=B.op.mons[c.swTo];doSwitch('op',n,`相手: ${nm(n.species)}に交代(${mvn(opMove)}のあと)`,R.opRes.pivot);}
-      if(R.opRes.force&&R.opRes.hit&&hs('me',myActive()).hp>0)R.forcedMe=true;
+      // ほえる・ドラゴンテールなど: 引きずり出されたポケモン(結果の画面で選んだもの)に入れ替える。ターンの終わりの効果は、出てきたほうが受ける
+      if(R.opRes.force&&R.opRes.hit&&hs('me',myActive()).hp>0&&B.me.mons.some((x,i)=>i!==B.me.active&&x.hp>0)){R.forcedMe=true;
+        const n=c.myForceTo!=null?B.me.mons[c.myForceTo]:null;if(n&&n!==myActive()&&n.hp>0){doSwitch('me',n,`自分: ${nm(n.species)}が引きずり出された`);R.myForced=true;}}
     }
+    exitCheck('me',h0.me);exitCheck('op',h0.op);
+    if(R.redCardMe)R.exit.me=true;if(R.redCardOp)R.exit.op=true;
   }
+  // 動けなかった: 技のあとに数える(このターンの相手の技で ねむった・こおったときも、1回目として数えるため)
+  if(c.opAct==='__status'&&op0.hp>0){if(op0.status==='slp')op0.slpN=(op0.slpN||0)+1;addLog(op0.recharge?'相手: 反動で動けなかった':'相手: 動けなかった');op0.recharge=false;noAct('op',op0);}
+  if(myMove&&c.myNoAct&&me0.hp>0){if(me0.status==='slp')me0.slpN=(me0.slpN||0)+1;me0.lastFailed=true;addLog(`自分: ${nm(me0.species)}は動けなかった`);noAct('me',me0);}
   // ターンの終わり: HP(天気・たべのこし・どく・やどりぎなど)と、そのほか(かそく・あくび・場の残りターン)。切れる天気は先に終わる
+  for(const [k,x] of longEnds())if((c.long||{})[k]!=null?c.long[k]:x.p>=0.5){const q=B.op.mons[x.i];q.item=x.it;q.itemGone=false;if(k==='weather')B.weatherUntil+=3;else if(k==='terrain')B.terrainUntil+=3;else B.op.condUntil[k.slice(3)]+=3;B.longBy[k]=null;
+    addLog(`${x.name}が まだ続いているので、相手の${nm(q.species)}の持ち物は ${itn(x.it)}${(c.long||{})[k]!=null?'':'(使用率から)'}`);}
   if(B.durV)endWeather();
-  for(const side of['me','op']){const P=B[side];if(P.active==null)continue;const m=P.mons[P.active],h=hs(side,m);if(h.hp<=0)continue;
+  // (どちらかの3匹がすべて倒れたら、その場で終わり。ターンの終わりの効果は起きない)
+  const ended=B.me.mons.every(m=>m.hp<=0)||B.op.mons.filter(m=>m.seen&&m.hp<=0).length>=BRING;
+  // 量は、おたがいの分を先に出してから入れる(やどりぎで吸い取ったあとに どくなどで倒れても、相手は回復している)
+  // (ききかいひ・にげごし: ターンの終わりの効果の前に半分より多かったか。吸収技で半分より上に戻ってから、すなあらしなどで半分以下になることもある)
+  R.preEot={me:(x=>x?x.hp/hs('me',x.m).mx:0)(half('me')),op:(x=>x?x.hp/hs('op',x.m).mx:0)(half('op'))};
+  if(!ended){const L2=['me','op'].map(side=>{const P=B[side];if(P.active==null||R.exit[side])return null;const m=P.mons[P.active],h=hs(side,m);if(h.hp<=0)return null;
     const fs=side==='me'?'op':'me',fm=B[fs].active==null?null:B[fs].mons[B[fs].active];
-    RU.eotHP(side,m,B,h.mx,fs,fm,fm?hs(fs,fm).mx:0).forEach(e=>ev(side,m,e));}
-  endOfTurn();
+    return{side,m,hp:h.hp,mx:h.mx,berry:h.ate||RU.noEat(side,B)?null:h.berry,L:RU.eotHP(side,m,B,h.mx,fs,fm,fm?hs(fs,fm).mx:0)};});
+    RU.eotPair(L2[0],L2[1]);L2.forEach(x=>{if(x)x.L.forEach(e=>ev(x.side,x.m,e));});}
+  endOfTurn(R.exit);
+  // ムラっけ: ターンの終わりに、どれか1つが+2、別の1つが−1(画面で見えたものを押してもらう)
+  for(const side of['me','op']){const q=(c.moody||{})[side],P=B[side],m=P.active==null?null:P.mons[P.active];if(!q||!(q.up||q.dn)||!m||hs(side,m).hp<=0)continue;if(side==='op'&&!sureAbility(side,m))m.ability='moody';
+    const b={};if(q.up)b[q.up]=2;if(q.dn&&q.dn!==q.up)b[q.dn]=-1;const t=RU.boost(side,m,b,false,side==='me'?'あなた':'相手',B);if(t.length)addLog('ムラっけ: '+t.join('、'));}
   for(const side of['me','op']){const P=B[side];if(P.active!=null&&hs(side,P.mons[P.active]).hp<=0)releaseTraps(side);}
   for(const side of['me','op']){const m=tg[side],h=hs(side,m);
-    R.T[side]={idx:B[side].mons.indexOf(m),mx:h.mx,hit:h.hit,before:h.before,start:h.start,end:h.hp,pre:h.pre.slice(),post:h.post.slice(),berry:h.hit&&!h.ateBefore?h.berry:null,ate:h.ate};}
-  R.H=[...H.values()].map(h=>({side:h.side,idx:B[h.side].mons.indexOf(h.m),hp:h.hp,mx:h.mx,tgt:h.m===tg[h.side],pre:h.pre,post:h.post}));
+    R.T[side]={idx:B[side].mons.indexOf(m),mx:h.mx,hit:h.hit,before:h.before,start:h.start,end:h.hp,pre:h.pre.slice(),post:h.post.slice(),berry:h.hit&&!h.ateBefore&&!RU.noEat(side,B)?h.berry:null,ate:h.ate,ateB:h.ateBefore,left:!!h.left,ob:R.obs.find(o=>o.kind===(side==='op'?'def':'off'))||null};}
+  B.preMega=null;B.preSw=null;
+  R.H=[...H.values()].map(h=>({side:h.side,idx:B[h.side].mons.indexOf(h.m),hp:h.hp+(h.hp>0?h.regen||0:0),regen:h.regen||0,mx:h.mx,tgt:h.m===tg[h.side],pre:h.pre,post:h.post}));
   return R;
 }
 // 状態を写したもので試しにたどる(本物の状態は変えない)
@@ -188,9 +301,9 @@ function dryTurn(c,A){const real=S.battle,lt=LOGT;S.battle=JSON.parse(JSON.strin
 //  ・自分の技: 自分のHPは正確なので、このターンに相手の攻撃を受けていなければ、回復(反動)の量 → 与えたダメージが分かる
 //  ・相手の技: こちらが受けたダメージは正確なので、このターンに相手がこちらの攻撃を受けていなければ、相手の回復(反動)の%から最大HPが分かる
 function drainInfo(c,R,sol){
-  const out={},B=S.battle,me=B.me.mons[R.T.me.idx],op=B.op.mons[R.T.op.idx];
+  const out={},B=S.battle,me=B.me.mons[R.T.me.idx],op=B.op.mons[R.T.op.idx];if(R.busted)return out;
   const only=(T,mid)=>{const ev=T.pre.concat(T.post),fx=ev.filter(e=>e.dfx&&e.by===mid);
-    return fx.length&&!T.hit&&!T.ate&&ev.every(e=>!e.unknown&&!e.maybe&&(fx.includes(e)||!e.w))?{ev,fx}:null;};
+    return fx.length&&!T.hit&&!T.ate&&ev.every(e=>!e.unknown&&!e.soft&&!e.maybe&&(fx.includes(e)||!e.w))?{ev,fx}:null;};
   // 自分の技
   if(c.myKind==='move'&&c.myMove&&R.myRes&&R.myRes.hit&&me&&me===B.me.mons[B.me.active]){
     const x=only(R.T.me,c.myMove),op0=B.op.mons[R.T.op.idx];
@@ -215,8 +328,10 @@ function drainInfo(c,R,sol){
       const ob=c.vals.ob,oa=c.vals.oa;
       if(ob>=0&&oa>=0&&A[1]!==0){
         const oth=other.reduce((a,e)=>a+e.d,0)/mxE*100;
-        const o=snapshot('hp',{move:c.opAct,amt:A,amtAlt:alt,pct:Math.round((oa-ob-oth)*10)/10,full:oa>=100,ko:oa<=0});o.opIdx=R.T.op.idx;o.tol+=other.length*100/mxE;
-        if(Math.abs(o.pct)>0||o.full||o.ko)out.hpObs=o;}
+        const o=snapshot('hp',{move:c.opAct,amt:A,amtAlt:alt,pct:Math.round((oa-ob-oth)*10)/10,full:oa>=100,ko:oa<=0});o.opIdx=R.T.op.idx;o.opSpecies=op.species;o.tol+=other.length*100/mxE;
+        // 途中で満タンになって 回復があふれたとき・倒れたとき(みちづれ などのこともある)は、量が分からないので使わない
+        const capped=RU.runHP(R.T.op.start,x.ev,mxE,null).steps.some(q=>q.a>=mxE-0.5)||R.T.op.start>=mxE-0.5&&A[1]>0;
+        if(!o.ko&&!(capped&&!o.full)&&(Math.abs(o.pct)>0||o.full))out.hpObs=o;}
     }
   }
   return out;
@@ -224,21 +339,48 @@ function drainInfo(c,R,sol){
 // 技を受けた直後のHPを、入れた今のHPから逆算する(反動・吸収は与えたダメージで変わるので、数回くり返す)
 function solveTurn(c){
   c.trapBranch=Object.assign({},c.trapChip||{});
-  let A={me:'probe',op:'probe'},r=null;const sv={me:null,op:null},F={me:c.vals.ma,op:null};
-  for(let i=0;i<5;i++){
-    r=dryTurn(c,A);if(!r)return null;
-    F.op=c.vals.oa/100*r.T.op.mx;
-    const nA={};
-    for(const side of['me','op']){const T=r.T[side];sv[side]=null;
-      if(!T.hit){nA[side]=null;continue;}
+  let A={me:'probe',op:'probe'},r=null;const sv={me:null,op:null},F={me:c.vals.ma,op:null},amb={};
+  // 先に技を受けた側から順に、片方ずつ決める。「当たっていない」とした側も、毎回 仮に当たったことにして見直す(もう片方のダメージが決まると、吸収・反動・いのちのたまの量が変わるため)
+  const sides=c.first==='op'?['me','op']:['op','me'],tryA=(a,side)=>Object.assign({},a,{[side]:a[side]&&a[side].v>0?a[side]:'probe'}); // (0にすると、そのあとの どく・天気などが出てこないので、仮に当たったことにして見る)
+  for(let i=0;i<6;i++){
+    const A0=JSON.stringify(A);
+    // ききかいひ・にげごし: 入れたHPが、そのまま半分以下なら、技を受けてすぐ引っ込んだ(ターンの終わりの どく・たべのこし などは受けていない)
+    for(const side of sides){r=dryTurn(c,tryA(A,side));if(!r)return null;F.op=c.vals.oa/100*r.T.op.mx;let T=r.T[side];const nA={};sv[side]=null;amb[side]=null;amb[side+'Act']=null;
+      // (あとから動く側が、そのあと技を出しているなら、ここでは引っ込んでいない)
+      const acted2=side==='op'?c.first==='me'&&!!c.opAct&&!c.opAct.startsWith('__'):c.first==='op'&&c.myKind==='move'&&!c.myNoAct&&c.vals.oa<c.vals.ob-1;
+      if(i===0&&!acted2&&T.hit&&!T.left&&F[side]>0&&F[side]<=T.mx/2&&T.before>T.mx/2&&!(e=>{ // 見込みのダメージに合わない(すぐ引っ込んだのではなく、ターンの終わりの効果で半分以下になった)
+        if(!e)return false;const d=T.before-F[side],alt=d+T.post.reduce((a,x)=>a+(x.d||0),0),tl=T.mx*0.015;return d>e[1]*1.25+T.mx*0.03||d>e[1]+tl&&alt>=e[0]-tl&&alt<=e[1]+tl;})(hitEst(c,side,T))){const t=dryTurn(c,Object.assign({},A,{[side]:{v:F[side]}}));if(t&&t.exit&&t.exit[side]){r=t;T=t.T[side];}}
+      const one=()=>{
+      if(!T.hit){nA[side]=null;return;}
+      // タイプ・特性で効かない技は、当たっていない(とびひざげりの反動などで、HPだけ動くことがある)
+      if((c.hitSel||{})[side]!==true){const e0=hitEst(c,side,T);if(e0&&e0[1]<=0){nA[side]=null;return;}}
       const s=RU.solveHP(F[side],T.post,T.mx,T.berry,1,c.berry&&c.berry[side]?true:undefined);
-      let a=(s.lo+s.hi)/2;if(F[side]<=0&&s.lo===0)a=0; // 0なら技で倒れたものとする
-      if(a>=T.before-0.5){nA[side]=null;continue;}      // 当たっていない(外れ・まもる・効果なし)
+      let a=(s.lo+s.hi)/2;if(F[side]<=0&&s.lo===0){a=0; // 0なら技で倒れたものとする
+        // あとから動いた側が、そのあとに動いている(技を受けた相手のHPが減っている): 技では倒れず、反動・さめはだ・どくなどで倒れた
+        const ot=side==='op'?'me':'op',second=c.first===ot&&(side==='op'?c.opAct&&!c.opAct.startsWith('__'):c.myKind==='move'&&!c.myNoAct),seen=()=>{const t=dryTurn(c,{[side]:{v:0},[ot]:null});return !!t&&F[ot]<t.T[ot].end-Math.max(0.5,t.T[ot].mx*0.015);};
+        // (相手は、行動を自分で押して選んだなら動いた。自分は、相手のHPが減っていれば動いた。分からなければ画面で選べる: acted)
+        const did=(c.actedSel||{})[side]!=null?c.actedSel[side]:(side==='op'&&!c.opAuto)||(e=>!!e&&e[1]<T.before-1)(hitEst(c,side,T))||seen();
+        if(second&&s.hi>=1)amb[side+'Act']=did;
+        if(s.hi>=1&&(second?did:(e=>!!e&&e[1]<T.before-1)(hitEst(c,side,T)))){s.lo=1;s.hi=Math.min(s.hi,T.before-1);const e=hitEst(c,side,T);a=Math.max(s.lo,Math.min(s.hi,e?T.before-(e[0]+e[1])/2:(s.lo+s.hi)/2));}}
+      // 相手のHPは%でしか分からないので、1%くらいのずれは「変わっていない」とみる
+      // (自分のHPも、吸収・反動の量は相手のHPの%から出すので、2くらいずれる)
+      if(s.hi>=T.before-(side==='op'?T.mx*0.0101:T.pre.concat(T.post).some(e=>e.dfx)?2.5:0.5)){const g=hitGuess(c,side,T,s);amb[side]=g;
+        if(g===false||(g==null&&a>=T.before-0.5)||T.before<=1){nA[side]=null;return;}      // 当たっていない(外れ・まもる・効果なし)
+        if(g){s.hi=T.before-1;s.lo=Math.min(s.lo,s.hi);const e=hitEst(c,side,T);if(!(F[side]<=0&&s.lo===0&&e&&e[0]>=T.before))a=Math.max(s.lo,Math.min(s.hi,e?T.before-(e[0]+e[1])/2:(s.lo+s.hi)/2));else a=0;}
+      }else if(a>=T.before-0.5){nA[side]=null;return;}
+      // 見込みのダメージより ずっと小さいとき(反動・どくなどの量のずれが、少しだけ減ったように見える)は、当たっていない
+      else if((c.hitSel||{})[side]==null&&T.before-s.lo<T.mx*0.08&&(e=>!!e&&T.before-s.lo<e[0]*0.25)(hitEst(c,side,T))&&hitGuess(c,side,T,s)===false){nA[side]=null;amb[side]=false;return;}
       nA[side]={v:a};sv[side]=Object.assign(s,{before:T.before,mx:T.mx,a});
+      };one();A=Object.assign({},A,nA);
     }
-    const same=['me','op'].every(k=>JSON.stringify(nA[k])===JSON.stringify(A[k]));
-    A=nA;if(same)break;
+    if(JSON.stringify(A)===A0)break;
   }
+  r=dryTurn(c,A);if(!r)return null;
+  // 「当たっていない」では入れたHPと合わないとき(1だけのダメージ・量のずれ など): 当たったことにした方が合えば、そちらにする
+  for(const side of['me','op']){const T=r.T[side],mv=side==='op'?(c.myKind==='move'&&!c.myNoAct?c.myMove:null):(c.opAct&&!c.opAct.startsWith('__')?c.opAct:null);
+    if(A[side]||T.before!=null||T.left||!mv||(D.moves[mv]||{}).cat==='Status'||(c.hitSel||{})[side]===false||amb[side]===false||(e=>e&&e[1]<=0)(hitEst(c,side,T)))continue;const g0=Math.abs(T.end-F[side]);if(g0<=Math.max(2,T.mx*0.015))continue;
+    const r2=dryTurn(c,Object.assign({},A,{[side]:'probe'})),T2=r2&&r2.T[side];if(!T2||!T2.hit)continue;
+    const s=RU.solveHP(F[side],T2.post,T2.mx,T2.berry,1,c.berry&&c.berry[side]?true:undefined),a=Math.min((s.lo+s.hi)/2,T2.before-1);if(s.gap<g0-1&&a>=0){A=Object.assign({},A,{[side]:{v:a}});r=dryTurn(c,A);sv[side]=Object.assign(s,{unknown:s.unknown||T2.before-a<=1.5,before:T2.before,mx:T2.mx,a});}}
   // バインドの5ターン目: 押されていなければ、HPの差で決める(攻撃を受けていないとき)
   const mb=side=>{const T=r.T[side];return T.pre.concat(T.post).find(e=>e.maybe);};
   let redo=false;c.trapBranch=Object.assign({},c.trapChip||{});
@@ -248,12 +390,15 @@ function solveTurn(c){
       if(d0<d1){c.trapBranch[side]=false;redo=true;}}
     else if(sv[side])sv[side].unknown=true;}
   if(redo){r=dryTurn(c,A);for(const side of['me','op'])if(sv[side]&&r.T[side].hit){const T=r.T[side];const s=RU.solveHP(F[side],T.post,T.mx,T.berry,1,c.berry&&c.berry[side]?true:undefined);sv[side]=Object.assign(s,{before:T.before,mx:T.mx,a:(s.lo+s.hi)/2});A[side]={v:sv[side].a};}}
-  return{A,sv,F,r};
+  return{A,sv,F,r,amb};
 }
 const readVals=()=>({ob:num('tOB'),oa:num('tOA'),mb:num('tMB'),ma:num('tMA')});
 // 自動で入れたHPの変化の一覧
 function hpEvText(evs,mx,pct){const u=x=>pct?Math.round(x/mx*100)+'%':Math.round(x);
   return evs.filter(e=>!e.unknown&&!(e.maybe&&e.use===false)&&(e.set!=null||e.d)).map(e=>`${hpkName(e.k)} ${e.set!=null?'→'+u(e.set):(e.d>0?'+':'−')+u(Math.abs(e.d))}`).join('、');}
+// 失敗・外れ・効かないことがある変化技(相手に向けた技)。自分に使う技・壁・天気などは、失敗するときが決まっているので出さない
+// (まもる などを続けて使ったときは、失敗しやすいので出す)
+const canFail=(mv,m,mid)=>RU.toFoe(mv)||!!RU.hpCost(mid)||(RU.isProtect(mid)&&RU.isProtect(m.last_move));
 function drawTurnForm(){
   const c=formCtx,B=S.battle,me=myActive(),op=oppActive();
   const on=(x,v)=>x===v?'on':'';
@@ -271,18 +416,22 @@ function drawTurnForm(){
   $('tSwC').innerHTML=`<span class="note" style="margin:0">${c.opAct==='__switch'?'交代先':`${esc(mvn(c.opAct||''))}のあとの交代先`}:</span>`+opOrder2(B,'bring').map(i=>{const m=B.op.mons[i];return i===B.op.active||m.hp<=0||!opCanCome(B,m)?'':`<button class="chip ${on(c.swTo,i)}" data-act="tsw" data-v="${i}">${esc(nm(m.species))}${m.seen?` <small>${Math.round(m.hp*100)}%</small>`:''}</button>`;}).join('');
   // 自分の技で相手が入れ替わる(ほえる・ドラゴンテールなど)
   const myFx=c.myKind==='move'&&!c.myNoAct?RU.fx(c.myMove):{};
-  if($('tForceQ')){$('tForceQ').hidden=!myFx.force;$('tForceC').innerHTML=B.op.mons.map((m,i)=>i===B.op.active||m.hp<=0?'':`<button class="chip ${on(c.forceTo,i)}" data-act="tforce" data-v="${i}">${esc(nm(m.species))}</button>`).join('');}
+  if($('tForceQ')){$('tForceQ').hidden=!myFx.force;$('tForceC').innerHTML=B.op.mons.map((m,i)=>i===((c.opAct==='__switch'||opFx.pivot&&c.first==='op')&&c.swTo!=null?c.swTo:B.op.active)||m.hp<=0||!opCanCome(B,m)?'':`<button class="chip ${on(c.forceTo,i)}" data-act="tforce" data-v="${i}">${esc(nm(m.species))}</button>`).join('');}
   // 自分の交代技(とんぼがえり・ボルトチェンジなど)の交代先
   const bench=B.me.mons.map((m,i)=>i!==B.me.active&&m.hp>0?i:-1).filter(i=>i>=0);
+  if($('tFdQ')){$('tFdQ').hidden=!(opFx.force&&bench.length);$('tFdC').innerHTML=B.me.mons.map((m,i)=>i).filter(i=>B.me.mons[i].hp>0&&i!==(myFx.pivot&&c.myPivotTo!=null?c.myPivotTo:B.me.active)).map(i=>`<button class="chip ${on(c.myForceTo,i)}" data-act="tfd" data-v="${i}">${esc(nm(B.me.mons[i].species))} <small>${Math.round(B.me.mons[i].hp*maxHPOf(S.team[B.me.mons[i].slot],B.me.mons[i].species))}</small></button>`).join('');}
   if($('tPvQ')){$('tPvQ').hidden=!(myFx.pivot&&bench.length);$('tPvC').innerHTML=bench.map(i=>{const m=B.me.mons[i];return `<button class="chip ${on(c.myPivotTo,i)}" data-act="tpv" data-v="${i}">${esc(nm(m.species))} <small>${Math.round(m.hp*maxHPOf(S.team[m.slot],m.species))}</small></button>`;}).join('');}
   // 先に動いた側
-  const showFirst=c.myKind==='move'&&!c.myNoAct&&c.opAct&&!c.opAct.startsWith('__');
-  $('tFirstQ').hidden=!showFirst;
-  if(showFirst){const auto=turnFirstAuto(c);if(!c.firstManual)c.first=auto;
+  // (おたがいに交代したときは、出たときの特性があれば、先に交代した側を出す。素早さの見込みで選んでおく)
+  const IN_AB=['intimidate','download','trace','imposter','drizzle','drought','sandstream','snowwarning','electricsurge','grassysurge','mistysurge','psychicsurge','supersweetsyrup'],swB=c.opAct==='__switch'&&c.swTo!=null?B.op.mons[c.swTo]:null;
+  const bothSw=c.myKind==='switch'&&!!swB&&(IN_AB.includes(knownAbility('me',me))||sp(swB.species).ab.some(a=>IN_AB.includes(a)));
+  const showFirst=bothSw||(c.myKind==='move'&&!c.myNoAct&&c.opAct&&!c.opAct.startsWith('__'));
+  $('tFirstQ').hidden=!showFirst;$('tFirstT').textContent=bothSw?'先に交代したのは':'先に動いたのは';
+  if(showFirst){const auto=bothSw?c.swFast||null:turnFirstAuto(c);if(!c.firstManual)c.first=auto;
     $('tFirstC').innerHTML=`<button class="chip ${on(c.first,'me')}" data-act="tfirst" data-v="me">自分が先</button><button class="chip ${on(c.first,'op')}" data-act="tfirst" data-v="op">相手が先</button>${auto&&!c.firstManual?'<span class="note" style="margin:0">素早さ・優先度から決まっています</span>':''}`;}
   // HPを入れる相手(技を受けた側)。変わったら「前」と「今」を入れ直す
   const tg=turnTargets(c);
-  if(c.hpFor!==tg.op){c.hpFor=tg.op;const ob=Math.round(tg.op.hp*100);$('tOB').value=ob;$('tOA').value=ob;$('tOR').value=ob;c.touched.op=false;}
+  if(c.hpFor!==tg.op){c.hpFor=tg.op;const ob=tg.op.hp>0?Math.max(1,Math.round(tg.op.hp*100)):0;$('tOB').value=ob;$('tOA').value=ob;$('tOR').value=ob;c.touched.op=false;}
   if(c.hpForMe!==tg.me){c.hpForMe=tg.me;const mx=maxHPOf(S.team[tg.me.slot],tg.me.species),cur=Math.round(tg.me.hp*mx);
     $('tMB').value=cur;$('tMB').max=mx;$('tMA').value=cur;$('tMA').max=mx;$('tMR').max=mx;$('tMR').value=cur;$('tMX').textContent=$('tMX2').textContent='/'+mx;c.touched.me=false;}
   $('tOName').textContent=nm(tg.op.species);$('tMName').textContent=nm(tg.me.species);
@@ -290,7 +439,7 @@ function drawTurnForm(){
   const ot=tg.op,u=usageOf(ot.species),share=k=>{if(!u||!u.nItem)return 0;const f=u.items.find(([x])=>x===k);return f?f[1]/u.nItem:0;};
   let rv='';
   if(!ot.item&&!sp(ot.species).mega){
-    const cand=['leftovers','lifeorb','rockyhelmet','sitrusberry','focussash','shellbell','weaknesspolicy','airballoon'].filter(k=>D.items[k]).sort((a,b)=>share(b)-share(a)).slice(0,6);
+    const cand=['leftovers','lifeorb','rockyhelmet','sitrusberry','focussash','shellbell','weaknesspolicy','airballoon'].concat(['flameorb','toxicorb','whiteherb','mentalherb','blacksludge','lumberry'].filter(k=>share(k)>=0.03)).filter(k=>D.items[k]).sort((a,b)=>share(b)-share(a)).slice(0,6);
     if(c.rev.item&&!cand.includes(c.rev.item))cand.unshift(c.rev.item);
     rv+=cand.map(k=>`<button class="chip ${on(c.rev.item,k)}" data-act="trev" data-k="item" data-v="${k}">${esc(itn(k))}${share(k)>=0.01?` <small>${pctTxt(share(k))}</small>`:''}</button>`).join('')+`<button class="chip" data-act="trev" data-k="item" data-v="__other">ほかの持ち物…</button>`;}
   const abs=[...new Set(sp(ot.species).ab)];
@@ -313,25 +462,36 @@ function drawTurnForm(){
     if(!c.myNoAct){
       RU.chances(c.myMove,'あなた','相手').forEach(x=>fxs.push(`<button class="chip ${c.myCh.includes(x.i)?'on':''}" data-act="tch" data-s="me" data-i="${x.i}">${esc(x.label)}</button>`));
       // 接触技: 相手の特性(ほのおのからだ・せいでんき・どくのトゲ・ほうし)で状態異常になったか(押すと、相手の特性も分かる)
-      if((mv.flags||[]).includes('contact')&&!me.status){const ab=op.ability||null,cand=(ab?[ab]:[...new Set(sp(op.species).ab)]).filter(a=>CONTACT_ST[a]);
+      if(RU.contact('me',me,c.myMove)&&!me.status){const fo=tg.op===op&&c.mega&&!op.mega?{species:c.mega}:tg.op,ab=fo.abilityNow||fo.ability||null,cand=(ab?[ab]:[...new Set(sp(fo.species).ab)]).filter(a=>CONTACT_ST[a]);
         cand.forEach(a=>{const st=CONTACT_ST[a];fxs.push(`<button class="chip ${c.myAbSt===a?'on':''}" data-act="tabst" data-v="${a}">相手の${esc(abName(a))}で自分が${ST[st]||st}</button>`);});}
-      if(mv.cat==='Status'&&mv.target!=='self'&&mv.acc!==101&&mv.acc<100||mv.cat==='Status'&&(mv.status||mv.vol)&&mv.target!=='self')fxs.push(`<button class="chip ${c.myMiss?'on':''}" data-act="tmiss" data-s="me">自分の${esc(mvn(c.myMove))}は外れた・効かなかった</button>`);
-      if(me.lock&&!me.lock.charge&&me.lock.move===c.myMove&&me.lock.n===1)fxs.push(`<button class="chip ${c.myCont?'on':''}" data-act="tcont" data-s="me">${esc(mvn(c.myMove))}がまだ続く(3ターン目へ)</button>`);
+      if(mv.cat==='Status'&&canFail(mv,me,c.myMove))fxs.push(`<button class="chip ${c.myMiss?'on':''}" data-act="tmiss" data-s="me">自分の${esc(mvn(c.myMove))}は外れた・効かなかった</button>`);
     }
   }
   if(c.opAct&&!c.opAct.startsWith('__')){
     const mv=D.moves[c.opAct]||{};
     RU.chances(c.opAct,'相手','あなた').forEach(x=>fxs.push(`<button class="chip ${c.opCh.includes(x.i)?'on':''}" data-act="tch" data-s="op" data-i="${x.i}">${esc(x.label)}</button>`));
-    if(mv.cat==='Status'&&(mv.status||mv.vol||mv.boosts)&&mv.target!=='self'&&mv.target!=='allySide')fxs.push(`<button class="chip ${c.opMiss?'on':''}" data-act="tmiss" data-s="op">相手の${esc(mvn(c.opAct))}は外れた・効かなかった</button>`);
-    if(op.lock&&!op.lock.charge&&op.lock.move===c.opAct&&op.lock.n===1)fxs.push(`<button class="chip ${c.opCont?'on':''}" data-act="tcont" data-s="op">相手の${esc(mvn(c.opAct))}がまだ続く</button>`);
+    if(mv.cat==='Status'&&canFail(mv,op,c.opAct))fxs.push(`<button class="chip ${c.opMiss?'on':''}" data-act="tmiss" data-s="op">相手の${esc(mvn(c.opAct))}は外れた・効かなかった</button>`);
   }
   // 連続技の回数・みがわりが消えたか・運で起きる特性(自分の技と相手の技)
   const opF=c.mega&&!op.mega?Object.assign({},op,{species:c.mega,ability:null,abilityNow:null}):op,atk=[];
-  if(c.myKind==='move'&&!c.charged&&!c.myNoAct)atk.push(['me',me,c.myMove,opF]);if(c.opAct&&!c.opAct.startsWith('__')&&!RU.needsCharge(c.opAct,'op',op,B))atk.push(['op',opF,c.opAct,tg.me]);
-  for(const [sd,m,mid,foe] of atk){const who=sd==='me'?'自分':'相手',mh=D.moves[mid]&&D.moves[mid].cat!=='Status'?K.multiHit(mid,{species:m.species,ability:knownAbility(sd,m)}):null;
+  if(c.myKind==='move'&&!c.charged&&!c.myNoAct)atk.push(['me',me,c.myMove,tg.op===op?opF:tg.op]);if(c.opAct&&!c.opAct.startsWith('__')&&!RU.needsCharge(c.opAct,'op',op,B))atk.push(['op',opF,c.opAct,tg.me]);
+  for(let [sd,m,mid,foe] of atk){const who=sd==='me'?'自分':'相手',mh=D.moves[mid]&&D.moves[mid].cat!=='Status'?K.multiHit(mid,{species:m.species,ability:knownAbility(sd,m)}):null;
     if(mh&&!mh.skill&&Object.keys(mh.probs).length>1){const v=c[sd==='me'?'myHits':'opHits'];fxs.push(`<span class="note" style="margin:0">${who}の${esc(mvn(mid))}が当たった回数:</span>`+Object.keys(mh.probs).map(n=>`<button class="chip ${v===+n?'on':''}" data-act="thits" data-s="${sd}" data-v="${n}">${n}回</button>`).join(''));}
-    if(foe&&RU.hitsSub(sd,m,foe,mid)){const on2=sd==='me'?'op':'me',br=subBreaks(c,on2,mid,subDmg(on2,mid,oppAfterForm(c)));fxs.push(`<button class="chip ${br?'on':''}" data-act="tsub" data-s="${on2}" data-v="${br?0:1}">${on2==='op'?'相手':'自分'}の みがわりが消えた</button>`);}
+    // このターンに、先に動いて みがわりを出した
+    const fmv=sd==='me'?c.opAct:c.myMove;if(foe&&fmv==='substitute'&&c.first&&c.first!==sd&&!(sd==='me'?c.opMiss:c.myMiss)&&!(foe.vol||[]).includes('substitute'))foe=Object.assign({},foe,{vol:(foe.vol||[]).concat('substitute'),subHP:0.25});
+    if(foe&&RU.hitsSub(sd,m,foe,mid)){const on2=sd==='me'?'op':'me',br=subBreaks(c,on2,mid,subDmg(on2,mid,oppAfterForm(c)));fxs.push(`<button class="chip ${br?'on':''}" data-act="tsub" data-s="${on2}" data-v="${br?0:1}">${on2==='op'?'相手':'自分'}の みがわりが消えた</button><button class="chip ${c[sd==='me'?'myMiss':'opMiss']?'on':''}" data-act="tmiss" data-s="${sd}">${who}の${esc(mvn(mid))}は みがわりにも当たらなかった</button>`);}
     else abLuck(sd,m,mid,foe).forEach(x=>fxs.push(`<button class="chip ${(c.abEv||[]).includes(x.key)?'on':''}" data-act="tabev" data-v="${x.key}">${esc(x.label)}</button>`));}
+  // あばれる技が続くか・つかれはてて こんらんしたか、こんらんが解けたか、ムラっけで変わった能力
+  for(const [sd,m] of [['me',c.myKind==='move'&&!c.charged?me:null],['op',c.opAct&&c.opAct!=='__switch'?op:null]]){if(!m)continue;const who=sd==='me'?'自分':'相手',L=m.lock&&!m.lock.charge?m.lock:null,act=sd==='me'?!c.myNoAct:!c.opAct.startsWith('__');
+    if(L){const cont=c[sd==='me'?'myCont':'opCont'],f0=(c.fat||{})[sd];if((L.n||1)===1&&act)fxs.push(`<button class="chip ${cont?'on':''}" data-act="tcont" data-s="${sd}">${who}の${esc(mvn(L.move))}がまだ続く(3ターン目へ)</button>`);
+      if(!cont)fxs.push(`<button class="chip ${f0===false?'on':''}" data-act="tfat" data-s="${sd}" data-v="0">${who}は こんらんしなかった</button><button class="chip ${f0?'on':''}" data-act="tfat" data-s="${sd}" data-v="1">つかれはてて こんらんした</button>`);}
+    if((m.vol||[]).includes('confusion'))fxs.push(`<button class="chip ${(c.confEnd||{})[sd]?'on':''}" data-act="tconf" data-s="${sd}">${who}の こんらんが解けた</button>`);}
+  const em={me:opFx.force&&c.myForceTo!=null?B.me.mons[c.myForceTo]:myFx.pivot&&c.myPivotTo!=null?B.me.mons[c.myPivotTo]:me,
+    op:myFx.force&&c.forceTo!=null?B.op.mons[c.forceTo]:(c.opAct==='__switch'||opFx.pivot)&&c.swTo!=null?B.op.mons[c.swTo]:c.mega&&!op.mega?{species:c.mega}:op};
+  for(const [sd,m] of [['me',em.me],['op',em.op]]){const s0=sp(m.species),u0=usageOf(m.species),may=sd==='op'&&!s0.mega&&!m.ability&&!m.abilityNow&&s0.ab.includes('moody')&&!(m.abNot||[]).includes('moody')&&u0&&(u0.abil||[]).some(([a,n])=>a==='moody'&&n/Math.max(1,u0.abil.reduce((x,[,y])=>x+y,0))>=0.1),ab=m.hp===0?null:knownAbility(sd,m)||(may?'moody':null);if(ab!=='moody')continue;const q=(c.moody||{})[sd]||{};
+    for(const [k,t] of [['up','上がった(+2)'],['dn','下がった(−1)']])fxs.push(`<span class="note" style="margin:0">${sd==='me'?'自分':'相手'}の ムラっけで${t}:</span>`+Object.keys(BO).map(s=>`<button class="chip ${q[k]===s?'on':''}" data-act="tmoody" data-s="${sd}" data-k="${k}" data-v="${s}">${BO[s]}</button>`).join(''));}
+  // 天気・フィールド・壁が、ふつうより長く続いているか(相手の持ち物が分からないとき。このターンで終わるはずのものだけ)
+  for(const [k,x] of longEnds()){const on2=(c.long||{})[k]!=null?c.long[k]:x.p>=0.5;fxs.push(`<button class="chip ${on2?'on':''}" data-act="tlong" data-k="${k}" data-v="${on2?0:1}">${esc(x.name)}が まだ続いている(${esc(itn(x.it))})</button>`);}
   // さいきのいのり: 復活したポケモン
   for(const [sd,mid] of [['me',c.myKind==='move'&&!c.myNoAct?c.myMove:null],['op',c.opAct]])if(mid==='revivalblessing'){const L=B[sd].mons.map((m,i)=>m.hp<=0&&(sd==='me'||m.seen)?i:-1).filter(i=>i>=0),cur=reviveIdx(c,sd);
     fxs.push(`<span class="note" style="margin:0">${sd==='me'?'自分':'相手'}の 復活したポケモン:</span>`+(L.length?L.map(i=>`<button class="chip ${cur===i?'on':''}" data-act="trevive" data-s="${sd}" data-v="${i}">${esc(nm(B[sd].mons[i].species))}</button>`).join(''):'<span class="note" style="margin:0">たおれた味方がいないので失敗</span>'));}
@@ -350,7 +510,7 @@ function drawTurnForm(){
   saveTurnDraft();
 }
 // ---------- 入れかけのターンの結果を残す(閉じてしまった・アプリが落ちたときに、続きから入れ直す) ----------
-const DRAFT_SEL=['opAct','myAbSt','abEv','revive','subBroke','myHits','opHits','swTo','forceTo','myPivotTo','first','firstManual','mega','myCh','opCh','myMiss','opMiss','myCont','opCont','myNoAct','rev','berry','trapChip','trapBranch','moveList'];
+const DRAFT_SEL=['long','hitSel','actedSel','myForceTo','opAuto','confEnd','fat','moody','opAct','myAbSt','abEv','revive','subBroke','myHits','opHits','swTo','forceTo','myPivotTo','first','firstManual','mega','myCh','opCh','myMiss','opMiss','myCont','opCont','myNoAct','rev','berry','trapChip','trapBranch','moveList'];
 let DRAFT_T=0;
 function saveTurnDraft(now){
   const d=S.turnDraft;if(!d||formKind!=='turn'||!formCtx||!$('tOA'))return;
@@ -388,10 +548,13 @@ function drawTurnHints(){
   // ダメージ計算の幅(相手: %、自分: HP)
   const myDmg=c.myKind==='move'&&!c.myNoAct&&!c.charged&&D.moves[c.myMove]&&D.moves[c.myMove].cat!=='Status';
   const cand=LAST&&LAST.cands.find(x=>x.kind==='move'&&x.id===c.myMove);
-  const opR=P&&myDmg&&cand&&cand.range&&tg.op===op&&P.T.op.hit?[cand.range[0]/100*P.T.op.mx,cand.range[1]/100*P.T.op.mx]:null;
-  let meR=null,noEff=false;
-  if(P&&c.opAct&&!c.opAct.startsWith('__')&&D.moves[c.opAct]&&D.moves[c.opAct].cat!=='Status'&&tg.me===me){
-    const rg=K.rangeFromOpp(oppAfterForm(c),myFormSpec(me),c.opAct,fieldNow(),inferOf(op),bpFor('op',op,c.opAct,c.first==='op'?'first':c.first==='me'?'last':null));
+  const at=(side,T)=>{try{return rangeAt(c,side,T);}catch(e){return null;}};
+  const opC=P&&myDmg&&cand&&cand.range&&tg.op===op&&P.T.op.hit?[cand.range[0]/100*P.T.op.mx,cand.range[1]/100*P.T.op.mx]:null,opA=P&&myDmg&&P.T.op.hit?at('op',P.T.op):null,opR=opA&&opA[1]>0?opA:opC;
+  // 相手が先に動いて、ダメージが「これにした」を押したときの計算と変わったとき(倒せる確率は出さない)
+  const opMoved=!!(opA&&opC&&Math.abs(opA[0]-opC[0])+Math.abs(opA[1]-opC[1])>P.T.op.mx*0.02);
+  let meR=P&&P.T.me.hit?at('me',P.T.me):null,noEff=false;if(meR&&!(meR[1]>0))meR=null;
+  if(!meR&&P&&c.opAct&&!c.opAct.startsWith('__')&&D.moves[c.opAct]&&D.moves[c.opAct].cat!=='Status'&&tg.me===me){
+    const rg=K.rangeFromOpp(oppAfterForm(c),nowSpec(me),c.opAct,fieldNow(),inferOf(op),bpFor('op',op,c.opAct,c.first==='op'?'first':c.first==='me'?'last':null));
     if(rg&&rg[1]>0&&P.T.me.hit)meR=rg;else if(rg&&rg[1]<=0)noEff=true;}
   // ダメージの真ん中で当たったとして、もう一度たどる(反動・吸収の量を合わせる)
   if(opR||meR){const A={me:meR?{v:Math.max(0,P.T.me.before-(meR[0]+meR[1])/2)}:'probe',op:opR?{v:Math.max(0,P.T.op.before-(opR[0]+opR[1])/2)}:'probe'};const P2=dryTurn(c,A);if(P2)P=P2;}
@@ -401,7 +564,7 @@ function drawTurnHints(){
   // 「だいたい」で入れる設定なら、よく使う目安のボタンも出す
   // 倒せる確率(16通りの乱数・急所・命中・持ち物の見込み)が五分五分に近いとき
   const subOp=myDmg&&RU.hitsSub('me',me,op,c.myMove);if(subOp)q+='<span class="hint">みがわりが受けるので、HPは減りません</span>';
-  if(!subOp&&myDmg&&cand&&cand.ko&&cand.ko.p[0]>0.005&&cand.ko.p[0]<0.995&&tg.op===op)q+=`<span class="hint">倒せる確率 ${CalcFeat.pctKo(cand.ko.p[0])}</span>`;
+  if(!subOp&&!opMoved&&myDmg&&cand&&cand.ko&&cand.ko.p[0]>0.005&&cand.ko.p[0]<0.995&&tg.op===op)q+=`<span class="hint">倒せる確率 ${CalcFeat.pctKo(cand.ko.p[0])}</span>`;
   if(PREF.hpTol==='rough')q+=[75,50,25].map(v=>`<button class="chip" data-act="qfill" data-t="tOA" data-v="${v}">約${v}%</button>`).join('');
   if(c.nohitVals)q+=`<button class="chip" data-act="qfill" data-t="tOA" data-v="${c.nohitVals.op}">ダメージなし</button>`;
   $('tOQ').innerHTML=q;
@@ -424,6 +587,10 @@ function drawTurnPreview(){
     const out=[];
     if(s){let t=`技を受けた直後 <b>${s.hi-s.lo>2?u(s.lo)+'〜'+u(s.hi):u(s.a)}</b>`;if(s.unknown||s.hi-s.lo>0.15*s.mx||(sol.F[side]<=0&&s.hi>0.5))t+='(はっきりしないので型の推定には使いません)';out.push(t);}
     const evs=hpEvText(T.pre.concat(T.post),T.mx,pct);if(evs)out.push('自動で入れる効果: '+esc(evs));
+    // 回復などで、当たったのか当たっていないのかHPだけでは分からないとき: どちらとみているかを出して、直せるようにする
+    const am=(sol.amb||{})[side],mv=side==='op'?c.myMove:c.opAct;if(am!=null&&D.moves[mv])out.push(`${esc(mvn(mv))}は ${am?'当たった':'当たっていない'}とみています <button class="chip" data-act="thitsel" data-s="${side}" data-v="${am?0:1}">${am?'当たっていない(外れた・効かなかった)':'当たった'}</button>`);
+    const ac=(sol.amb||{})[side+'Act'],am2=side==='op'?c.opAct:c.myMove;if(ac!=null&&D.moves[am2])out.push(`倒れる前に ${esc(mvn(am2))}を ${ac?'出した':'出していない'}とみています <button class="chip" data-act="tacted" data-s="${side}" data-v="${ac?0:1}">${ac?'出していない':'出した'}</button>`);
+    if(T.left)out.push('引っ込む前に見えていたHPを入れてください');
     return out.join('<br>');};
   $('tOP').innerHTML=line('op');$('tMP').innerHTML=line('me');
 }
@@ -444,7 +611,7 @@ function revealFromHP(c,sol){
   const B=S.battle,op=oppActive(),me=myActive(),R=sol.r,T=R.T;if(!op||!me||B.op.mons[T.op.idx]!==op&&!c.mega)return null;
   const opT=B.op.mons[T.op.idx],meT=B.me.mons[T.me.idx],noItem=!opT.item&&!opT.itemGone&&!c.rev.item&&!c.itemTip&&!sp(c.mega||opT.species).mega,
     abs=[...new Set(sp(c.mega||opT.species).ab)],noAb=!c.mega&&!opT.ability&&!opT.abilityNow&&!c.rev.ab&&abs.length>1;
-  const myMv=c.myKind==='move'&&!c.myNoAct&&!c.charged?c.myMove:null,opMv=c.opAct&&!c.opAct.startsWith('__')?c.opAct:null,clean=x=>!x.pre.concat(x.post).some(e=>e.unknown||e.maybe);
+  const myMv=c.myKind==='move'&&!c.myNoAct&&!c.charged?c.myMove:null,opMv=c.opAct&&!c.opAct.startsWith('__')?c.opAct:null,clean=x=>!x.pre.concat(x.post).some(e=>e.unknown||e.soft||e.maybe);
   const isDmg=k=>k&&D.moves[k]&&D.moves[k].cat!=='Status';
   // さめはだ・ゴツゴツメット: 自分の接触技を当てて、相手の攻撃は受けていないのに、自分のHPがちょうど1/8(1/6)減った
   if(myMv&&isDmg(myMv)&&T.op.hit&&!T.me.hit&&meT===me&&!isDmg(opMv)&&clean(T.me)&&RU.contact('me',me,myMv)){
@@ -462,8 +629,8 @@ function revealFromHP(c,sol){
     if(quiet&&!heal&&isDmg(opMv)&&(T.me.hit)&&!RU.fx(opMv).recoil&&!RU.fx(opMv).mindblown&&d<=-8.9&&d>=-11.1&&c.vals.oa>0)return{rev:{item:'lifeorb'},why:'攻撃したあとのHPの減り方から'};
   }
   // きあいのタスキ: 満タンから、いちばん小さいダメージでも倒れるはずの技(連続技でない)を受けて、1%だけ残った
-  if(myMv&&isDmg(myMv)&&opT===op&&noItem&&T.op.hit&&c.vals.ob>=100&&c.vals.oa===1&&!abs.includes('sturdy')&&!K.multiHit(myMv,myFormSpec(me))){
-    const g=K.rangeVsOpp(myFormSpec(me),oppAfterForm(c),myMv,fieldNow(),inferOf(op),bpFor('me',me,myMv,null));if(g&&g.lo>=101)return{tip:'focussash',why:'倒れるはずの攻撃で1%残ったので'};}
+  if(myMv&&isDmg(myMv)&&opT===op&&noItem&&T.op.hit&&c.vals.ob>=100&&c.vals.oa===1&&!abs.includes('sturdy')&&!K.multiHit(myMv,nowSpec(me))){
+    const g=K.rangeVsOpp(nowSpec(me),oppAfterForm(c),myMv,fieldNow(),inferOf(op),bpFor('me',me,myMv,null));if(g&&g.lo>=101)return{tip:'focussash',why:'倒れるはずの攻撃で1%残ったので'};}
   return null;
 }
 const shareOf=(m,k)=>{const u=usageOf(m.species);if(!u||!u.nItem)return 0;const f=u.items.find(([x])=>x===k);return f?f[1]/u.nItem:0;};
@@ -481,7 +648,7 @@ function openTurnForm(ctx){
   const si=RU.sleepInfo(me),sleepy=ctx.myKind==='move'&&!['sleeptalk','snore'].includes(ctx.myMove)&&((si&&si.pWake<0.5)||me.status==='frz');
   // 相手の技が決まっているとき(反動・あばれる・溜め・持ち物が分かっているこだわり・アンコール)は、その技を先に選んでおく(違えば押し直せる)
   const fixedMv=op.recharge?'__status':(lockedOf('op',op)||{}).move||null;
-  formKind='turn';formCtx=Object.assign({},ctx,{opAct:fixedMv,swTo:null,forceTo:null,myPivotTo:null,first:null,firstManual:false,mega:oppPlan(op)||null,canMega:!op.mega&&!megaUsed('op')&&megasOf(op.base).length>0&&!(op.item&&!op.itemGone&&!(D.items[op.item]||{}).mega),moveList,predP,hpFor:null,hpForMe:null,
+  formKind='turn';formCtx=Object.assign({},ctx,{hitSel:{},opAuto:!!fixedMv,opAct:fixedMv,swTo:null,forceTo:null,myPivotTo:null,first:null,firstManual:false,mega:oppPlan(op)||null,canMega:!op.mega&&!megaUsed('op')&&megasOf(op.base).length>0&&!(op.item&&!op.itemGone&&!(D.items[op.item]||{}).mega),moveList,predP,hpFor:null,hpForMe:null,
     myCh:[],opCh:[],myMiss:false,opMiss:false,myCont:false,opCont:false,myNoAct:!!sleepy,rev:{item:null,ab:null},abEv:[],revive:{},subBroke:{},myHits:null,opHits:null,berry:{me:false,op:false},trapChip:{},trapBranch:{},touched:{op:false,me:false}});
   const myCur=Math.round(me.hp*mx),myDmg=ctx.myKind==='move'&&!ctx.charged&&D.moves[ctx.myMove]&&D.moves[ctx.myMove].cat!=='Status';
   $('fmT').textContent=`ターン${B.turn-1}の結果`;
@@ -493,8 +660,9 @@ function openTurnForm(ctx){
    ${formCtx.canMega?`<div class="q"><b><span class="step">1</span>相手はメガシンカした?</b><div class="chips" id="tMegaC"></div></div>`:''}
    <div class="q"><b><span class="step">${formCtx.canMega?2:1}</span>相手の行動</b><div class="chips" id="tActC"></div><div class="chips" id="tSwC" hidden></div></div>
    <div class="q" id="tForceQ" hidden><b>入れ替わって出てきた相手</b><div class="chips" id="tForceC"></div></div>
-   <div class="q" id="tFirstQ" hidden><b>先に動いたのは</b><div class="chips" id="tFirstC"></div></div>
+   <div class="q" id="tFirstQ" hidden><b id="tFirstT">先に動いたのは</b><div class="chips" id="tFirstC"></div></div>
    <div class="q" id="tPvQ" hidden><b>${esc(mvn(ctx.myMove||''))}のあとの自分の交代先</b><div class="chips" id="tPvC"></div></div>
+   <div class="q" id="tFdQ" hidden><b>引きずり出された自分のポケモン</b><div class="chips" id="tFdC"></div></div>
    <div class="q" id="tHPq"><b><span class="step">${formCtx.canMega?3:2}</span>ターンの終わりのHP</b>
    <div class="hpq"><div class="qh"><span><b>相手</b> <span class="note" id="tOName"></span></span>
     <span class="note">はじめ <input type="number" inputmode="numeric" class="mini-in" id="tOB" min="1" max="100" aria-label="相手のHP(ターンのはじめ)">%</span></div><div class="hp"><input type="range" id="tOR" min="0" max="100" step="1" aria-label="相手のHP"><span class="hpn"><input type="number" inputmode="numeric" id="tOA" enterkeyhint="next" min="0" max="100" aria-label="相手のHP %">%</span></div><div class="chips qk" id="tOQ"></div><p class="note tpv" id="tOP"></p></div>
@@ -526,17 +694,36 @@ function finishMyMove(){
   applyMove('me',pm.id,{hit:true,charged:pm.charged});
   endOfTurn();
 }
+// このターンの終わりで切れるはずの、相手が出した天気・フィールド・壁(持ち物が分からず、8ターン続くかもしれないもの)。[[鍵, {name, it, i, p: その持ち物の見込み}]]
+function longEnds(){
+  const B=S.battle,out=[],R=B.turn-1;if(!B.durV)return out;
+  for(const [k,x] of Object.entries(B.longBy||{})){if(!x)continue;const m=B.op.mons[x.i];if(!m||m.item||m.itemGone)continue;
+    const c=k.startsWith('op:')?k.slice(3):null,until=k==='weather'?B.weather&&B.weatherUntil:k==='terrain'?B.terrain&&B.terrainUntil:B.op.conds[c]&&(B.op.condUntil||{})[c];
+    if(until===R)out.push([k,{name:k==='weather'?WE[B.weather]:k==='terrain'?TE[B.terrain]:CO[c],it:x.it,i:x.i,p:shareOf(m,x.it)}]);}
+  return out;
+}
 // 天気の終わり: Showdownでは、ターンの終わりのはじめに天気が切れる(最後のターンは すなあらしのダメージ・あめうけざら などがない)
 function endWeather(){const B=S.battle,ended=u=>B.durV?B.turn-1>=u:B.turn>=u;if(B.weatherUntil&&ended(B.weatherUntil)&&B.weather){addLog(`${WE[B.weather]}が終わった`);B.weather=null;B.weatherUntil=null;}}
 // ターンの終わり: かそく・あくび・もうどくのカウント、天気・フィールド・壁・トリックルーム・おいかぜの終わり
-function endOfTurn(){
+// skip: {me|op: true} その側は、ターンの途中で引っ込んだ(次に出てきたポケモンに、あとで入れる: lateEot)
+function endOfTurn(skip){
   const B=S.battle,ended=u=>B.durV?B.turn-1>=u:B.turn>=u;
-  for(const side of['me','op']){const P=B[side];if(P.active==null)continue;const m=P.mons[P.active];const t=RU.endTurn(side,m,B,side==='me'?'あなた':'相手');if(t.length)addLog(t.join('、'));}
+  for(const side of['me','op']){const P=B[side];if(P.active==null||(skip||{})[side])continue;const m=P.mons[P.active];const t=RU.endTurn(side,m,B,side==='me'?'あなた':'相手');if(t.length)addLog(t.join('、'));}
+  // ねがいごと: 次のターンの終わりに回復する(回復したら消す)
+  for(const side of['me','op']){const w=B[side].wish;if(w&&!(skip||{})[side]&&(B.resolving?B.turn-1:B.turn)>=w.until)B[side].wish=null;}
   endWeather();
   if(B.terrainUntil&&ended(B.terrainUntil)&&B.terrain){addLog(`${TE[B.terrain]}が終わった`);B.terrain=null;B.terrainUntil=null;}
   if(B.gravity&&B.gravityUntil&&ended(B.gravityUntil)){addLog('じゅうりょくが終わった');B.gravity=false;B.gravityUntil=null;}
   if(B.trUntil&&ended(B.trUntil)&&B.trickroom){addLog('トリックルームが終わった');B.trickroom=false;B.trUntil=null;}
   for(const side of['me','op']){const P=B[side];const u=P.condUntil||{};for(const k of Object.keys(u)){if(ended(u[k])&&P.conds[k]){delete P.conds[k];delete u[k];addLog(`${side==='me'?'自分':'相手'}の側の${CO[k]||k}が終わった`);}}}
+}
+// ターンの途中で入れ替わって出てきたポケモン(ききかいひ・レッドカード)が受ける、ターンの終わりの効果(たべのこし・天気・どく・どくどくだま など)
+function lateEot(side,m){
+  const B=S.battle,L=B.lateEot;if(!L||!L[side])return;L[side]=false;if(!m||m.hp<=0)return;
+  const fs=side==='me'?'op':'me',fm=B[fs].active==null?null:B[fs].mons[B[fs].active],mx=hpMx(side,m),r0=B.resolving;B.resolving=true;
+  try{const ev=RU.eotHP(side,m,B,mx,fs,fm,fm?hpMx(fs,fm):0),r=RU.runHP(side==='me'?Math.round(m.hp*mx):m.hp*mx,ev,mx,RU.noEat(side,B)?null:RU.berryOf(side,m,mx));
+    if(r.ate)RU.useItem(side,m,`${side==='me'?'自分':'相手'}の${nm(m.species)}: きのみで回復`);m.hp=r.hp/mx;const t=hpEvText(ev,mx,side==='op');if(t)addLog(`${side==='me'?'自分':'相手'}の${nm(m.species)}(ターンの終わり): ${t}`);
+    B[side].wish=B[side].wish&&B.turn-1>=B[side].wish.until?null:B[side].wish;m.justIn=true;const q=RU.endTurn(side,m,B,side==='me'?'あなた':'相手');if(q.length)addLog(q.join('、'));}finally{B.resolving=r0;}
 }
 function saveTurn(){
   // 入力が足りないときは、知らせる文と、その欄を見えるところへ送る
@@ -549,7 +736,8 @@ function saveTurn(){
   const v=readVals();
   if(!(v.oa>=0&&v.oa<=100))return err('相手のHPは0〜100%で入れてください','tOA');
   if(!(v.ma>=0&&v.ma<=mx))return err('自分のHPは0〜'+mx+'で入れてください','tMA');
-  if(!(v.ob>0&&v.ob<=100)||!(v.mb>0&&v.mb<=mx))return err('「前」のHPを入れてください');
+  // 自分の交代先が、出てすぐ設置技で倒れたときは、はじめから0
+  if(!(v.ob>0&&v.ob<=100)||!((v.mb>0||tg.me.hp<=0)&&v.mb<=mx))return err('「はじめ」のHPを入れてください');
   pushHist();
   B.pendingMove=null;
   c.vals=v;c.myCrit=!!($('tMC')&&$('tMC').checked);c.opCrit=!!($('tOC')&&$('tOC').checked);c.itemTip=$('tItem')?$('tItem').value:'';
@@ -557,7 +745,14 @@ function saveTurn(){
   // HPの変化から、相手の持ち物・特性が分かるときは、入れてから計算し直す
   let found=null;try{found=sol?revealFromHP(c,sol):null;if(found){if(found.rev)Object.assign(c.rev,found.rev);if(found.tip)c.itemTip=found.tip;sol=solveTurn(c)||sol;}}catch(e){console.warn('reveal',e);}
   if(!sol){undo();return err('計算できませんでした。「はじめ」と終わりのHPの数字(はじめより増えすぎていないか、0〜100%か)と、相手の行動を見直してください');}
-  c.berryMode={me:sol.sv.me?sol.sv.me.ate:undefined,op:sol.sv.op?sol.sv.op.ate:undefined};
+  // 入れ替わるポケモンが選ばれていないとき(ターンの終わりの たべのこし・天気・どくなどは、出てきたほうが受けるので、先に選んでもらう)
+  // (相手の3匹目をたおして終わったときは、選ぶことがない)
+  const won=sol.r.T.op.end<=0&&B.op.mons.filter((m,i)=>m.seen&&(m.hp<=0||i===sol.r.T.op.idx)).length>=BRING;
+  const lost=sol.r.T.me.end<=0&&B.me.mons.filter((m,i)=>m.hp<=0||i===sol.r.T.me.idx).length>=BRING;
+  if(!won&&!lost){const r=sol.r,miss=r.exit.me?null:r.myRes.pivot&&c.myPivotTo==null&&B.me.mons.some((m,i)=>i!==B.me.active&&m.hp>0)&&r.T.me.end>0?['自分の交代先を選んでください','tPvQ']:r.forcedMe&&c.myForceTo==null?['引きずり出された自分のポケモンを選んでください','tFdQ']
+      :r.opRes.pivot&&c.swTo==null&&B.op.mons.some((m,i)=>i!==B.op.active&&opCanCome(B,m))&&r.T.op.end>0?['相手の交代先を選んでください','tSwC']:r.myRes.force&&r.myRes.hit&&c.forceTo==null&&B.op.mons.some((m,i)=>i!==B.op.active&&opCanCome(B,m))&&r.T.op.end>0?['入れ替わって出てきた相手を選んでください','tForceQ']:null;
+    if(miss){undo();return err(miss[0],miss[1]);}}
+  c.berryMode={me:sol.sv.me?sol.sv.me.ate||sol.r.T.me.ateB:undefined,op:sol.sv.op?sol.sv.op.ate||sol.r.T.op.ateB:undefined};
   const t0=B.turn-1;LOGT=t0;
   let R;
   try{
@@ -568,7 +763,7 @@ function saveTurn(){
     R=simTurn(c,sol.A);
     // 入れた今のHPを最後に入れる(技を受けた側)。ほかのポケモンは、たどった値
     for(const h of R.H){const m=B[h.side].mons[h.idx];if(!m)continue;
-      if(h.tgt)m.hp=h.side==='me'?v.ma/h.mx:v.oa/100;else m.hp=Math.max(0,Math.min(1,h.hp/h.mx));}
+      if(h.tgt){m.hp=h.side==='me'?v.ma/h.mx:v.oa/100;if(m.hp>0&&h.regen)m.hp=Math.min(1,m.hp+h.regen/h.mx);}else m.hp=Math.max(0,Math.min(1,h.hp/h.mx));}
     const opT=B.op.mons[R.T.op.idx],meT=B.me.mons[R.T.me.idx];
     if(v.oa!==v.ob)addLog(`相手の${nm(opT.species)}: ${v.ob}% → ${v.oa}%${v.oa<=0?'(たおした)':''}`);
     if(v.ma!==v.mb)addLog(`自分の${nm(meT.species)}: ${v.mb} → ${v.ma}${v.ma<=0?'(たおされた)':''}`);
@@ -581,7 +776,7 @@ function saveTurn(){
       if(!s||s.unknown||s.hi-s.lo>0.15*s.mx||(sol.F[side]<=0&&s.hi>0.5))continue;
       // 量に幅がある効果(相手の最大HPで量が変わる吸収・反動など)の分だけ、許すずれを広げる(前は見込みの量で決めていて、正しい型を外すことがあった)
       const T=R.T[side],W=T.pre.concat(T.post).reduce((a,e)=>a+(e.w||0),0);
-      const half=(s.hi-s.lo)/2;
+      const half=Math.max(s.hi-s.a,s.a-s.lo);
       if(d.kind==='def'){d.before=Math.round(d.before/s.mx*1000)/10;d.after=Math.round(s.a/s.mx*1000)/10;if(half||W)d.tol=(d.tol||1)+(half+W)/s.mx*100;
         if(dx.dHP&&d.move===c.myMove)d.dHP=dx.dHP;}
       else{d.before=Math.round(d.before);d.after=Math.round(s.a);d.me.curHP=d.before;if(half||W)d.tolHP=(d.tolHP||1)+Math.ceil(half+W);
@@ -591,8 +786,9 @@ function saveTurn(){
     if(dx.hpObs){const o=B.op.mons[dx.hpObs.opIdx];delete dx.hpObs.opIdx;if(o)o.obs.push(dx.hpObs);}
   }finally{LOGT=null;}
   const bench=B.me.mons.some((m,i)=>i!==B.me.active&&m.hp>0);
+  B.lateEot=R.exit.me||R.exit.op?{me:!!R.exit.me,op:!!R.exit.op}:null;
   if(R.myRes.pivot&&!R.myPivoted&&myActive().hp>0&&bench)B.pivot={move:c.myMove};
-  else if(R.forcedMe&&myActive().hp>0&&bench)B.pivot={forced:true,move:c.opAct};
+  else if(R.forcedMe&&!R.myForced&&myActive().hp>0&&bench)B.pivot={forced:true,move:c.opAct};
   // 相手の行動の予想(1位)が当たったか(戦績の「相手の予想が当たった割合」に使う)
   try{const PL=LAST&&LAST.oppPred&&LAST.oppPred.list,pr=PL&&PL[0],same=x=>x.kind==='move'?x.id===c.opAct:x.kind==='switch'?c.opAct==='__switch':false;
     if(pr&&c.opAct&&op0){const hit=same(pr);B.predAct=[(B.predAct||[0,0])[0]+(hit?1:0),(B.predAct||[0,0])[1]+1];
@@ -600,7 +796,7 @@ function saveTurn(){
       if(!PL.slice(0,3).some(same)&&D.moves[c.opAct])addLog(`相手の${mvn(c.opAct)}は 予想の上位3つの外でした`);}}catch(e){}
   // 持っていないと分かる持ち物(相手): HPの動きから決める。はっきり言えるときだけ
   try{const o=op0;if(o&&o.hp>0&&!o.item&&!o.itemGone){const no=new Set(o.notItems||[]),opMv=c.opAct&&D.moves[c.opAct],myMv=c.myKind==='move'&&D.moves[c.myMove];
-    const sab=new Set(sp(o.species).ab),kab=knownAbility('op',o),may=a=>kab?kab===a:sab.has(a),still=oppActive()===o;
+    const sab=new Set(sp(o.species).ab),kab=sureAbility('op',o),may=a=>kab?kab===a:sab.has(a),still=oppActive()===o;
     // いのちのたま: 攻撃技を当てたのに、こちらの攻撃を受けずにHPが減っていない(吸収技・マジックガード・ちからずくの見込みは除く)
     if(still&&opMv&&opMv.cat!=='Status'&&R.hitMe&&!R.hitOp&&!(opMv.drain||(opMv.fx||{}).drain)&&!may('magicguard')&&!may('sheerforce')&&o.hp>=opH0-0.004)no.add('lifeorb');
     // たべのこし・くろいヘドロ: 攻撃を受けず、HPが減っていたのに増えていない(天気・状態異常・やどりぎなどで減る分がないとき)
@@ -616,9 +812,9 @@ function saveTurn(){
     if(no.size)o.notItems=[...no];}}catch(e){console.warn('notItems',e);}
   // ききかいひ・にげごし: HPが半分以下になったら(倒れていなければ)引っ込む
   const EE={emergencyexit:'ききかいひ',wimpout:'にげごし'};let opExit=null;
-  {const m=myActive(),ab=m&&knownAbility('me',m);if(!B.pivot&&m===me0&&EE[ab]&&m.hp>0&&m.hp<=0.5&&meH0>0.5&&bench)B.pivot={forced:true,ee:EE[ab]};
+  {const m=myActive(),ab=m&&knownAbility('me',m);if(!B.pivot&&EE[ab]&&m.hp>0&&(R.exit.me&&!R.redCardMe||m===me0&&m.hp<=0.5&&(meH0>0.5||R.preEot.me>0.5))&&bench)B.pivot={forced:true,ee:EE[ab]};
     else if(!B.pivot&&R.redCardMe&&m&&m.hp>0&&bench)B.pivot={forced:true,ee:'相手のレッドカード'};}
-  {const o=oppActive(),ab=o&&knownAbility('op',o),why=o&&o===op0&&o.hp>0&&(EE[ab]&&o.hp<=0.5&&opH0>0.5?EE[ab]:R.redCardOp?'自分のレッドカード':null);
+  {const o=oppActive(),ab=o&&knownAbility('op',o),why=o&&o.hp>0&&(EE[ab]&&(R.exit.op&&!R.redCardOp||o===op0&&o.hp<=0.5&&(opH0>0.5||R.preEot.op>0.505))?EE[ab]:R.redCardOp?'自分のレッドカード':null);
     if(why&&B.op.mons.some(x=>x!==o&&opCanCome(B,x))){
       opExit=`相手の${nm(o.species)}は ${why}で引っ込みました。出てきた相手のポケモンを押してください`;addLog(opExit.replace(/。.*$/,''));
       switchOutFx('op',o);releaseTraps('op');resetMon(o);B.opExitIdx=B.op.active;B.op.active=null;B.opExit=why;}}
@@ -651,22 +847,32 @@ function hazardsOnEntry(side,m,toEv){
   // 量と決まりは rules.js(Showdownと同じ: それぞれ切り捨て)。自分は正確な最大HP、相手は型の見込みの最大HP
   const who=side==='me'?'あなた':'相手',mx=hpMx(side,m),hp=side==='me'?Math.round(m.hp*mx):m.hp*mx;
   const r=RU.hazards(side,m,B,{mx,hp,who,foe:side==='me'?oppActive():myActive()}),msg=r.texts.slice(),tot=r.ev.reduce((a,e)=>a-e.d,0);
+  // HPが半分以下で出てきたとき(さいきのいのりで復活したあと など): オボンのみをすぐ食べる
+  if(!toEv&&tot<=0&&m.hp>0){const b=RU.noEat(side,B)?null:RU.berryOf(side,m,mx);if(b&&hp<=mx/2&&!m.itemGone){m.hp=Math.min(mx,hp+b.d)/mx;RU.useItem(side,m,`${side==='me'?'自分':'相手'}の${nm(m.species)}: ${itn(b.k)}で回復`);}}
   if(tot>0){if(toEv)r.ev.forEach(toEv);
-    else{let h=Math.max(0,hp-tot);const b=RU.berryOf(side,m,mx);m.hp=h/mx;
+    else{let h=Math.max(0,hp-tot);const b=RU.noEat(side,B)?null:RU.berryOf(side,m,mx);m.hp=h/mx;
       // オボンのみ: 設置技で半分以下になったら、出てすぐに食べる
       if(h>0&&b&&h<=mx/2){h=Math.min(mx,h+b.d);m.hp=h/mx;RU.useItem(side,m,`${side==='me'?'自分':'相手'}の${nm(m.species)}: ${itn(b.k)}で回復`);}}
     msg.unshift(`${r.ev.map(e=>hpkName(e.k)).join('・')}で ${side==='me'?Math.round(tot):Math.round(tot/mx*100)+'%'}のダメージ`);}
   if(msg.length)addLog(`${who}の${nm(m.species)}: ${msg.join('、')}`);
 }
 // ---------- 場に出たときの特性(天気・フィールド・いかく)を自動で入れる ----------
+// 出たときに、必ず画面に名前が出る特性
+const SHOWN_AB=new Set(['intimidate','download','drizzle','drought','sandstream','snowwarning','electricsurge','grassysurge','mistysurge','psychicsurge','moldbreaker','teravolt','turboblaze','pressure','unnerve','airlock','cloudnine','supersweetsyrup','intrepidsword','dauntlessshield','slowstart','neutralizinggas','auraguard','fairyaura','darkaura']);
 function likelyAbility(side,m){
   const s=sp(m.species);
   if(side==='me'){const t=S.team[m.slot];return s.mega?s.ab[0]:(t&&t.ability)||s.ab[0];}
   if(m.ability)return m.ability;
   if(s.mega||new Set(s.ab).size===1)return s.ab[0];
-  const u=usageOf(m.species);
-  if(u&&u.abil&&u.abil.length){const tot=u.abil.reduce((a,[,c])=>a+c,0),[k,c]=u.abil[0];if(tot>=5&&c/tot>=0.8)return k;}
+  const u=usageOf(m.species);if((m.abNot||[]).length)return abGuess(m);
+  // (使用率は、姿ちがいを分けずに数えている。この姿にない特性は除く)
+  if(u&&u.abil&&u.abil.length&&formShare(m.species)>=0.05){const L=u.abil.filter(([a])=>s.ab.includes(a)),tot=L.reduce((a,[,c])=>a+c,0);if(tot>=5&&L[0][1]/tot>=0.8)return L[0][0];}
   return null;
+}
+// へんしんした: うつした相手の性格・能力ポイント(自分のポケモンをうつしたなら正確な値、相手をうつしたなら型の見込み)
+function fillTransform(side,m,foe){
+  if(!m||!m.transformInto||m.tfSet||!foe)return;if(side==='op'){const t=S.team[foe.slot];m.tfSet={nature:t.nature||'serious',sp:Object.assign({},t.sp||{})};}
+  else{const rep=oppRepSet(foe,inferOf(foe))||CF.stdSet(foe.species);m.tfSet={nature:rep.nature,sp:Object.assign({},rep.sp||{})};}
 }
 function entryEffects(side,m,mega){
   const B=S.battle;if(!B||!m||m.hp<=0)return;
@@ -674,15 +880,14 @@ function entryEffects(side,m,mega){
   const fa=ab?RU.fieldAbility(side,m,ab,B):null;if(fa)msgs.push(`${abName(ab)}で${fa.weather?WE[B.weather]:TE[B.terrain]}(${fa.turns}ターン)`);
   const foe=side==='me'?oppActive():myActive(),who=side==='me'?'あなた':'相手',foeWho=side==='me'?'相手':'あなた';
   // いかく・ダウンロードなど(特性が分かっているときは rules.js、相手の特性が分からないときは上位勢の9割以上がいかくなら、いかくとみなす)
-  if(knownAbility(side,m))msgs.push(...RU.onEntry(side,m,foe,B,mega,who,foeWho));
+  if(knownAbility(side,m)){const t=RU.onEntry(side,m,foe,B,mega,who,foeWho);if(t.length&&!sureAbility(side,m))t[0]=`${abName(abGuess(m))}(使用率9割以上): ${t[0]}`;msgs.push(...t);}
   // メタモン: 特性が分からなくても、上位勢の9割以上が かわりもの なら、かわりものとみなす
-  else if(!mega&&ab==='imposter'&&foe&&foe.hp>0){const a0=m.abilityNow||null;m.abilityNow='imposter';const t=RU.onEntry(side,m,foe,B,mega,who,foeWho);if(!m.transformInto)m.abilityNow=a0;msgs.push(...t.map(x=>x+'(使用率から)'));}
-  // へんしんした: うつした相手の性格・能力ポイント(自分のポケモンをうつしたなら正確な値、相手をうつしたなら型の見込み)
-  if(m.transformInto&&!m.tfSet&&foe){if(side==='op'){const t=S.team[foe.slot];m.tfSet={nature:t.nature||'serious',sp:Object.assign({},t.sp||{})};}
-    else{const rep=oppRepSet(foe,inferOf(foe))||CF.stdSet(foe.species);m.tfSet={nature:rep.nature,sp:Object.assign({},rep.sp||{})};}}
   else if(!mega&&ab==='intimidate'&&foe&&foe.hp>0){msgs.push('いかく(使用率9割以上)');msgs.push(...RU.boost(side==='me'?'op':'me',foe,{atk:-1},true,foeWho,B,side,m));}
+  else if(!mega&&ab==='imposter'&&foe&&foe.hp>0){const a0=m.abilityNow||null;m.abilityNow='imposter';const t=RU.onEntry(side,m,foe,B,mega,who,foeWho);if(!m.transformInto)m.abilityNow=a0;msgs.push(...t.map(x=>x+'(使用率から)'));}
+  fillTransform(side,m,foe);
   // 出たあと: 〜シード・しろいハーブ(分かっている持ち物だけ)
   msgs.push(...RU.afterEntry(side,m,foe,B,who,foeWho));
-  if(side==='op')B.intimAsk=!mega&&!ab&&sp(m.species).ab.includes('intimidate')&&!m.ability?m.species:null;
+  // 出たときに画面に出る特性(いかく・ダウンロード・かたやぶり など)があって、まだ分かっていない相手: 出たかどうかを聞く
+  if(side==='op'){const abs=!mega&&!ab&&!m.ability&&!m.abilityNow?[...new Set(sp(m.species).ab)].filter(a=>SHOWN_AB.has(a)&&!(m.abNot||[]).includes(a)):[];B.abAsk=abs.length?{i:B.op.mons.indexOf(m),abs}:null;}
   if(msgs.length){addLog(`${side==='me'?'自分':'相手'}の${nm(m.species)}: ${msgs.join('、')}`);setTimeout(()=>toast(msgs.join('、')+'を入れました',2600),200);}
 }

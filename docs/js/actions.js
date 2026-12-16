@@ -29,14 +29,22 @@ document.addEventListener('click',ev=>{
   else if(act==='turn'){pushHist('turn');B.turn=Math.max(1,B.turn+(+el.dataset.d));rerender();}
   else if(act==='act'){pushHist();const side=el.dataset.s,P=B[side],first=side==='op'&&P.active==null&&!B.opExit;if(side==='op')B.opExit=null;if(P.active!=null&&P.active!==i){switchOutFx(side,P.mons[P.active]);releaseTraps(side);resetMon(P.mons[P.active]);}
     if(P.active!==i){if(first)B.opLead=P.mons[i].species;P.active=i;const m=P.mons[i];m.seen=true;m.turns_in=1;m.boosts={};m.vol=[];m.last_move=null;addLog(`${side==='op'?'相手':'自分'}: ${nm(m.species)}が出てきた`);
-      if(first)entryEffects('me',myActive());else hazardsOnEntry(side,m);entryEffects(side,m);
+      // 先発: 出たときの特性は、素早さの速い方から(おたがいに天気を変えるなら、遅い方の天気が残る)。自分のポケモンも倒れているときは、次の自分のポケモンが出てから
+      if(first){const a=myActive();if(fasterSide()==='op'){entryEffects(side,m);entryEffects('me',a);}else{entryEffects('me',a);entryEffects(side,m);}}
+      else{hazardsOnEntry(side,m);const o=B[side==='me'?'op':'me'],x=o.active==null?null:o.mons[o.active];if(side==='op'&&x&&x.hp<=0&&B.me.mons.some(y=>y.hp>0))B.entryPend=true;else{
+        // ターンの途中で出てきたときは、天気などの残りのターンを、そのターンから数える
+        const late=side==='op'&&!!(B.lateEot||{}).op;B.resolving=late;entryEffects(side,m);B.resolving=false;if(late)lateEot('op',m);}}
       if(side==='op')setTimeout(()=>{const r=$('recs');if(r&&r.getBoundingClientRect().top<0)r.scrollIntoView({behavior:SMOOTH(),block:'start'});},80);}
     B.sample=false;rerender();}
-  else if(act==='intim'){pushHist();const op=oppActive(),me=myActive();if(el.dataset.v==='1'&&me&&op){op.ability='intimidate';const t=RU.onEntry('op',op,me,B,false,'相手','あなた');addLog(`相手の${nm(op.species)}: いかく ${t.join('、')}`);}B.intimAsk=null;rerender();}
+  // 出たときに画面に出た特性(なし: どれも出ていない → 残りの特性が1つなら、それに決まる)
+  else if(act==='abask'){const q=B.abAsk;if(!q)return;pushHist();const op=B.op.mons[q.i],me=myActive(),v=el.dataset.v;B.abAsk=null;
+    if(v){op.ability=v;RU.fieldAbility('op',op,v,B);const t=RU.onEntry('op',op,me,B,false,'相手','あなた');addLog(`相手の${nm(op.species)}の特性: ${abName(v)}${t.length?'('+t.join('、')+')':''}`);}
+    else{op.abNot=(op.abNot||[]).concat(q.abs);const rest=[...new Set(sp(op.species).ab)].filter(a=>!op.abNot.includes(a));if(rest.length===1){op.ability=rest[0];addLog(`相手の${nm(op.species)}の特性は ${abName(rest[0])}(出たときに ほかの特性が出なかったので)`);}}
+    rerender();}
   else if(act==='tmega'){formCtx.mega=el.dataset.v||null;drawTurnForm();}
   else if(act==='tact'){const v=el.dataset.v;
     if(v==='__other'){const m=oppActive();openSheet('相手の技',moveItems(sp(m.base).pool||[],m.species),k=>{if(!formCtx.moveList.includes(k))formCtx.moveList.unshift(k);formCtx.opAct=k;formCtx.firstManual=false;setTimeout(drawTurnForm,50);});}
-    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;formCtx.opHits=null;formCtx.subBroke={};formCtx.abEv=(formCtx.abEv||[]).filter(x=>x.startsWith('me:'));if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();
+    else{formCtx.opAct=formCtx.opAct===v?null:v;formCtx.opAuto=false;formCtx.hitSel={};formCtx.actedSel={};formCtx.firstManual=false;formCtx.opCh=[];formCtx.opMiss=false;formCtx.opCont=false;formCtx.opHits=null;formCtx.subBroke={};formCtx.abEv=(formCtx.abEv||[]).filter(x=>x.startsWith('me:'));if(v!=='__switch'&&!RU.fx(v).pivot)formCtx.swTo=null;drawTurnForm();
       // 相手の行動を選んだら、次に入れるHPの欄へ送る(交代先を選ぶときは送らない)
       // 交代先が1匹しかありえないなら、それを選んでおく
       if(v==='__switch'&&formCtx.opAct==='__switch'&&formCtx.swTo==null){const B=S.battle,cur=oppActive(),cand=B.op.mons.map((m,j)=>j).filter(j=>B.op.mons[j]!==cur&&opCanCome(B,B.op.mons[j]));if(cand.length===1){formCtx.swTo=cand[0];drawTurnForm();}}
@@ -52,6 +60,13 @@ document.addEventListener('click',ev=>{
   else if(act==='tch'){const k=el.dataset.s==='me'?'myCh':'opCh',v=+el.dataset.i;formCtx[k]=formCtx[k].includes(v)?formCtx[k].filter(x=>x!==v):formCtx[k].concat(v);drawTurnForm();}
   else if(act==='tmiss'){const k=el.dataset.s==='me'?'myMiss':'opMiss';formCtx[k]=!formCtx[k];drawTurnForm();}
   else if(act==='tcont'){const k=el.dataset.s==='me'?'myCont':'opCont';formCtx[k]=!formCtx[k];drawTurnForm();}
+  else if(act==='tfd'){const v=+el.dataset.v;formCtx.myForceTo=formCtx.myForceTo===v?null:v;drawTurnForm();}
+  else if(act==='thitsel'){formCtx.hitSel=Object.assign({},formCtx.hitSel,{[el.dataset.s]:el.dataset.v==='1'});drawTurnPreview();saveTurnDraft();}
+  else if(act==='tlong'){formCtx.long=Object.assign({},formCtx.long,{[el.dataset.k]:el.dataset.v==='1'});drawTurnForm();}
+  else if(act==='tacted'){formCtx.actedSel=Object.assign({},formCtx.actedSel,{[el.dataset.s]:el.dataset.v==='1'});drawTurnPreview();saveTurnDraft();}
+  else if(act==='tfat'){const s=el.dataset.s,v=el.dataset.v==='1',f=formCtx.fat=Object.assign({},formCtx.fat);if(f[s]===v)delete f[s];else f[s]=v;drawTurnForm();}
+  else if(act==='tconf'){const s=el.dataset.s;formCtx.confEnd=Object.assign({},formCtx.confEnd,{[s]:!(formCtx.confEnd||{})[s]});drawTurnForm();}
+  else if(act==='tmoody'){const s=el.dataset.s,k=el.dataset.k,v=el.dataset.v,q=Object.assign({},(formCtx.moody||{})[s]);q[k]=q[k]===v?null:v;if(q.up&&q.up===q.dn)q[k==='up'?'dn':'up']=null;formCtx.moody=Object.assign({},formCtx.moody,{[s]:q});drawTurnForm();}
   else if(act==='tforce'){formCtx.forceTo=+el.dataset.v;drawTurnForm();}
   else if(act==='tpv'){const v=+el.dataset.v;formCtx.myPivotTo=formCtx.myPivotTo===v?null:v;drawTurnForm();}
   else if(act==='tnoact'){formCtx.myNoAct=!formCtx.myNoAct;drawTurnForm();}
@@ -87,7 +102,7 @@ document.addEventListener('click',ev=>{
   else if(act==='bulk')openBulk();
   else if(act==='bulkgo')saveBulk();
   else if(act==='bulkinline'){const r=bulkParse(($('bulkInline')||{}).value||'');if(!r.list.length){toast('ポケモンの名前を読み取れませんでした'+(r.bad.length?`: ${esc(badText(r.bad))}`:''),4000);return;}
-    S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();rerender();buzz();scrollToPick();if(r.bad.length)toast(`読み取れなかった名前: ${esc(badText(r.bad))}`,4500);}
+    S.opp6=r.list.concat(Array(6-r.list.length).fill(null));S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();rerender();buzz();scrollToPick();if(r.bad.length)toast(`読み取れなかった名前: ${esc(badText(r.bad))}`,4500);else if(r.forms.length)toast(formText(r.forms),5000);}
   else if(act==='opp6set'){const o=RECENT6[i];if(o){S.opp6=o.slice(0,6);S.sampleOpp=false;S.pick=null;S.pickAt=Date.now();closeForm();rerender();buzz();}}
   else if(act==='guideok'){S.guideDone=true;rerender();}
   else if(act==='pedit'){PARTY_OPEN=PARTY_OPEN===i?null:i;renderParty();}

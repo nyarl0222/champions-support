@@ -14,7 +14,7 @@ const myActive=()=>{const B=S.battle;return B.me.mons[B.me.active];};
 const oppActive=()=>{const B=S.battle;return B.op.active==null?null:B.op.mons[B.op.active];};
 // 相手の計算用の姿。types/abilityNow: 対戦中に変わったタイプ・特性、alliesDown: 倒れた味方の数、notChoice/notAV: 持っていないと分かった持ち物
 const oppSpecLite=m=>({species:m.species,boosts:Object.assign({},m.boosts),status:m.status||'',hp:m.hp,item:m.item,itemGone:!!m.itemGone,ability:m.ability,abilityNow:m.abilityNow||null,types:m.typesNow||undefined,alliesDown:fainted('op'),notChoice:!!m.notChoice,notAV:!!m.notAV,
-  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,transformInto:m.transformInto||undefined,tfSet:m.tfSet||undefined,disguiseBroken:m.disguiseBroken||undefined,glaiveRush:(m.vol||[]).includes('glaiverush')||undefined,slowStart:(m.abilityNow||m.ability)==='slowstart'&&(m.turns_in||1)<=5||undefined,
+  proteanUsed:!!m.proteanUsed,flashFire:(m.vol||[]).includes('flashfire'),unburden:m.ability==='unburden'&&!!m.itemGone&&!m.ubOff,charged:(m.vol||[]).includes('charge')||undefined,toxN:m.toxN||undefined,transformInto:m.transformInto||undefined,tfSet:m.tfSet||undefined,disguiseBroken:m.disguiseBroken||undefined,glaiveRush:(m.vol||[]).includes('glaiverush')||undefined,slowStart:(m.abilityNow||m.ability)==='slowstart'&&(m.turns_in||1)<=5||undefined,
   // イカサマの計算用: 型の見込みの こうげき の振り方
   atkGuess:(()=>{try{return oppRepSet(m,null)||CF.stdSet(m.species);}catch(e){return undefined;}})()});
 // このターンに動くときの相手の姿(メガシンカしそうならメガシンカ後)
@@ -41,13 +41,19 @@ function inferOf(m){
 }
 
 // 特性・持ち物・技の条件(rules.js)に渡す、対戦の中の情報
-const knownAbility=(side,m)=>{if(m.abilityNow)return m.abilityNow;const s=sp(m.species);if(side==='me'){const t=S.team[m.slot];return s.mega?s.ab[0]:(t&&t.ability)||null;}
+// sureAbility: はっきり分かっている特性。knownAbility: それがなければ、使用率で9割以上の特性も使う(へんげんじざい・いたずらごころ・ほのおのからだ など、出るたびに入れ直さなくてよいように)
+const sureAbility=(side,m)=>{if(m.abilityNow)return m.abilityNow;const s=sp(m.species);if(side==='me'){const t=S.team[m.slot];return s.mega?s.ab[0]:(t&&t.ability)||null;}
   return m.ability||(s.mega||new Set(s.ab).size===1?s.ab[0]:null);};
+function abGuess(m){const s=sp(m.species),u=usageOf(m.species);if(!s||s.mega||!u||!u.abil||!u.abil.length)return null;const no=m.abNot||[],tot=u.abil.reduce((a,[,c])=>a+c,0),[k,c]=u.abil[0];
+  return tot>=20&&c/tot>=0.9&&s.ab.includes(k)&&!no.includes(k)?k:null;}
+const knownAbility=(side,m)=>sureAbility(side,m)||(side==='op'?abGuess(m):null);
 const RULE_HOOKS={
   abilityOf:knownAbility,
   guessAbility:(side,m)=>likelyAbility(side,m)||sp(m.species).ab[0],
   itemOf:(side,m)=>side==='me'?myItem(m):(m.itemGone?null:m.item||null),
-  setItem:(side,m,it)=>{if(side==='me')m.itemNow=it;else{m.item=it;m.itemGone=!it;}},
+  setItem:(side,m,it)=>{if(it)m.ubOff=false;if(side==='me')m.itemNow=it;else{m.item=it;m.itemGone=!it;}},
+  // 最大HP(ねがいごとの回復の量。相手は型の見込み)
+  maxHP:(side,m)=>hpMx(side,m),
   // 能力の実数値(うなぎのぼりで上がる能力・ダウンロード)。自分は正確な型、相手は型の見込み
   statsOf:(side,m)=>{const set=m.tfSet&&m.transformInto?m.tfSet:side==='me'?S.team[m.slot]:oppRepSet(m,inferOf(m));if(!set)return null;const o={};for(const k of['atk','def','spa','spd','spe'])o[k]=statOf(set,m.transformInto||m.species,k);return o;},
   // 持ち物がまだ見えていないが、メガストーンを持っていそうか(はたきおとすで「なくなった」にしない)
@@ -86,13 +92,13 @@ function myMoveLimits(){
 function scenarioNow(lim,forced,switchIdx){
   const B=S.battle,me=myActive(),op=oppActive(),inf=inferOf(op);
   const mine=(m,act)=>{const t=S.team[m.slot],s=sp(m.species);return{species:m.species,hp:m.hp,status:m.status||null,boosts:Object.assign({},m.boosts),moves:t.moves.filter(Boolean),item:myItem(m),itemGone:false,ability:s.mega?s.ab[0]:t.ability,abilityNow:m.abilityNow||null,typesNow:m.typesNow||null,alliesDown:fainted('me'),set:{nature:t.nature||'serious',sp:Object.assign({},t.sp)},metroLast:m.last_move||null,metronomeN:m.metronomeN||1,disguiseBroken:!!m.disguiseBroken,turns_in:m.turns_in,transformInto:m.transformInto||null,tfSet:m.tfSet||null,
-    vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed,toxN:m.toxN||0,unburden:!!act&&t.ability==='unburden'&&!!t.item&&myItem(m)===null,
+    vol:(m.vol||[]).slice(),proteanUsed:!!m.proteanUsed,toxN:m.toxN||0,unburden:!!act&&t.ability==='unburden'&&!!t.item&&myItem(m)===null&&!m.ubOff,
     canMega:!!t.mega&&!m.mega&&!megaUsed('me')&&!(act&&B.noMega),megaTo:t.mega||null};};
   // 計算に使う型: 記録からの絞り込みがあればそれ、なければ型の見込みのいちばん高い型の振り方
   const rep=oppRepSet(op,inf);
   const repIt=rep&&rep.item&&!(op.notChoice&&CHOICE.has(rep.item))?rep.item:null;
   const o={species:op.species,hp:op.hp,status:op.status||null,vol:(op.vol||[]).slice(),disguiseBroken:!!op.disguiseBroken,turns_in:op.turns_in,transformInto:op.transformInto||null,tfSet:op.tfSet||null,metroLast:op.last_move||null,metronomeN:op.metronomeN||1,boosts:Object.assign({},op.boosts),moves:op.moves.slice(),item:op.item||repIt,abilityNow:op.abilityNow||null,typesNow:op.typesNow||null,alliesDown:fainted('op'),itemGone:!!op.itemGone,ability:op.ability||(rep&&rep.ability)||null,
-    proteanUsed:!!op.proteanUsed,toxN:op.toxN||0,itemUnknown:!op.item&&!op.itemGone&&!repIt,unburden:op.ability==='unburden'&&!!op.itemGone,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:(lockedOf('op',op)||{}).move||null};
+    proteanUsed:!!op.proteanUsed,toxN:op.toxN||0,itemUnknown:!op.item&&!op.itemGone&&!repIt,unburden:op.ability==='unburden'&&!!op.itemGone&&!op.ubOff,set:rep?{nature:rep.nature,sp:rep.sp}:null,canMega:!op.mega&&!megaUsed('op'),blocked:oppBlocked(op),locked:(lockedOf('op',op)||{}).move||null};
   if(op.recharge)o.blocked=Object.keys(D.moves);
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
   // 相手の、これから出てきうるポケモン(見えている控え + まだ見えていない数。3匹選出)

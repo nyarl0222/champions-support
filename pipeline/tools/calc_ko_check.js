@@ -25,6 +25,8 @@ const mkSet = (x, moves) => { const s = D.species[x.sid]; return {name: s.en, sp
 // 場面: a(攻撃する側)・d(受ける側)・技・天気・フィールド・受ける側の状態異常・HP
 const SC = [];
 const add = (name, a, d, mid, o) => { if (has(a.sid, d.sid, mid) && (!a.item || has(a.item)) && (!d.item || has(d.item))) SC.push(Object.assign({name, a, d, mid}, o || {})); };
+// 受ける側が毎ターン出す、何も起きない技(とつげきチョッキは変化技を出せないので、ねむっていない相手には失敗する ゆめくい)
+const IDLE = x => x.item === 'assaultvest' ? 'Dream Eater' : 'Splash';
 const atk = (sid, o) => Object.assign({sid, nature: 'adamant', sp: {atk: 32, spa: 32, spe: 32, hp: 2}}, o || {});
 const bulk = (sid, o) => Object.assign({sid, nature: 'impish', sp: {hp: 32, def: 32, spd: 2}}, o || {});
 add('ふつう(確定2発の近く)', atk('garchomp'), bulk('garchomp'), 'earthquake');
@@ -50,10 +52,53 @@ add('とくぼうの高い相手(しおみず)', atk('primarina', {nature: 'mode
 add('ポイズンヒール', atk('garchomp'), bulk('gliscor', {ability: 'poisonheal', item: 'toxicorb', sp: {hp: 32, def: 32}}), 'icefang', {status: 'tox'});
 add('いのちのたまの攻撃', atk('garchomp', {item: 'lifeorb'}), bulk('garchomp'), 'earthquake');
 
+// 第2回で足した場面: はたきおとす・きんちょうかん・連続技と、きのみ・特性
+add('はたきおとす(オボンのみ: 食べる前に落とす)', atk('meowscarada', {item: 'choiceband'}), bulk('milotic', {ability: 'competitive', item: 'sitrusberry', sp: {hp: 32, def: 12}}), 'knockoff', {weatherOff: true});
+add('きんちょうかん(オボンのみが食べられない)', atk('tyranitar', {ability: 'unnerve', item: 'choiceband'}), bulk('milotic', {ability: 'competitive', item: 'sitrusberry'}), 'crunch');
+add('きんちょうかん(半減きのみも食べられない)', atk('tyranitar', {ability: 'unnerve'}), bulk('dragonite', {ability: 'innerfocus', item: 'chartiberry'}), 'stoneedge');
+add('連続技とオボンのみ(途中で食べる)', atk('garchomp'), bulk('garchomp', {item: 'sitrusberry'}), 'scaleshot');
+add('連続技とオボンのみ(スキルリンク)', atk('toucannon', {ability: 'skilllink'}), bulk('milotic', {item: 'sitrusberry', ability: 'competitive'}), 'rockblast');
+add('連続技と半減きのみ(1回目だけ半減)', atk('toucannon', {ability: 'skilllink'}), bulk('dragonite', {ability: 'innerfocus', item: 'chartiberry'}), 'rockblast');
+add('連続技とマルチスケイル(1回目だけ半減)', atk('toucannon', {ability: 'skilllink'}), bulk('dragonite', {ability: 'multiscale'}), 'rockblast');
+add('連続技とばけのかわ', atk('garchomp'), bulk('mimikyu', {ability: 'disguise', nature: 'jolly', sp: {hp: 2}}), 'rockblast');
+add('連続技とがんじょう', atk('garchomp'), bulk('skarmory', {ability: 'sturdy', nature: 'careful', sp: {hp: 2}}), 'rockblast');
+add('連続技とじきゅうりょく', atk('garchomp'), bulk('archaludon', {ability: 'stamina', sp: {hp: 32}}), 'rockblast');
+add('連続技とくだけるよろい', atk('garchomp'), bulk('skarmory', {ability: 'weakarmor', nature: 'careful', sp: {hp: 32}}), 'rockblast');
+add('連続技とたべのこし', atk('toucannon', {ability: 'skilllink'}), bulk('milotic', {item: 'leftovers', ability: 'competitive'}), 'rockblast');
+add('トリプルアクセル(1回ごとの命中)', atk('meowscarada'), bulk('garchomp', {item: 'leftovers'}), 'tripleaxel');
+add('ドラゴンアローとタスキ', atk('dragapult'), atk('garchomp', {item: 'focussash', nature: 'jolly'}), 'dragondarts');
+add('かたやぶりと がんじょう', atk('excadrill', {ability: 'moldbreaker'}), bulk('skarmory', {ability: 'sturdy', nature: 'careful', sp: {hp: 2}}), 'rockslide');
+add('かたやぶりと マルチスケイル', atk('excadrill', {ability: 'moldbreaker'}), bulk('dragonite', {ability: 'multiscale'}), 'rockslide');
+add('かたやぶりと ばけのかわ', atk('excadrill', {ability: 'moldbreaker'}), bulk('mimikyu', {ability: 'disguise', nature: 'jolly', sp: {hp: 2}}), 'ironhead');
+add('きあいのタスキと すなあらし', atk('garchomp'), atk('meowscarada', {item: 'focussash', nature: 'jolly', ability: 'overgrow'}), 'outrage', {weather: 'sandstorm'});
+add('がんじょうと やけど', atk('excadrill', {ability: 'sandrush'}), bulk('skarmory', {ability: 'sturdy', nature: 'careful', sp: {hp: 2}}), 'rockslide', {status: 'brn'});
+add('オボンのみと やけど', atk('garchomp'), bulk('garchomp', {item: 'sitrusberry'}), 'earthquake', {status: 'brn'});
+add('オボンのみと もうどく', atk('garchomp'), bulk('hippowdon', {ability: 'sandstream', item: 'sitrusberry'}), 'earthquake', {status: 'tox', weatherOff: true});
+add('しんかのきせき', atk('garchomp'), bulk('porygon2', {item: 'eviolite', ability: 'download'}), 'earthquake');
+add('とつげきチョッキ', atk('primarina', {nature: 'modest'}), bulk('garchomp', {item: 'assaultvest', sp: {hp: 32, spd: 32}}), 'hydropump');
+add('ふうせん(1回目は効かない→割れない)', atk('garchomp'), bulk('heatran', {item: 'airballoon', ability: 'flashfire', sp: {hp: 32}}), 'stoneedge');
+add('くだけるよろい(攻撃のたびに下がる)', atk('garchomp'), bulk('skarmory', {ability: 'weakarmor', nature: 'careful', sp: {hp: 32}}), 'rockslide');
+add('インファイトの相手への影響なし', atk('lucario', {ability: 'innerfocus'}), bulk('milotic', {ability: 'competitive'}), 'closecombat');
+add('アシッドボム(とくぼうが下がる)', atk('gengar', {nature: 'modest'}), bulk('garchomp', {sp: {hp: 32, spd: 32}}), 'acidspray');
+add('ルミナコリジョン・とくぼう-2', atk('espathra', {nature: 'modest'}), bulk('garchomp', {sp: {hp: 32, spd: 32}}), 'luminacrash');
+add('グロウパンチ(自分のこうげきが上がる)', atk('lucario', {ability: 'innerfocus'}), bulk('garchomp'), 'poweruppunch');
+add('フレアソング・チャージビームなど(とくこうが上がる)', atk('skeledirge', {nature: 'modest'}), bulk('milotic', {ability: 'competitive', sp: {hp: 32}}), 'torchsong');
+add('ノーマルジュエル(1回目だけ)', atk('dragonite', {ability: 'innerfocus', item: 'normalgem'}), bulk('milotic', {ability: 'competitive'}), 'extremespeed');
+add('ねんちゃくと はたきおとす(オボンのみ)', atk('meowscarada', {item: 'choiceband'}), bulk('hydrapple', {ability: 'stickyhold', item: 'sitrusberry', sp: {hp: 32, def: 12}}), 'knockoff');
+add('メトロノーム(続けるほど強い)', atk('garchomp', {item: 'metronome'}), bulk('hippowdon', {ability: 'sandstream'}), 'dragonclaw', {weatherOff: true});
+add('こおりのからだ・ゆき(こおりタイプの ぼうぎょ1.5倍)', atk('garchomp'), bulk('glaceon', {ability: 'icebody'}), 'dragonclaw', {weather: 'snowscape'});
+add('いかりのまえば', atk('sneasler'), bulk('garchomp', {item: 'leftovers'}), 'superfang');
+add('しおみず(HPが半分以下で2倍)', atk('milotic', {nature: 'modest', ability: 'competitive'}), bulk('garchomp', {sp: {hp: 32, spd: 32}}), 'brine');
+add('サイコキネシス・急所(きょううん)', atk('absol', {ability: 'superluck', item: 'scopelens'}), bulk('garchomp'), 'nightslash');
+add('すながくれ・ゆきがくれなどの回避', atk('garchomp'), bulk('hippowdon', {ability: 'sandstream'}), 'stoneedge', {weather: 'sandstorm'});
+add('ひかりのこな', atk('garchomp'), bulk('garchomp', {item: 'brightpowder'}), 'earthquake');
+add('こうかくレンズ', atk('garchomp', {item: 'widelens'}), bulk('dragonite', {ability: 'innerfocus'}), 'stoneedge');
+add('ゴツゴツメット(受ける側の被ダメージは変わらない)', atk('lucario', {ability: 'innerfocus'}), bulk('garchomp', {item: 'rockyhelmet'}), 'closecombat');
+
 function runOnce(sc, seed) {
   const b = new sim.Battle({formatid: FORMAT, seed: [seed, seed * 7 + 1, 3, 4]});
   b.setPlayer('p1', {name: 'p1', team: sim.Teams.pack([mkSet(sc.a, [D.moves[sc.mid].en])])});
-  b.setPlayer('p2', {name: 'p2', team: sim.Teams.pack([mkSet(sc.d, ['Splash'])])});
+  b.setPlayer('p2', {name: 'p2', team: sim.Teams.pack([mkSet(sc.d, [IDLE(sc.d)])])});
   b.choose('p1', 'team 1'); b.choose('p2', 'team 1');
   const T = b.p2.active[0];
   if (sc.weather) b.field.setWeather(sc.weather, T);
@@ -78,7 +123,7 @@ for (const sc of SC) {
   // アプリ: Showdownで場に出したあとの姿(特性・天気)から
   const b = new sim.Battle({formatid: FORMAT, seed: [1, 2, 3, 4]});
   b.setPlayer('p1', {name: 'p1', team: sim.Teams.pack([mkSet(sc.a, [D.moves[sc.mid].en])])});
-  b.setPlayer('p2', {name: 'p2', team: sim.Teams.pack([mkSet(sc.d, ['Splash'])])});
+  b.setPlayer('p2', {name: 'p2', team: sim.Teams.pack([mkSet(sc.d, [IDLE(sc.d)])])});
   b.choose('p1', 'team 1'); b.choose('p2', 'team 1');
   const P = [b.p1.active[0], b.p2.active[0]];
   if (sc.weather) b.field.setWeather(sc.weather, P[1]);

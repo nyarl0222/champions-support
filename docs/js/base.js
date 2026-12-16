@@ -72,7 +72,8 @@ const types=id=>(sp(id)?sp(id).types:[]).map(tchip).join(' ');
 const megasOf=base=>Object.keys(D.species).filter(k=>D.species[k].mega&&D.species[k].base===base);
 // メガシンカ: 1回の対戦で1匹だけ。技を選んだターンのはじめにメガシンカし、そのターンからタイプ・特性・種族値が変わる
 const megaUsed=side=>!!S.battle&&S.battle[side].mons.some(m=>m.mega);
-function myPlan(m){if(!m||m.mega||m.hp<=0)return null;const t=S.team[m.slot];if(!t||!t.mega||megaUsed('me')||S.battle.noMega)return null;return t.mega;}
+// (溜めている・あばれている・反動のターンは、行動を選べないのでメガシンカできない)
+function myPlan(m){if(!m||m.mega||m.hp<=0||m.lock||m.recharge)return null;const t=S.team[m.slot];if(!t||!t.mega||megaUsed('me')||S.battle.noMega)return null;return t.mega;}
 // Showdownの統計の説明(ゲームのデータにいないポケモンは、こちらから)
 const usageSrcTxt0=u=>{u=u||{};if(u.kind!=='stats')return '対戦の記録';const L=String(u.format||'').replace(/^gen9championsbssreg/,'');return `${u.month||''} Reg ${L.slice(0,1).toUpperCase()}-${L.slice(1).toUpperCase()}`;};
 // 使用率の出どころ(ゲーム内のバトルデータ、全プレイヤーの統計なら、その月とルール)
@@ -85,7 +86,7 @@ const oppEvidence=m=>({species:m.species,item:m.item,itemGone:m.itemGone,moves:m
 const oppSetGuess=m=>m?CF.setPosterior(oppEvidence(m)):null;
 // 計算に使う相手の型: 記録(ダメージ・行動順)からの絞り込みがあればそれ、なければ型の見込みのいちばん高い型(5割以上)の、いちばん多い振り方
 function oppRepSet(m,inf){const r=CF.repSet(m.species,inf);if(r)return r;let g=null;try{g=CF.guessSet(oppEvidence(m));}catch(e){}return g?{nature:g.nature,sp:g.sp,item:null,ability:null,guess:true}:null;}
-function oppPlan(m){if(!m||m.mega||megaUsed('op'))return null;return CF.megaPlan({species:m.species,item:m.item,itemGone:m.itemGone,moves:m.moves||[],ability:m.ability,canMega:true});}
+function oppPlan(m){if(!m||m.mega||m.lock||m.recharge||megaUsed('op'))return null;return CF.megaPlan({species:m.species,item:m.item,itemGone:m.itemGone,moves:m.moves||[],ability:m.ability,canMega:true});}
 const oppMegaP=m=>{const post=oppSetGuess(m);if(post)return post.filter(x=>x.set.mega).reduce((a,x)=>a+x.p,0);const lm=CF.likelyMega(m.species);return lm?lm.p:0;};
 // メガシンカすると、タイプ・特性の変化(へんげんじざい・スキルスワップなど)は消える
 // (メガシンカで上がる能力: スペシャルオーダーは とくこう+1)
@@ -94,10 +95,26 @@ const asForm=(m,to)=>{if(!to)return m;const bo=Object.assign({},m.boosts||{});if
 const fainted=side=>S.battle?S.battle[side].mons.filter(m=>m.hp<=0).length+(S.battle[side].revived||0):0;
 const abName=id=>D.abilityJa[id]||id||'';
 function myFormSpec(m){return slotSpec(S.team[m.slot],asForm(m,myPlan(m)));}
-function applyOppMega(m,v){if(!v||m.mega)return;m.preMega={ability:m.ability,item:m.item,itemGone:m.itemGone};m.species=v;m.mega=true;m.typesNow=null;m.abilityNow=null;m.ability=sp(v).ab[0];m.item=sp(v).stone||K.stoneOf(v);m.itemGone=false;}
+function applyOppMega(m,v){if(!v||m.mega)return;m.preMega={ability:m.ability,item:m.item,itemGone:m.itemGone};m.species=v;m.mega=true;m.typesNow=null;m.abilityNow=null;m.proteanUsed=false;m.ability=sp(v).ab[0];m.item=sp(v).stone||K.stoneOf(v);m.itemGone=false;}
 const hpCol=h=>h>.5?'var(--ok)':h>.2?'var(--mid)':'var(--low)';
 const natLabel=id=>{const n=D.natures[id];if(!n)return '';const a=n.plus&&n.plus!==n.minus?`(${SL[n.plus]}↑${SL[n.minus]}↓)`:'(補正なし)';return n.ja+a;};
 const usageOf=id=>sp(id)&&D.usage?D.usage[sp(id).base]:null;
+// 同じ名前の姿ちがい(アローラ・ヒスイ・ロトムの家電 など): 使用率は姿を分けずに数えているので、「その姿にない特性・覚えない技」の割合から、その姿が使われている割合(多く見積もって)を出す
+let FORM_C={d:null,m:{}};
+function formShare(id){
+  const s=sp(id);if(!s)return 0;if(FORM_C.d!==D)FORM_C={d:D,m:{}};if(id in FORM_C.m)return FORM_C.m[id];
+  const u=(D.usage||{})[s.base];let x=1;
+  if(u){const mg=new Set(megasOf(s.base).flatMap(k=>sp(k).ab)),tot=(u.abil||[]).reduce((a,[,c])=>a+c,0);
+    if(tot>=20)x=Math.min(x,1-u.abil.filter(([a])=>!s.ab.includes(a)&&!mg.has(a)).reduce((a,[,c])=>a+c,0)/tot);
+    const pool=new Set(s.pool||[]);if(pool.size&&u.n)for(const [k,c] of u.moves)if(!pool.has(k))x=Math.min(x,1-c/u.n);}
+  return FORM_C.m[id]=Math.max(0,x);
+}
+// その名前のポケモンの、いちばん使われている姿(タイプ・特性・種族値が同じ見た目だけの違いは、元の姿のまま)
+function bestForm(id){
+  const s=sp(id);if(!s||s.mega||s.battleOnly||id!==s.base)return id;const sig=x=>x.types.join()+x.ab.join()+JSON.stringify(x.bs);let best=id,b=formShare(id);
+  for(const [k,x] of Object.entries(D.species)){if(x.base!==s.base||x.mega||x.battleOnly||k===id||sig(x)===sig(s))continue;const v=formShare(k);if(v>b+0.02){b=v;best=k;}}
+  return best;
+}
 const pctTxt=x=>Math.round(x*100)+'%';
 // Showdownの丸め(0.5ちょうどは切り捨て)
 const pkr=x=>x%1>0.5?Math.ceil(x):Math.floor(x);
@@ -111,7 +128,7 @@ function slotSpec(t,cur){
   const spec={species,nature:t.nature||'serious',sp:Object.assign({},t.sp||{}),item:cur&&cur.itemNow!==undefined?cur.itemNow:(t.item||null),ability,boosts:cur?Object.assign({},cur.boosts):{},status:cur?(cur.status||''):''};
   if(cur){const mx=maxHPOf(t,species);spec.curHP=Math.max(1,Math.round(cur.hp*mx));if(cur.typesNow)spec.types=cur.typesNow.slice();const f=fainted('me');if(f)spec.alliesFainted=f;
     // ダメージ計算に効く状態: へんげんじざい・リベロを使った、もらいびが発動している、かるわざ(持ち物がなくなった)
-    if(cur.proteanUsed)spec.proteanUsed=true;if((cur.vol||[]).includes('flashfire'))spec.flashFire=true;if(ability==='unburden'&&t.item&&cur.itemNow===null)spec.unburden=true;
+    if(cur.proteanUsed)spec.proteanUsed=true;if((cur.vol||[]).includes('flashfire'))spec.flashFire=true;if(ability==='unburden'&&t.item&&cur.itemNow===null&&!cur.ubOff)spec.unburden=true;
     // じゅうでん(次のでんき技2倍)・メトロノーム(同じ技を続けて出した回数)・もうどくの回数
     if((cur.vol||[]).includes('charge'))spec.charged=true;if(cur.disguiseBroken)spec.disguiseBroken=true;if((cur.vol||[]).includes('glaiverush'))spec.glaiveRush=true;if(ability==='slowstart'&&(cur.turns_in||1)<=5)spec.slowStart=true;if(spec.item==='metronome'&&cur.last_move){spec.metroLast=cur.last_move;spec.metronomeN=cur.metronomeN||1;}if(cur.toxN)spec.toxN=cur.toxN;}
   // へんしんした(メタモン): 種族・性格・能力ポイント(HP以外)はうつした相手、HPは自分

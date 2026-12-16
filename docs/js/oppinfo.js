@@ -1,17 +1,35 @@
 // 相手の情報の表示: 型の推定・型の見込み・よくある型・相手の技で受けるダメージ(「AIに聞く」用のまとめも)
 // (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
 // 会話用: 素早さの比較
+// すばやさが下がる性格(のんき・ゆうかん など)で使われることがあるか(使用率の統計で3%以上。統計がなければ、もともと遅いポケモン)
+function minusSpe(id){
+  const b=(sp(id)||{}).base||id,L=((D.sets||{})[b]||[]).flatMap(k=>k.spreads||[]);if(!L.length)return((sp(b)||{}).bs||{}).spe<=60;
+  let n=0,m=0;for(const [nat,,c] of L){n+=c;if((D.natures[nat]||{}).minus==='spe'&&D.natures[nat].plus!=='spe')m+=c;}return m/Math.max(1,n)>=0.03;
+}
 function speedInfo(mySpec,op,inf,fld){
   try{
     const B=S.battle,me=K.speed(mySpec,fld,B.me.conds),L=oppFormLite(op),Ls=sp(L.species);
     const sm=inf&&inf.combos.length?K.summarize(inf).stats.spe:null;
-    const mk=(spv,nat,item)=>K.speed({species:L.species,nature:nat,sp:{spe:spv},item:item||null,ability:Ls.mega?Ls.ab[0]:op.ability,boosts:op.boosts,status:op.status||''},fld,B.op.conds);
-    const eff=sm?[...sm.eff]:['0','+'];
+    const mk=(spv,nat,item)=>K.speed({species:L.species,nature:nat,sp:{spe:spv},item:item||null,ability:L.abilityNow||(Ls.mega?Ls.ab[0]:op.ability),boosts:op.boosts,status:op.status||'',unburden:L.unburden,slowStart:L.slowStart},fld,B.op.conds);
+    // へんしんした相手(メタモン): うつした姿・型の素早さ(こだわりスカーフなら1.5倍)
+    if(L.transformInto&&L.tfSet){const tm=it=>K.speed({species:L.transformInto,nature:L.tfSet.nature,sp:{spe:(L.tfSet.sp||{}).spe||0},item:it||null,ability:L.abilityNow,boosts:op.boosts,status:op.status||''},fld,B.op.conds),it=L.itemGone?null:L.item,v=tm(it),sc=!L.item&&!L.itemGone?tm('choicescarf'):null;
+      return{me,lo:v,hi:sc||v,scarf:sc,known:!!L.item,trickroom:!!B.trickroom,meNote:'',note:'へんしんした相手は、うつした姿の素早さです。'};}
+    const eff=sm?[...sm.eff]:minusSpe(op.species)?['-','0','+']:['0','+'];
     const lo=mk(sm?sm.min:0,eff.includes('-')?'brave':'serious',L.itemGone?null:L.item),hi=mk(sm?sm.max:32,eff.includes('+')?'timid':'serious',L.itemGone?null:L.item);
     const scarf=!L.item&&!Ls.mega?mk(sm?sm.max:32,eff.includes('+')?'timid':'serious','choicescarf'):null;
+    // いちばん速い場合: こだわりスカーフ(持っていないと分かっていない・使用率3%以上)、まだ分からない すいすい・ようりょくそ など
+    let max=hi;const maybe=scarf!=null&&!op.itemGone&&!op.notChoice&&!(op.notItems||[]).includes('choicescarf')&&shareOf(op,'choicescarf')>=0.03;if(maybe)max=Math.max(max,scarf);
+    const WX={swiftswim:'raindance',chlorophyll:'sunnyday',sandrush:'sandstorm',slushrush:'snowscape',surgesurfer:'electricterrain'};
+    if(!Ls.mega&&!L.abilityNow&&!op.ability&&!(op.abNot||[]).length&&Ls.ab.some(a=>WX[a]&&(WX[a]===fld.weather||WX[a]===fld.terrain)))max=Math.max(max,hi*2);
     const notes=[];if(sp(mySpec.species).mega&&!myActive().mega)notes.push('メガシンカ後');if(mySpec.item==='choicescarf')notes.push('こだわりスカーフ込み');if(B.me.conds.tailwind)notes.push('おいかぜ込み');if((mySpec.boosts||{}).spe)notes.push('能力変化込み');
-    return{me,lo,hi,scarf,known:!!sm,trickroom:!!B.trickroom,meNote:notes.join('・'),note:'特性(すいすい等)は、分かっているときだけ反映しています。'};
+    return{me,lo,hi,scarf,max,known:!!sm,trickroom:!!B.trickroom,meNote:notes.join('・'),note:'特性(すいすい等)は、分かっているときだけ反映しています。'};
   }catch(e){return null;}
+}
+// 場の2匹のうち、どちらが速いか(トリックルームなら逆)。相手は、記録や型の見込みの素早さ。同じ・分からないなら null
+function fasterSide(){
+  try{const B=S.battle,me=myActive(),op=oppActive();if(!me||!op)return null;const f=fieldNow(),L=oppSpecLite(op),set=oppRepSet(op,inferOf(op))||CF.stdSet(op.species),tf=L.transformInto&&L.tfSet;
+    const a=K.speed(slotSpec(S.team[me.slot],me),f,B.me.conds),b=K.speed({species:tf?L.transformInto:op.species,nature:tf?L.tfSet.nature:set.nature,sp:(tf?L.tfSet.sp:set.sp)||{},item:L.itemGone?null:L.item||set.item||null,ability:knownAbility('op',op),boosts:op.boosts,status:op.status||'',unburden:L.unburden,slowStart:L.slowStart},f,B.op.conds);
+    if(a===b)return null;return (a>b)!==!!B.trickroom?'me':'op';}catch(e){return null;}
 }
 // 相手が使いそうな攻撃技: 見えた技 + まだ見えていない技(型の見込みで30%以上。全部で4つまで)。[{id, seen, share}]
 function oppAttackMoves(op){

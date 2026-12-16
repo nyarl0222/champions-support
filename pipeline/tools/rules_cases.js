@@ -153,5 +153,69 @@ t('メガストーンは はたきおとせない',R.stoneFixed(mon('garchomp'),
 {const o=R.passOn(mon('espeon',{boosts:{spa:2,def:-1},vol:['substitute','encore','leechseed'],subHP:0.2}),'copyvolatile');t('バトンタッチ: 能力変化・みがわり・やどりぎは引きつぐ、アンコールは引きつがない',o.boosts.spa===2&&o.boosts.def===-1&&o.vol.join()==='substitute,leechseed'&&o.subHP===0.2);}
 {const o=R.passOn(mon('cyclizar' in D.species?'cyclizar':'garchomp',{boosts:{atk:2}}),'shedtail');t('しっぽきり: みがわりだけを引きつぐ',!Object.keys(o.boosts).length&&o.vol.join()==='substitute');}
 if(has('revivalblessing'))t('さいきのいのり: 交代する技ではない',!R.fx('revivalblessing').pivot&&R.fx('revivalblessing').revive===1);
+// ---- 第2回で直した決まり ----
+// バトルスイッチ(ギルガルド)・はらぺこスイッチ(モルペコ)
+if(has('aegislash','aegislashblade')){const b=B(),u=mon('aegislash',{ability:'stancechange'}),f=mon('garchomp');R.preMove('me',u,'shadowball',b,'');const s1=u.species;R.preMove('me',u,'swordsdance',b,'');const s2=u.species;R.preMove('me',u,'kingsshield',b,'');
+  t('バトルスイッチ: 攻撃技でブレード、変化技ではそのまま、キングシールドでシールド',s1==='aegislashblade'&&s2==='aegislashblade'&&u.species==='aegislash');}
+if(has('morpeko','morpekohangry')){const b=B(),m=mon('morpeko',{ability:'hungerswitch'});R.endTurn('me',m,b,'');const s1=m.species;R.endTurn('me',m,b,'');t('はらぺこスイッチ: ターンの終わりごとに変わる',s1==='morpekohangry'&&m.species==='morpeko');}
+// あばれる技(げきりん など)
+{const b=B(),u=mon('dragonite'),f=mon('garchomp');R.afterMove('me','outrage',{hit:false},b,ctx(u,f));t('げきりん: 1回目が外れたら しばられない',!u.lock);
+  R.afterMove('me','outrage',{hit:true},b,ctx(u,f));t('げきりん: 当たったら しばられる',u.lock&&u.lock.move==='outrage');
+  R.afterMove('me','outrage',{hit:true,continueLock:true},b,ctx(u,f));R.afterMove('me','outrage',{hit:true},b,ctx(u,f));t('げきりん: 3回目のあと こんらんする',!u.lock&&u.vol.includes('confusion'));}
+{const b=B(),u=mon('dragonite',{lock:{move:'outrage',n:1},status:'slp'});R.cantAct('me',u,b,'');t('げきりん: 途中で ねむると終わる(こんらんしない)',!u.lock&&!u.vol.includes('confusion'));}
+// こんらんは、動こうとした5回目には必ず解ける
+{const m=mon('garchomp',{vol:['confusion'],confN:0});let n=0;while(m.vol.includes('confusion')&&n<9){R.confTurn(m,false);n++;}t('こんらん: 5回目には必ず解ける',n===5);
+  const m2=mon('garchomp',{vol:['confusion'],confN:0});R.confTurn(m2,true);t('こんらん: 「解けた」を押すと その場で解ける',!m2.vol.includes('confusion'));}
+// 失敗すると分かっている変化技
+{const b=B(),f=mon('garchomp');t('みがわり: もうあるとき・HPが足りないときは失敗',!!R.willFail('me','substitute',mon('gengar',{vol:['substitute']}),f,b,2)&&!!R.willFail('me','substitute',mon('gengar',{hp:0.2}),f,b,2)&&!R.willFail('me','substitute',mon('gengar'),f,b,2));
+  t('じこさいせい: 満タンなら失敗',!!R.willFail('me','recover',mon('milotic'),f,b,2)&&!R.willFail('me','recover',mon('milotic',{hp:0.5}),f,b,2));}
+// ねがいごと: 使った次のターンの終わりに、使ったポケモンの最大HPの半分
+{const R2=new Rules(D,{abilityOf:(s,m)=>m.ability||null,itemOf:(s,m)=>m.item||null,setItem:()=>{},log:()=>{},maxHP:()=>200}),b=B({turn:3,resolving:true}),u=mon('sylveon',{hp:0.5}),f=mon('garchomp');R2.afterMove('me','wish',{hit:true},b,ctx(u,f));
+  const now=R2.eotHP('me',u,b,180,'op',f,183).some(e=>e.k==='wish');b.turn++;const nx=R2.eotHP('me',mon('garchomp',{hp:0.3}),b,183,'op',f,183).find(e=>e.k==='wish');t('ねがいごと: 次のターンの終わりに 使った側のHPの半分',!now&&nx&&nx.d===100);
+  t('ねがいごと: 待っているあいだに もう1回使うと失敗',!!R2.willFail('me','wish',u,f,b,2));}
+// 接触すると すばやさが下がる特性は、倒れたときも・連続技は当たった回数だけ働く
+if(has('goodra')){const b=B(),u=mon('garchomp'),f=mon('goodra',{ability:'gooey',hp:0});R.onHit('op',f,{mid:'dragonclaw',before:0.3,after:0,attackerSide:'me',attacker:u},b,'相手','あなた');t('ぬめぬめ: 倒したときも すばやさ-1',u.boosts.spe===-1);
+  const u2=mon('garchomp',{item:'protectivepads'}),f2=mon('goodra',{ability:'gooey'});R.onHit('op',f2,{mid:'dragonclaw',before:1,after:0.5,attackerSide:'me',attacker:u2},b,'相手','あなた');t('ぬめぬめ: ぼうごパッドなら下がらない',!u2.boosts.spe);}
+// もうどくの回数は15まで
+{const b=B(),m=mon('garchomp',{status:'tox',toxN:15});R.endTurn('me',m,b,'');t('もうどく: 回数は15で止まる',m.toxN===15);}
+// メガソーラー
+{const b=B(),u=mon('garchomp',{ability:'megasol',hp:0.2}),f=mon('dragonite');t('メガソーラー: ソーラービームを溜めずに出せる',!R.needsCharge('solarbeam','me',u,b)&&R.needsCharge('solarbeam','me',mon('garchomp'),b));
+  const h=R.selfHP('me',u,'synthesis',{hit:true,mx:180,foe:f,foeSide:'op',B:b}).find(e=>e.d>0);t('メガソーラー: こうごうせいは2/3回復',h&&Math.abs(h.d-120)<=1);}
+// かそく: 出てきたターンは上がらない
+{const b=B(),m=mon('garchomp',{ability:'speedboost',justIn:true});R.endTurn('me',m,b,'');const s1=m.boosts.spe||0;R.endTurn('me',m,b,'');t('かそく: 交代で出たターンは上がらない',s1===0&&m.boosts.spe===1);}
+// バインド(まきつく など): かけた側がいなければ ダメージなし
+{const m=mon('garchomp',{vol:['partiallytrapped']});t('バインド: かけた側が倒れていれば 減らない',!R.eotHP('me',m,B(),183,'op',mon('gengar',{hp:0}),150).some(e=>e.d<0)&&R.eotHP('me',m,B(),183,'op',mon('gengar'),150).some(e=>e.d<0));}
+// 相性(特性・技の決まり)
+t('きもったま: ゴーストに かくとう技が当たる',R.effMove('me',mon('garchomp',{ability:'scrappy'}),'closecombat','Fighting',mon('gengar'))>0&&R.effMove('me',mon('garchomp'),'closecombat','Fighting',mon('gengar'))===0);
+t('フリーズドライ: みずに抜群',R.effMove('me',mon('glaceon'),'freezedry','Ice',mon('milotic'))===2);
+t('フライングプレス: かくとう+ひこう',R.effMove('me',mon('hawlucha' in D.species?'hawlucha':'garchomp'),'flyingpress','Fighting',mon('kingambit'))===2&&R.effMove('me',mon('garchomp'),'flyingpress','Fighting',mon('gengar'))===0);
+// へんしん(技)
+{const b=B(),u=mon('mew' in D.species?'mew':'ditto'),f=mon('garchomp',{ability:'roughskin',boosts:{atk:2}});R.afterMove('me','transform',{hit:true},b,ctx(u,f));t('へんしん(技): 姿・タイプ・特性・能力変化をうつす',u.transformInto==='garchomp'&&u.abilityNow==='roughskin'&&u.boosts.atk===2&&u.typesNow.includes('Ground'));
+  const u2=mon('ditto',{ability:'imposter'}),f2=mon('gyarados',{ability:'intimidate'});R.onEntry('op',u2,f2,b,false,'相手','あなた');t('かわりもの: うつした いかくも その場で働く',(f2.boosts.atk||0)===-1);}
+// 長く続く持ち物かもしれない天気・壁
+{const b=B({op:{conds:{},mons:[]}}),m=mon('pelipper');b.op.mons.push(m);R.afterMove('op','raindance',{hit:true},b,ctx(m,mon('garchomp')));t('相手の持ち物が分からない あまごい: しめったいわかもしれないと残す',b.longBy&&b.longBy.weather&&b.longBy.weather.it==='damprock');
+  const b2=B({op:{conds:{},mons:[]}}),m2=mon('pelipper',{item:'leftovers'});b2.op.mons.push(m2);R.afterMove('op','raindance',{hit:true},b2,ctx(m2,mon('garchomp')));t('持ち物が分かっていれば 残さない',!(b2.longBy&&b2.longBy.weather));}
+// 連続技で急所があったとき: 全部が急所とは限らない(1回だけのことも)
+{const me=S('garchomp'),o={kind:'def',move:'scaleshot',me,opSpecies:'dragonite',opBoosts:{},opStatus:'',field:{},hits:3,tol:1},f=K.rolls(me,S('dragonite',{ability:'innerfocus'}),'scaleshot',false,{}),n=c=>K.infer({species:'dragonite',item:null,ability:'innerfocus'},[Object.assign({},o,{before:100,after:45,crit:c})]).combos.length;t('連続技の急所: 1回だけ急所のことも考える',n(true)>0);}
+// ターンの終わりに、バインドをかけた側が先に倒れると、バインドのダメージは受けない(どく・やけど・やどりぎはバインドより先)
+{const f=mon('toxapex',{hp:0.03,status:'brn'}),m=mon('garchomp',{vol:['partiallytrapped']}),b=B(),a={hp:100,mx:183,L:R.eotHP('me',m,b,183,'op',f,157)},o={hp:5,mx:157,L:R.eotHP('op',f,b,157,'me',m,183)};R.eotPair(a,o);t('バインド: かけた側が やけどで先に倒れれば 減らない',!a.L.some(e=>e.k==='partiallytrapped'));
+  const a2={hp:100,mx:183,L:R.eotHP('me',m,b,183,'op',f,157)},o2={hp:80,mx:157,L:R.eotHP('op',f,b,157,'me',m,183)};R.eotPair(a2,o2);t('バインド: かけた側が生きていれば 減る',a2.L.some(e=>e.k==='partiallytrapped'));}
+// きんちょうかん: 相手がいるあいだ、きのみを食べられない
+{const f=mon('tyranitar',{ability:'unnerve'}),m=mon('garchomp',{item:'lumberry'}),b=B({op:{conds:{},mons:[f],active:0},me:{conds:{},mons:[m],active:0}});R.setStatus('me',m,'brn',null,b,'');t('きんちょうかん: ラムのみで治らない',m.status==='brn'&&m.item==='lumberry'&&R.noEat('me',b));
+  f.hp=0;const m2=mon('garchomp',{item:'lumberry'});R.setStatus('me',m2,'brn',null,b,'');t('きんちょうかん: 相手が倒れていれば食べられる',!m2.status);
+  const m3=mon('dragonite',{item:'chartiberry'});R.onHit('me',m3,{mid:'stoneedge',before:1,after:0.4,attackerSide:'op',attacker:mon('tyranitar',{ability:'unnerve'})},b,'','');t('きんちょうかん: 半減きのみも使われない',m3.item==='chartiberry');}
+// 終わりのHP(%)からの逆算: はんぱな数でも ずれない。回復で満タンになるところは、幅として残す
+{const s=R.solveHP(0.68*168,[],168,null,1);t('HPの逆算: 変化がなければ 入れた値のまま',Math.abs((s.lo+s.hi)/2-0.68*168)<0.01);
+  const s2=R.solveHP(0.94*202,[{k:'recover',d:101},{k:'brn',d:-12}],202,null,1);t('HPの逆算: じこさいせいで満タンになったときは 幅が広い(型の推定には使わない)',s2.hi-s2.lo>0.15*202);}
+// かるわざ: 持ち物がなくなった記録だけ 素早さ2倍で見る
+if(has('sneasler')){const o={kind:'spe',first:'op',tol:1,me:S('garchomp',{sp:{spe:32},nature:'jolly',item:'choicescarf'}),opSpecies:'sneasler',opBoosts:{},opStatus:'',field:{meConds:{},opConds:{}},opItem:'_none'},n=x=>{const r=K.infer({species:'sneasler',item:null,itemGone:true,ability:'unburden'},[Object.assign({},o,x)]);return r.combos.length&&r.dropped==null&&!r.widened;};t('かるわざ: 持ち物がなくなったあとの記録は 素早さ2倍で見る',n({opUnburden:true})&&!n({}));}
+// 記録のない能力への性格の向きは分からない: とくぼうの記録だけがある相手の とくこう は、上がる性格も考える(前は低く見ていた)
+{const me=S('garchomp'),sp0={hp:2,atk:0,def:0,spa:32,spd:0,spe:32},hit=K.rolls(me,S('volcarona',{nature:'modest',sp:sp0,ability:'flamebody'}),'dracometeor',false,{meConds:{},opConds:{}},true),mx=K.maxHP('volcarona',2),after=100-hit.list[7]/mx*100;
+  const o={kind:'def',move:'dracometeor',me,opSpecies:'volcarona',opBoosts:{},opStatus:'',field:{meConds:{},opConds:{}},before:100,after,tol:1},L={species:'volcarona',boosts:{},status:'',hp:1,item:null,ability:'flamebody'},inf=K.infer(L,[o]);
+  const g=K.rangeFromOpp(L,me,'bugbuzz',{meConds:{},opConds:{}},inf,null),top=K.rolls(S('volcarona',{nature:'modest',sp:sp0,ability:'flamebody'}),me,'bugbuzz',false,{meConds:{},opConds:{}},false);
+  t('受けるダメージの目安: 記録のない とくこう は、上がる性格の最大まで入る',inf.combos.length>0&&g&&top&&g[1]>=top.max);
+  const rep=CF.repSet('volcarona',inf),std=CF.stdSet('volcarona');t('型の見込み: 記録と合うなら、よくある性格のまま',rep&&(rep.nature===std.nature||(D.natures[std.nature].plus==='spd'||D.natures[std.nature].minus==='spd')));
+  // 合計66: HPと とくぼうに64振っていると分かっていれば、とくこうは2まで
+  const c2={combos:[{nat:K.natClasses.find(n=>n.plus==='spd'),item:'_none',ab:'flamebody',hp:[32],sp:{spd:[32]},pairs:{32:{spd:[32,32]}}}],stats:['spd']},cs=K.oppCorners(L,c2,'spa','off','bugbuzz');t('受けるダメージの目安: 能力ポイントの合計66をこえる振り方は考えない',cs.length>0&&cs.every(x=>x.hi===2));}
 console.log(`技・特性の決まりごと: ${ok}/${ok+ng} OK`);
 if(ng)process.exit(1);

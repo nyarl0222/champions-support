@@ -6,9 +6,9 @@ const bd=(t,c)=>{const q=String(t).replace(/<[^>]+>/g,'');return X&&X.term&&X.te
 // 場の状態(天気・フィールド・トリックルーム・壁・設置技)と、残りのターン
 function fieldTags(){
   // 残りのターン(このターンを入れて)。B.durV: 「何ターン目まで続くか」で持っている
-  const B=S.battle;if(!B)return [];const a=[],left=u=>u?` あと${Math.max(1,B.durV?u-B.turn+1:u-B.turn)}`:'';
-  if(B.weather)a.push(WE[B.weather]+left(B.weatherUntil));if(B.terrain)a.push(TE[B.terrain]+left(B.terrainUntil));if(B.trickroom)a.push('トリックルーム'+left(B.trUntil));if(B.gravity)a.push('じゅうりょく'+left(B.gravityUntil));
-  for(const side of['op','me']){const P=B[side],u=P.condUntil||{};for(const [k,n] of Object.entries(P.conds||{}))if(n&&CO[k])a.push(`${side==='me'?'自分':'相手'}側 ${CO[k]}${(k==='spikes'||k==='toxicspikes')&&n>1?'×'+n:''}${left(u[k])}`);}
+  const B=S.battle;if(!B)return [];const a=[],left=(u,k)=>{if(!u)return '';const n=Math.max(1,B.durV?u-B.turn+1:u-B.turn),x=k&&(B.longBy||{})[k],m=x&&B.op.mons[x.i];return ` あと${n}${m&&!m.item&&!m.itemGone?'〜'+(n+3):''}`;};
+  if(B.weather)a.push(WE[B.weather]+left(B.weatherUntil,'weather'));if(B.terrain)a.push(TE[B.terrain]+left(B.terrainUntil,'terrain'));if(B.trickroom)a.push('トリックルーム'+left(B.trUntil));if(B.gravity)a.push('じゅうりょく'+left(B.gravityUntil));
+  for(const side of['op','me']){const P=B[side],u=P.condUntil||{};for(const [k,n] of Object.entries(P.conds||{}))if(n&&CO[k])a.push(`${side==='me'?'自分':'相手'}側 ${CO[k]}${(k==='spikes'||k==='toxicspikes')&&n>1?'×'+n:''}${left(u[k],side==='op'?'op:'+k:null)}`);}
   return a;
 }
 // ダメージ計算では0になる攻撃技(受けたダメージを返す技・HPで決まる技)の説明
@@ -32,7 +32,7 @@ const hitsTxt=(lo,hi,hpP)=>{try{return Explainer.hitsLabel(lo,hi,hpP)||'';}catch
 function matchBar(L){
   const B=S.battle;if(!B)return '';
   let ord='';
-  if(L&&L.speed){const s=L.speed,tr=s.trickroom;const f=tr?(s.me<s.lo?'me':s.me>s.hi?'op':null):(s.me>s.hi?'me':s.me<s.lo?'op':null);ord=f==='me'?'<span class="ord">先に動ける</span>':f==='op'?'<span class="ord l">相手が先</span>':'<span class="ord u">速さ不明</span>';}
+  if(L&&L.speed){const s=L.speed,tr=s.trickroom;const f=tr?(s.me<s.lo?'me':s.me>s.hi?'op':null):(s.me>s.hi?'me':s.me<s.lo?'op':null);const sc=!tr&&f==='me'&&s.max>=s.me;ord=f==='me'?`<span class="ord">先に動ける${sc?'(スカーフなどでなければ)':''}</span>`:f==='op'?'<span class="ord l">相手が先</span>':'<span class="ord u">速さ不明</span>';}
   const side=(x,isOp)=>{
     if(!x)return `<div class="ms ${isOp?'op':'me'}"><span class="who2">${isOp?'相手':'自分'}</span><span class="note" style="margin:0">場のポケモンを選ぶ</span></div>`;
     const pl=isOp?oppPlan(x):myPlan(x),form=pl||x.species,mx=isOp?100:maxHPOf(S.team[x.slot],x.species);
@@ -228,7 +228,7 @@ function renderRecs(){
     speed:speedInfo(mySpec,op,inf,fld),threats:threatsData(),inferHtml:inferSummary(op),sash:me.hp>=1&&(myItem(me)==='focussash'||mySpec.ability==='sturdy')};
   $('mbar').innerHTML=matchBar(LAST);
   const banners=[];
-  if(B.intimAsk&&B.intimAsk===op.species&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}の特性は「いかく」だった?<div class="chips" style="margin-top:6px"><button class="chip" data-act="intim" data-v="1">いかくされた(こうげき−1)</button><button class="chip" data-act="intim" data-v="0">されていない</button></div></div>`);
+  if(B.abAsk&&B.op.mons[B.abAsk.i]===op&&!op.ability)banners.push(`<div class="banner">相手の${esc(nm(op.species))}が出たとき、特性の名前が出た?<div class="chips" style="margin-top:6px">${B.abAsk.abs.map(a=>`<button class="chip" data-act="abask" data-v="${a}">${esc(abName(a))}</button>`).join('')}<button class="chip" data-act="abask" data-v="">出ていない</button></div></div>`);
   if(draftOk()&&!S.turnDraft.saved&&!S.turnDraft.dismissed&&formKind!=='turn')banners.push(`<div class="banner">ターン${S.turnDraft.turn-1}の結果が入れかけです<div class="chips" style="margin-top:6px"><button class="chip" data-act="reform">続きから入れる</button><button class="chip" data-act="draftdel">入れないでおく</button></div></div>`);
   if(inf&&inf.combos&&!inf.combos.length)banners.push('<div class="banner">記録に合う相手の型が見つかりません。「相手」の「型の推定」から、入れまちがいの記録を消してください(それまでは型が分からない前提で計算します)。</div>');
   // はじめての対戦: 使い方を1回だけ出す

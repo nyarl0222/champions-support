@@ -90,7 +90,7 @@ details.box[open]>summary{margin-bottom:6px}
 .hpbar i{display:block;height:100%;border-radius:6px;transition:width .2s}
 .hp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
 .hpn{display:flex;align-items:center;gap:4px;font-weight:800;white-space:nowrap}
-.hpn input{width:4.4em;min-height:44px;text-align:center;font-weight:800;padding:0 4px;font-size:18px}
+.hpn input[type=number]{width:4.4em;min-height:44px;text-align:center;font-weight:800;padding:0 4px;font-size:18px}
 input[type=range]{width:100%;height:44px;accent-color:var(--acc);margin:0}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:8px;margin-top:8px}
 label.f{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--sub)}

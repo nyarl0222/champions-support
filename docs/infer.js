@@ -301,10 +301,15 @@
   P.oppSpec = function (opp, o, nat, item, ab, sp) {
     const sid = this.obsSpecies(opp, o), s = this.D.species[sid];
     return {species: sid, nature: nat, sp, item: s.mega ? (s.stone || this.stoneOf(sid)) : item, ability: o.opAbility || (s.mega ? s.ab[0] : ab), boosts: o.opBoosts, status: o.opStatus, types: o.opTypes || undefined, alliesFainted: o.opFainted || 0,
-      itemUnknown: !s.mega && !o.opItem && (!item || item === '_none') && !o.opItemGone || undefined, proteanUsed: o.opProteanUsed || undefined, flashFire: o.opFlashFire || undefined};
+      itemUnknown: !s.mega && !o.opItem && (!item || item === '_none') && !o.opItemGone || undefined, proteanUsed: o.opProteanUsed || undefined, flashFire: o.opFlashFire || undefined, disguiseBroken: o.opBusted || undefined, unburden: o.opUnburden || undefined};
   };
   // 連続技が当たった回数が分かっている記録(o.hits)は、その回数の合計だけを考える
-  const withHits = (K, r, o) => {
+  const withHits = (K, r, o, plain) => {
+    // 連続技で急所に当たった: どの回が急所だったかは分からないので、「1回も急所でない」から「全部急所」までの幅にする
+    if (r && r.per && o.crit && plain) {
+      const a = withHits(K, plain(), Object.assign({}, o, {crit: false})), b = withHits(K, r, Object.assign({}, o, {crit: false}));
+      return a && b ? {list: null, min: Math.min(a.min, b.min), max: Math.max(a.max, b.max), exact: false, per: null} : r;
+    }
     if (!r || !o.hits || !r.per || r.per.length < o.hits) return r;
     const d = K.multiDist(r.per, {[o.hits]: 1}); return Object.assign({}, r, {dist: d, min: d[0][0], max: d[d.length - 1][0]});
   };
@@ -321,7 +326,7 @@
     return this.checkOff1(att, o);
   };
   P.checkOff1 = function (att, o) {
-    const r = withHits(this, this.rolls(att, o.me, o.move, o.crit, o.field, false, o.bp), o);
+    const r = withHits(this, this.rolls(att, o.me, o.move, o.crit, o.field, false, o.bp), o, () => this.rolls(att, o.me, o.move, false, o.field, false, o.bp));
     if (!r) return true;
     const dmg = o.before - o.after;
     if (o.after <= 0 || o.endured) return r.max >= o.before - (o.tolHP || 0);
@@ -463,7 +468,7 @@
         const def = this.oppSpec(opp, o, this.canonNat(st, e), ik, ab, sp);
         // 今のHP(満タンで効く特性(マルチスケイルなど)を外し、しおみず・ハードプレスなど相手のHPで威力が変わる技も合わせる。割合だけ効くので振り方は0で)
         if (o.before < 100) def.curHP = Math.max(1, Math.round(o.before / 100 * this.maxHP(this.obsSpecies(opp, o), 0)));
-        memo.set(k, o.move === 'foulplay' ? this.foulRolls(o.me, def, st, e, o, sp) : withHits(this, this.rolls(o.me, def, o.move, o.crit, o.field, true, o.bp), o));
+        memo.set(k, o.move === 'foulplay' ? this.foulRolls(o.me, def, st, e, o, sp) : withHits(this, this.rolls(o.me, def, o.move, o.crit, o.field, true, o.bp), o, () => this.rolls(o.me, def, o.move, false, o.field, true, o.bp)));
       }
       return memo.get(k);
     };
@@ -554,6 +559,19 @@
     return out;
   };
 
+  // 推定の組の性格は「記録のある能力への向き」だけで分けた代表なので、記録のない能力への向きは決まっていない。
+  // 組 c と同じ向き(記録のある能力について)になる性格を全部返す
+  P.natsLike = function (res, c) {
+    const st = ((res && res.stats) || Object.keys(c.sp || {})).filter(x => x !== 'hp'), eff = (n, s) => n.plus === s ? '+' : n.minus === s ? '-' : '0';
+    return this.natClasses.filter(n => st.every(s => eff(n, s) === eff(c.nat, s)));
+  };
+  // その能力が下がる性格で使われることが多いか(上位勢の型の1割以上。特攻型のポケモンの こうげき など)
+  P.minusUsed = function (species, stat) {
+    const D = this.D, b = (D.species[species] || {}).base || species, k = b + '|' + stat, M = this._minus = this._minus || {};
+    if (k in M) return M[k];
+    let n = 0, m = 0; for (const t of (D.sets || {})[b] || []) for (const [nat, , c] of t.spreads || []) { const x = D.natures[nat]; if (!x) continue; n += c; if (x.minus === stat && x.plus !== stat) m += c; }
+    return M[k] = n >= 10 && m / n >= 0.1;
+  };
   // ---- 表示用のダメージ範囲 ----
   // 相手の型の候補(推定済みならその範囲、なければ「無振り〜特化」)のうち、いちばん硬い場合と柔らかい場合
   P.oppCorners = function (opp, res, stat, kind, mid) {
@@ -571,6 +589,15 @@
       for (const c of res.combos) {
         const e = c.nat.plus === stat ? '+' : c.nat.minus === stat ? '-' : '0';
         const v = c.sp[stat] || RANGE, hp = c.hp || RANGE;
+        // この能力の記録がまだないとき: 性格の向きは、ほかの記録と合うものを全部考える(前は代表の性格だけで計算していて、相手の とくこう などを低く見ることがあった)。
+        // 能力ポイントは、合計(66)から ほかの能力に必ず使っている分を引いた残りまで
+        if (stat && !c.sp[stat]) {
+          const es = new Set(this.natsLike(res, c).map(n => n.plus === stat ? '+' : n.minus === stat ? '-' : '0'));
+          const use = (this.minusUsed(opp.species, stat) ? ['-', '0', '+'] : ['0', '+']).filter(x => es.has(x)); if (!use.length) use.push('-');
+          const max = Math.max(0, Math.min(SP_MAX, SP_TOTAL - Object.values(c.sp).reduce((a, x) => a + x[0], 0) - (c.hp ? c.hp[0] : 0)));
+          for (const x of use) { const k = [x, c.item, c.ab, hp[0], hp[hp.length - 1], 0, max].join(); if (seen.has(k)) continue; seen.add(k); push(this.canonNat(stat, x), c.item, c.ab, hp[0], hp[hp.length - 1], 0, max); }
+          continue;
+        }
         const pts = [];
         if (c.hp && stat && c.pairs[hp[0]] && c.pairs[hp[0]][stat]) {
           // HPと防御側の能力は一緒に決まるので、両端のHPでそれぞれ取りうる範囲を使う
@@ -586,6 +613,7 @@
       const items = this.likelyItems(opp, kind, mid);
       const abil = opp.ability ? [opp.ability] : [...new Set(s.ab)];
       const plusNat = stat ? (Object.entries(D.natures).find(([, n]) => n.plus === stat && n.minus !== stat) || ['serious'])[0] : 'serious';
+      if (stat && this.minusUsed(opp.species, stat)) for (const item of items) for (const ab of abil) push(this.canonNat(stat, '-'), item, ab, 0, SP_MAX, 0, 0);
       for (const item of items) for (const ab of abil) { push('serious', item, ab, 0, SP_MAX, 0, SP_MAX); if (stat) push(plusNat, item, ab, 0, SP_MAX, 0, SP_MAX); }
     }
     return corners;
