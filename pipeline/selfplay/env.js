@@ -57,8 +57,10 @@ function makePolicy(app, spec) {
   // l2v: 2ターン目の見込みの版(2: こだわり固定・積み技・交代技も見る)、tw: ふいうち・設置技の重み、we: 最後の1匹どうしの勝率の重み
   const l2v = spec.l2v != null ? spec.l2v : (look.l2v || 1);
   const tw = spec.tw != null ? spec.tw : (look.wt || 0), we = spec.we != null ? spec.we : (look.we || 0);
-  // cv: ダメージ計算の見込みの版(calcfeat.js。2 = 命中・急所・まひ・タスキ・優先度も入れる、3 = さらに吸収技の回復を行動順どおりに)
-  const cv = spec.cv != null ? spec.cv : (look.cv || 3);
+  // cv: ダメージ計算の見込みの版(calcfeat.js。2 = 命中・急所・まひ・タスキ・優先度も入れる、3 = さらに吸収技の回復を行動順どおりに、
+  //     4 = 相手の変化技(状態異常・ねむけ・設置技)・交代を読まれる見込み・倒されたあとに控えをただで出せる分・次のターンに倒されそうな相手は引く見込み、
+  //     5 = 耐久型の相手(回復技・まもる・ターンの終わりの回復)と、2ターン目にも相手の変化技・交代の読み)
+  const cv = spec.cv != null ? spec.cv : (look.cv || 5);
   return {name: spec.name || 'policy', E: new app.Engine(D, models), D, lw: look.w || 0, l2w, l2v, tw, we, cv, tau: look.tau || 30, qw: rl ? rl.w : 0, oneMega: !!spec.oneMega};
 }
 

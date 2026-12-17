@@ -32,7 +32,7 @@ function matchBar(L){
       const h=(t0.ko&&t0.ko.label)||hitsTxt(t0.range[0],t0.range[1],hp);if(h)hits=`<span class="mx2">${esc(t0.name||mvn(t0.id))}で ${esc(h)}</span>`;}
     if(!isOp&&L&&L.threats&&L.threats.length&&x.hp>0){const sn=L.threats.filter(t=>t.seen!==false),th=(sn.length?sn:L.threats).reduce((a,b)=>b.hiP>a.hiP?b:a),h=th.label||hitsTxt(th.loP,th.hiP,hp);if(h)hits=`<span class="mx2 bad">相手の${esc(th.name)}で ${esc(h)}</span>`;}
     const spe=!isOp&&L&&L.speed&&Number.isFinite(L.speed.me)?`<span class="mst">素早さ ${L.speed.me} ・ 相手 ${L.speed.lo===L.speed.hi?L.speed.lo:L.speed.lo+'〜'+L.speed.hi}</span>`:'';
-    return `<button class="ms ${isOp?'op':'me'}" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1" aria-label="${isOp?'相手':'自分'} ${esc(nm(x.species))} ${x.hp<=0?'ひんし':isOp?'HP '+Math.round(hp)+'%':'HP '+Math.round(x.hp*mx)+'/'+mx}。${isOp?'相手':'自分'}の欄を開く"><span class="who2"><span>${isOp?'相手':'自分'}</span>${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${hp}%;background:${hpCol(x.hp)}"></i>${cut}</span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(hp)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${hits}${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${spe}${pred}</button>`;};
+    return `<button class="ms ${isOp?'op':'me'}" data-act="panel" data-k="${isOp?'op':'me'}" data-scroll="1" aria-label="${isOp?'相手':'自分'} ${esc(nm(x.species))} ${x.hp<=0?'ひんし':isOp?'HP '+Math.round(hp)+'%':'HP '+Math.round(x.hp*mx)+'/'+mx}。${isOp?'相手':'自分'}の欄を開く"><span class="who2"><span>${isOp?'相手':'自分'}</span>${!isOp?ord:''}</span><span class="mn">${esc(nm(x.species))}${pl?` <small>→メガ</small>`:''}${isOp&&x.hp>0&&(oppRole(x)||{}).wall?' <small class="wl">耐久型</small>':''}</span><span class="mt">${pl?types(form):typesNowHtml(x)}</span><span class="hpbar"><i style="width:${hp}%;background:${hpCol(x.hp)}"></i>${cut}</span><span class="mh">${x.hp<=0?'ひんし':isOp?Math.round(hp)+'%':Math.round(x.hp*mx)+'/'+mx}</span>${hits}${tags.length?`<span class="mst">${esc(tags.join('・'))}</span>`:''}${spe}${pred}</button>`;};
   const ft=fieldTags();
   return side(oppActive(),true)+side(myActive(),false)+(ft.length?`<div class="fbar">${ft.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'');
 }
@@ -68,6 +68,9 @@ function renderRecs(){
   const lk=D.look||{};
   const sc=E.scoreActions(st,cands,{CF,extra,scn:scn0,w:{lw:lk.w||0,w2:lk.w2||0,l2v:lk.l2v||1,tw:lk.wt||0,we:lk.we||0,tau:lk.tau||30},pFail,all:true,detail:true,warn:(k,e)=>console.warn(k,e)});
   let res=sc.res;const look=sc.look,det=sc.det;
+  // 自己対戦の勝率モデルの強さ(設定の「勝率モデル」。標準 = 毎晩の自己対戦で決めた重み、控えめ = その1/4、使わない = 0)
+  const rlS=rlScale();
+  if(rlS!==1)res.forEach(r=>{if(Number.isFinite(r.winTerm)){r.score-=r.winTerm*(1-rlS);r.winTerm*=rlS;}});
   res.forEach((r,i)=>{r.oi=i;r.cf=extra?extra[i]:null;});
   // 勝率モデルの重みが0の夜(毎晩の自己対戦で「使わない方が勝てる」と決めたとき)は、勝率の見込みも出さない
   if(!(D.rl&&D.rl.w>0))res.forEach(r=>{delete r.winP;});
@@ -80,7 +83,9 @@ function renderRecs(){
      const ki=koInfo(A,koO,r.id,scn0.field,true,odds,bpFor('me',meA,r.id,ord));if(ki){r.ko=ki;r.koP=ki.p[0];}});}
   if(!res.length){$('recs').innerHTML='<h2>おすすめ</h2><p class="note">選べる行動がありません。</p>';return;}
   const mx=Math.max(...res.map(r=>r.score));
-  const ex=res.map(r=>Math.exp(r.score-mx)),z=ex.reduce((x,y)=>x+y,0);
+  // おすすめ度: 勝率モデルの点は大きく動きやすい(勝率の見込みが少し違うだけで何点も変わる)ので、重みが大きいほど割合をなだらかにする
+  const T=Math.max(1,(D.rl&&D.rl.w>0?D.rl.w*rlS:0)/12);
+  const ex=res.map(r=>Math.exp((r.score-mx)/T)),z=ex.reduce((x,y)=>x+y,0);
   res=res.map((r,i)=>Object.assign(r,{p:ex[i]/z})).sort((x,y)=>y.score-x.score);
   {const bs=res.map(r=>r.score-['lookTerm','look2Term','tacTerm','egTerm','winTerm','advTerm'].reduce((a,k)=>a+(Number.isFinite(r[k])?r[k]:0),0)),bm=Math.max(...bs),be=bs.map(v=>Math.exp(v-bm)),bz=be.reduce((a,b)=>a+b,0);res.forEach((r,i)=>{r.baseP=be[i]/bz;});}
   const me=myActive(),op=oppActive(),inf=inferOf(op),fld=fieldNow(),mySpec=myFormSpec(me),opLite=oppFormLite(op),myPl=myPlan(me),opPl=oppPlan(op);

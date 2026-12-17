@@ -2,7 +2,9 @@
 // (index.html から読み込む。ファイルどうしは同じ global の名前を使う。読み込む順は index.html の <script> の順)
 // ---------- 設定(文字の大きさ・テーマ・画面・振動) ----------
 const PKEY='champions-support-prefs';
-let PREF={size:'n',theme:'auto',wake:true,buzz:true,hpTol:'exact',v:2};
+let PREF={size:'n',theme:'auto',wake:true,buzz:true,hpTol:'exact',rl:'std',v:2};
+// 自己対戦の勝率モデルを、おすすめの点数にどれだけ入れるか(標準 1・控えめ 1/4・使わない 0)
+const rlScale=()=>PREF.rl==='low'?0.25:PREF.rl==='off'?0:1;
 // チャンピオンズは相手のHPが%で見えるので、「ぴったり」を既定にする(前の版の既定「だいたい」から切り替える)
 try{const saved=JSON.parse(localStorage.getItem(PKEY)||'{}');if(!saved.v){delete saved.hpTol;saved.v=2;}Object.assign(PREF,saved);}catch(e){}
 function applyPrefs(){
@@ -30,6 +32,7 @@ function openSettings(){
    <div class="optrow"><b>文字の大きさ</b><div class="chips">${opt('size','n','標準')}${opt('size','l','大きめ')}</div></div>
    <div class="optrow"><b>画面の色</b><div class="chips">${opt('theme','auto','スマホの設定に合わせる')}${opt('theme','light','ライト')}${opt('theme','dark','ダーク')}</div></div>
    <div class="optrow"><b>相手のHPの入れ方</b><div class="chips">${opt('hpTol','exact','ぴったり(%を見て入れる)')}${opt('hpTol','rough','だいたい')}</div><p class="note" style="margin:0">型の推定で、入れたHPにどれだけ幅を持たせるかです。「ぴったり」は±1%(%の切り捨て・四捨五入のずれ分)、「だいたい」は±3%。</p></div>
+   <div class="optrow"><b>自己対戦の勝率モデル</b><div class="chips">${opt('rl','std','標準')}${opt('rl','low','控えめ')}${opt('rl','off','使わない')}</div><p class="note" style="margin:0">おすすめの点数に、毎晩の自己対戦で学んだ勝率の見込みをどれだけ入れるかです。「標準」は自己対戦でいちばん勝てた重み(いまは${D&&D.rl&&D.rl.w>0?D.rl.w:0})、「控えめ」はその4分の1。自己対戦の相手はボットなので、交代を読んで咎めてくる人間相手だと、交代を選びすぎることがあります。</p></div>
    <div class="optrow"><b>対戦の画面</b><div class="chips">${opt('wake',true,'画面を消さない')}${opt('wake',false,'ふつう')}</div></div>
    <div class="optrow"><b>押したときの振動</b><div class="chips">${opt('buzz',true,'あり')}${opt('buzz',false,'なし')}</div></div>
    <div class="optrow"><b>保存の使用量</b><p class="note" style="margin:0" id="storageUse">${storageUse()}</p></div>

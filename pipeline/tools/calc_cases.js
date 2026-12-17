@@ -241,5 +241,77 @@ if (has('ditto', 'aegislash', 'garchomp')) {
   const real = R(ag, S('garchomp'), 'shadowclaw'), dit = R(tf, S('garchomp'), 'shadowclaw');
   ok(real && dit && dit.max < real.max * 0.6, 'へんしんしたギルガルドは バトルスイッチで姿が変わらない');
 }
+// cv4: 変化技の重さ(効かない相手には0、受けて得をする特性はマイナス)
+if (has('toxic', 'willowisp', 'thunderwave', 'gliscor', 'golisopodmega', 'latios', 'garchomp')) {
+  const X = (species, o) => ({spec: S(species, o), mx: 100, cur: 100, vol: (o && o.vol) || []});
+  const Y = X('gliscor'), F = {};
+  ok(CF.statusCost(X('golisopodmega'), Y, 'toxic', F, {}) === 0, 'はがねタイプに どくどく は効かない');
+  ok(CF.statusCost(X('latios', {ability: 'levitate'}), Y, 'toxic', F, {}) > 20, 'ラティオスは どくどく を受けると重い');
+  ok(CF.statusCost(X('gliscor', {ability: 'poisonheal'}), X('latios'), 'toxic', F, {}) < 0, 'ポイズンヒールは どくどく を受けると得');
+  ok(CF.statusCost(X('latios', {status: 'par'}), Y, 'toxic', F, {}) === 0, 'もう状態異常なら0');
+  ok(CF.statusCost(X('latios', {vol: ['substitute']}), Y, 'toxic', F, {}) === 0, 'みがわりで防ぐ');
+  ok(CF.statusCost(X('garchomp'), Y, 'thunderwave', F, {}) === 0, 'じめんタイプに でんじは は効かない');
+  ok(CF.statusCost(X('garchomp'), Y, 'willowisp', F, {}) > CF.statusCost(X('latios', {ability: 'levitate'}), Y, 'willowisp', F, {}), 'やけどは物理アタッカーほど重い');
+  ok(CF.statusCost(X('garchomp'), Y, 'toxic', {terrain: 'mistyterrain'}, {}) === 0, 'ミストフィールドの地面にいるポケモンは状態異常にならない');
+  ok(CF.statusCost(X('garchomp'), Y, 'toxic', F, {safeguard: 1}) === 0, 'しんぴのまもりで防ぐ');
+}
+// cv4: 設置技の重さ(もう置けない・控えがいないなら0)と、相手が持っていそうな変化技
+if (has('stealthrock', 'latios', 'heatran', 'gliscor')) {
+  const bench = [{species: 'latios', ability: 'levitate', hp: 1}, {species: 'heatran', ability: 'flashfire', hp: 1}];
+  ok(CF.hazardCost('stealthrock', bench, {}) > 0, '控えがいればステルスロックは重い');
+  ok(CF.hazardCost('stealthrock', bench, {stealthrock: 1}) === 0, 'もう置いてあるステルスロックは0');
+  ok(CF.hazardCost('stealthrock', [], {}) === 0, '控えがいなければ設置技は0');
+  const st = CF.likelyStatus({species: 'gliscor', moves: ['earthquake', 'toxic'], hp: 1, vol: []});
+  ok(st.includes('toxic'), '見えた どくどく は相手の変化技に入る');
+  ok(CF.likelyStatus({species: 'gliscor', moves: ['earthquake', 'toxic'], hp: 1, vol: ['taunt']}).length === 0, 'ちょうはつのあいだは変化技なし');
+}
+// cv4: 1ターン先の試算。どくどく持ちの前に、どくを受ける控えへ交代するのは、cv3 より重い
+if (has('gliscor', 'golisopodmega', 'latios', 'toxic', 'ironhead')) {
+  const M = (species, o) => Object.assign({species, hp: 1, status: null, boosts: {}, vol: [], moves: [], item: null, ability: D.species[species].ab[0]}, o || {});
+  const scn = cv => ({field: {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}}, cv,
+    me: {active: M('golisopodmega', {moves: ['ironhead']}), bench: [M('latios', {moves: ['dracometeor']})]}, op: {active: M('gliscor', {moves: ['toxic', 'earthquake', 'protect', 'substitute'], ability: 'poisonheal'}), rest: {seen: [], unseen: 2}},
+    cands: [{kind: 'move', id: 'ironhead'}, {kind: 'switch', b: 0}], forced: false});
+  const a = CF.lookahead(scn(3), 30), b = CF.lookahead(scn(4), 30);
+  ok(b[1] < a[1] - 1, 'どくどく持ちの前で、どくを受ける控えに交代すると重い(cv4)');
+  ok(b[0] - b[1] > a[0] - a[1], '居座って攻撃する方が、交代より有利になる(cv4)');
+}
+// cv5: 耐久型の見立て(上位勢の型の振り方・性格から)。型のデータがあるときだけ
+if (has('gliscor', 'hippowdon', 'garchomp', 'latios') && CF.setsOf('gliscor') && CF.setsOf('garchomp')) {
+  ok(CF.roleOf({species: 'gliscor', moves: []}).wall, 'グライオンは耐久型');
+  ok(CF.roleOf({species: 'hippowdon', moves: []}).wall, 'カバルドンは耐久型');
+  ok(!CF.roleOf({species: 'garchomp', moves: []}).wall, 'ガブリアスは耐久型ではない');
+  ok(!CF.roleOf({species: 'latios', moves: []}).wall, 'ラティオスは耐久型ではない');
+}
+// cv5: 回復技で戻るHPと、相手が使いそうな回復・まもる
+if (has('roost', 'moonlight', 'rest', 'wish', 'protect', 'endure', 'gliscor')) {
+  ok(CF.healPct('roost', {}) === 50, 'はねやすめは半分回復');
+  ok(Math.abs(CF.healPct('moonlight', {weather: 'sunnyday'}) - 200 / 3) < 0.01 && CF.healPct('moonlight', {weather: 'raindance'}) === 25, 'つきのひかりは天気で回復量が変わる');
+  ok(CF.healPct('rest', {}) === 100 && CF.healPct('wish', {}) === 40, 'ねむるは全快、ねがいごとは次のターン');
+  ok(CF.constructor.isProtect(D.moves.protect) && !CF.constructor.isProtect(D.moves.endure), 'こらえる は攻撃を止めない');
+  const g = o => Object.assign({species: 'gliscor', hp: 1, vol: [], moves: ['protect', 'earthquake', 'toxic', 'roost']}, o || {});
+  ok(CF.likelyHeal(g()).includes('protect') && CF.likelyHeal(g()).includes('roost'), '見えた まもる・はねやすめ は相手の候補に入る');
+  ok(!CF.likelyHeal(g({metroLast: 'protect'})).includes('protect'), '前のターンに まもる を使っていたら、続けての まもる は候補に入れない');
+}
+// cv5: ターンの終わりの回復(ポイズンヒールは、どくどくだまを持っていれば まだどくでなくても入る)
+if (has('gliscor', 'garchomp')) {
+  const Xg = CF.spec({species: 'gliscor', hp: 1, ability: 'poisonheal', item: 'toxicorb', moves: []});
+  ok(Math.abs(CF.eotHeal({species: 'gliscor', hp: 1, ability: 'poisonheal', item: 'toxicorb', moves: []}, Xg, {}) - 12.5) < 0.6, 'ポイズンヒール+どくどくだまは毎ターン1/8回復');
+  const Xc = CF.spec({species: 'garchomp', hp: 1, ability: 'roughskin', item: 'leftovers', moves: []});
+  ok(Math.abs(CF.eotHeal({species: 'garchomp', hp: 1, ability: 'roughskin', item: 'leftovers', moves: []}, Xc, {}) - 6.25) < 0.6, 'たべのこしは毎ターン1/16回復');
+}
+// cv5: 相手の まもる で、こちらの攻撃は止まる。回復技は、相手のHPが減っているほど効く
+if (has('gliscor', 'golisopodmega', 'ironhead', 'protect', 'roost')) {
+  const M = (species, o) => Object.assign({species, hp: 1, status: null, boosts: {}, vol: [], moves: [], item: null, ability: D.species[species].ab[0]}, o || {});
+  const scn = (cv, hp) => ({field: {weather: null, terrain: null, trickroom: false, meConds: {}, opConds: {}}, cv,
+    me: {active: M('golisopodmega', {moves: ['ironhead']}), bench: []}, op: {active: M('gliscor', {hp, moves: ['protect', 'earthquake', 'roost', 'knockoff'], ability: 'hypercutter', item: 'leftovers'}), rest: {seen: [], unseen: 0}},
+    cands: [{kind: 'move', id: 'ironhead'}], forced: false});
+  const d = CF.lookahead(scn(5, 1), 30, true), pr = d.per[0].find(x => x.move === 'protect');
+  ok(pr && pr.blocked && pr.dealt === 0, 'まもるの前では、こちらの攻撃のダメージは0(cv5)');
+  const d4 = CF.lookahead(scn(4, 1), 30, true);
+  ok(!d4.per[0].some(x => x.move === 'protect'), 'cv4 では まもる を相手の候補に入れない');
+  const lo = CF.lookahead(scn(5, 0.4), 30, true).per[0].find(x => x.move === 'roost'), hi = d.per[0].find(x => x.move === 'roost');
+  ok(lo && hi && lo.p > hi.p, '相手のHPが減っているほど、相手は回復技を選びやすい(cv5)');
+  ok(hi.heal > 0 && hi.heal <= 50, '回復技で戻る分は、減っているHP(こちらの攻撃のあと)まで(cv5)');
+}
 console.log(`ダメージ計算の決まりごと: ${n - bad}/${n} OK`);
 process.exit(bad ? 1 : 0);

@@ -89,7 +89,7 @@ function scenarioNow(lim,forced,switchIdx){
   const cands=[];if(!forced)lim.moves.forEach(id=>cands.push({kind:'move',id}));switchIdx.forEach((_,j)=>cands.push({kind:'switch',b:j}));
   // 相手の、これから出てきうるポケモン(見えている控え + まだ見えていない数。3匹選出)
   const shown=opShown(B),rest={seen:shown.filter(m=>m!==op&&m.hp>0).map(m=>m.species),unseen:Math.max(0,BRING-shown.length)};
-  return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o,rest},cands,forced,cv:(D.look||{}).cv||3};
+  return{field:fieldNow(),me:{active:mine(me,true),bench:switchIdx.map(i=>mine(B.me.mons[i],false))},op:{active:o,rest},cands,forced,cv:calcVer()};
 }
 // アナライズ(後に動くと1.3倍)・フォーカスレンズ(後に動くと命中1.2倍)に、分かっている行動順を渡す。ord: 'first'/'last'/null
 function ordSpec(spec,ord){if(!spec||!ord||!(spec.ability==='analytic'||spec.item==='zoomlens'))return spec;return Object.assign({},spec,{movesFirst:ord==='first'});}
@@ -119,6 +119,8 @@ function koItemNote(r){if(!r||!r.per||r.per.length<2)return '';const p0=r.per.ma
 // 同じ場面なら計算し直さない(画面の描き直しのたびに、モデルを何回も動かさないように)。場面の鍵は、流れ・振り返り以外の対戦の状態
 let BKEY_CACHE=new Map();
 function battleKey(){const B=S.battle;return B?JSON.stringify(B,(k,v)=>k==='log'||k==='dec'||k==='recId'?undefined:v)+(S.team.map(t=>t.item+t.ability).join()):'';}
+// 計算の版(D.look.cv。なければ今の標準)
+const CV_DEFAULT=5;function calcVer(){return (D.look||{}).cv||CV_DEFAULT;}
 function cachedByBattle(name,fn){const k=name+battleKey();if(BKEY_CACHE.has(k))return BKEY_CACHE.get(k);if(BKEY_CACHE.size>12)BKEY_CACHE.clear();const v=fn();BKEY_CACHE.set(k,v);return v;}
 function oppPredict(){return cachedByBattle('pred',oppPredict0);}
 function oppPredict0(){
@@ -154,7 +156,7 @@ function oppPredict0(){
       itemUnknown:!!myItem(me),proteanUsed:!!me.proteanUsed,vol:(me.vol||[]).slice()};
     const f=fieldNow();
     const scn={field:{weather:f.weather,terrain:f.terrain,trickroom:f.trickroom,meConds:f.opConds,opConds:f.meConds},me:{active:oM(op,true),bench:benchIdx.map(i=>oM(B.op.mons[i],false))},op:{active:myM},
-      cands:moves.map(id=>({kind:'move',id})).concat(benchIdx.map((_,j)=>({kind:'switch',b:j}))),forced:false,cv:(D.look||{}).cv||3};
+      cands:moves.map(id=>({kind:'move',id})).concat(benchIdx.map((_,j)=>({kind:'switch',b:j}))),forced:false,cv:calcVer()};
     let extra=null;try{const c=CF.features(scn);extra=c.cands.map(x=>Object.assign({},c.state,x));}catch(e){}
     const res=E.rankActions(st2,{forced:false,moves,switches:bench},extra);
     if(!res.length)return null;
@@ -172,6 +174,7 @@ function oppPredict0(){
       const pc=post&&post.length?post.reduce((a,x)=>a+x.p*chShare(x.set),0):u.items.filter(([k])=>CHOICE.has(k)).reduce((a,[,v])=>a+v,0)/(u.nItem||u.n||1);
       choiceP=pc;
       if(pc>=0.05){list=list.map(x=>x.kind==='move'?Object.assign({},x,{p:x.p*(1-pc)+(x.id===op.last_move?pc*list.filter(y=>y.kind==='move').reduce((a,y)=>a+y.p,0):0)}):x);}}
+    list=sanePred(list,scn,myM,oM(op,true),f,slots,bench.length);
     list.sort((a,b)=>b.p-a.p);
     // ねむり・こおり・まひで動けない見込み(技を選んでも出ない。交代はできる)
     const si=RU.sleepInfo(op),stuck=si&&!moves.some(x=>x==='sleeptalk'||x==='snore')?{p:1-si.pWake,name:'ねむっていて動けない'}:op.status==='frz'?{p:0.75,name:'こおっていて動けない'}:op.status==='par'?{p:1/8,name:'まひで動けない'}:null;
@@ -180,6 +183,29 @@ function oppPredict0(){
     return{list,pSwitch:list.filter(x=>x.kind==='switch').reduce((a,x)=>a+x.p,0),pNone:list.filter(x=>x.kind==='none').reduce((a,x)=>a+x.p,0),locked:lockM?{item:op.item,move:lockM,why:lockWhy}:null,noStatus:noSt,choiceP,lastMove:op.last_move};
   }catch(e){console.warn('oppPredict',e);return null;}
 }
+// 相手の行動の予想の見直し(上位勢まねのモデルは、技が効くかと残りの数を知らないので):
+//  - 状態異常・ねむけ・やどりぎの技が、いまのこちらに効かない(はがねにどくどく・もう状態異常・みがわり など)なら、ほぼ使わない
+//  - 設置技は、もう置けない・こちらに控えがいないなら、ほぼ使わない。相手が最後の1匹なら、よほどでないと使わない
+// 下げた分は、ほかの行動に割り振りなおす
+function sanePred(list,scn,myM,opM,f,slots,nBench){
+  try{
+    const X=CF.spec(CF.form(myM)),Y=CF.spec(CF.form(opM)),B=S.battle,meConds=f.meConds||{};
+    const myBench=B.me.mons.filter((m,i)=>i!==B.me.active&&m.hp>0).map(m=>({species:m.species,hp:m.hp,status:m.status||null,item:myItem(m),ability:S.team[m.slot]?S.team[m.slot].ability:null}));
+    const opLast=!nBench&&!slots;
+    let cut=0;
+    const out=list.map(x=>{
+      if(x.kind!=='move')return x;const m=D.moves[x.id];if(!m||m.cat!=='Status')return x;
+      let k=1;
+      if(CF_ST.has(m.status)||m.vol==='yawn'||m.vol==='leechseed'){if(CF.statusCost(X,Y,x.id,f,meConds)<=0)k=0.03;}
+      else if(['stealthrock','spikes','toxicspikes','stickyweb'].includes(m.side)){if(CF.hazardCost(x.id,myBench,meConds)<=0)k=0.03;else if(opLast)k=0.15;}
+      if(k<1){cut+=x.p*(1-k);return Object.assign({},x,{p:x.p*k,why:k<=0.03?'効かない・意味がない':'最後の1匹'});}
+      return x;});
+    const rest=out.filter(x=>!x.why).reduce((a,x)=>a+x.p,0);
+    if(cut>0&&rest>0)out.forEach(x=>{if(!x.why)x.p+=cut*x.p/rest;});
+    return out;
+  }catch(e){console.warn('sanePred',e);return list;}
+}
+const CF_ST=new Set(['tox','psn','brn','par','slp']);
 // 状況で威力が変わる技(アプリで分かる分だけ)。order: その技を出す側が先に動くか('first'/'last'/null)
 // x.obs: ターンの結果の記録(このターンに能力を下げられた・先に攻撃を受けた、が分かる)
 function bpFor(side,m,mid,order,x){
