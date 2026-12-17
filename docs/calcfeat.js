@@ -783,7 +783,7 @@
   // 接触したときのダメージ(ゴツゴツメット・さめはだ)も入れる(自己対戦で比べて決める。なければ 3)
   // 3 = 2 に加えて、吸収技・かいがらのすずの回復を行動順どおりに(先に動けば受ける前のHPまで、後なら受けたあとのHPまで)、
   //   ねっこ(1.3倍)・ヘドロえき(逆にダメージ)・かいふくふうじも入れ、2ターン目の見込みにも、回復・反動・いのちのたまのあとのHPを入れる
-  const cvOf = scn => (scn && scn.cv) || 3;
+  const cvOf = scn => (scn && scn.cv) || 4;
   // 攻撃したあとに自分で回復する量(実数。吸収技とかいがらのすず)。dealt: 相手に与えたダメージ(実数)。マイナスはヘドロえきのダメージ
   P.healOf = function (X, Y, mid, dealt) {
     const m = this.D.moves[mid]; if (!m || m.cat === 'Status' || !(dealt > 0) || X.spec.healBlock) return 0;
@@ -837,8 +837,92 @@
     const dab = this.K.abilityId(Y.spec);
     return (dab === 'roughskin' || dab === 'ironbarbs' ? 12.5 : 0) + (Y.spec.item === 'rockyhelmet' ? 100 / 6 : 0);
   };
+  // ---- 変化技の重さ(cv4) ----
+  // 状態異常・ねむけ・やどりぎのタネを受けたときの重さ(受けた側の最大HPの%に換算。倒す・倒されるの重み 50 と同じものさし)。
+  // もうどくは毎ターン増えるので重く、ねむりは数ターン動けないのでいちばん重い。やけどは物理アタッカー(こうげき ≥ とくこう)だと攻撃が半分になるので重い。
+  const ST_COST = {tox: 24, psn: 12, brn: 12, par: 16, slp: 36};
+  const HAZ_SIDE = new Set(['stealthrock', 'spikes', 'toxicspikes', 'stickyweb']);
+  CalcFeat.ST_COST = ST_COST;
+  // X が Y の変化技 mid を受けたときの重さ。効かない(タイプ・特性・みがわり・しんぴのまもり・フィールド・もう状態異常)なら 0、
+  // 受けると得をする特性(ポイズンヒール・こんじょう など)ならマイナス。conds: X の側の場の状態(しんぴのまもり)
+  P.statusCost = function (X, Y, mid, F, conds) {
+    const m = this.D.moves[mid]; if (!m || m.cat !== 'Status') return 0;
+    const st = m.status, vol = m.vol;
+    if (!ST_COST[st] && vol !== 'yawn' && vol !== 'leechseed') return 0;
+    const s = X.spec, sd = this.D.species[s.species]; if (!sd) return 0;
+    const t = s.types || sd.types, ab = this.K.abilityId(s), yab = Y ? this.K.abilityId(Y.spec) : null, xv = X.vol || [], f = F || {};
+    const acc = !m.acc || m.acc >= 101 ? 1 : m.acc / 100, flags = m.flags || [];
+    if (ab === 'goodasgold' || ab === 'magicbounce') return 0;
+    if (yab === 'prankster' && t.includes('Dark')) return 0;
+    if (xv.includes('substitute') && !flags.includes('bypasssub')) return 0;
+    if (flags.includes('powder') && (t.includes('Grass') || ab === 'overcoat' || s.item === 'safetygoggles')) return 0;
+    if (vol === 'leechseed') return t.includes('Grass') || xv.includes('leechseed') || ab === 'magicguard' ? 0 : 12 * acc;
+    if (s.status || ab === 'purifyingsalt' || ab === 'comatose' || (conds && conds.safeguard)) return 0;
+    const gr = this.grounded(X, f);
+    if (gr && f.terrain === 'mistyterrain') return 0;
+    if (st === 'slp' || vol === 'yawn') {
+      if (ab === 'insomnia' || ab === 'vitalspirit' || ab === 'sweetveil' || (gr && f.terrain === 'electricterrain')) return 0;
+      if (vol === 'yawn') return xv.includes('yawn') ? 0 : 14;
+      return ST_COST.slp * acc;
+    }
+    const plus = ab === 'guts' || ab === 'marvelscale' || ab === 'quickfeet';
+    if (st === 'tox' || st === 'psn') {
+      if ((t.includes('Steel') || t.includes('Poison')) && yab !== 'corrosion') return 0;
+      if (ab === 'immunity' || ab === 'pastelveil' || ab === 'magicguard') return 0;
+      if (ab === 'poisonheal') return -10;
+      if (plus || ab === 'toxicboost') return -8;
+      return ST_COST[st] * acc;
+    }
+    if (st === 'brn') {
+      if (t.includes('Fire') || ab === 'waterveil' || ab === 'waterbubble' || ab === 'thermalexchange') return 0;
+      if (plus || ab === 'flareboost') return -8;
+      const bs = sd.bs || {};
+      return ((ab === 'magicguard' ? 0 : ST_COST.brn) + ((bs.atk || 0) >= (bs.spa || 0) ? 24 : 0)) * acc;
+    }
+    if (st === 'par') {
+      if (t.includes('Electric') || ab === 'limber') return 0;
+      if (m.type === 'Electric' && this._eff('Electric', t) === 0) return 0;
+      if (plus) return -8;
+      return ST_COST.par * acc;
+    }
+    return 0;
+  };
+  // 設置技を置かれたときの重さ: これから出てくる控え(bench)が受けるダメージ(%)の合計 × 交代で出てくる見込み(0.6)。
+  // conds: 置かれる側の今の場の状態。もう置けない(ステルスロック・ねばねばネットは1回、まきびしは3回、どくびしは2回)なら 0
+  P.hazardCost = function (mid, bench, conds) {
+    const m = this.D.moves[mid]; if (!m || !HAZ_SIDE.has(m.side) || !bench || !bench.length) return 0;
+    const c = conds || {}, k = m.side, n = c[k] || 0;
+    if ((k === 'stealthrock' || k === 'stickyweb') ? n >= 1 : k === 'spikes' ? n >= 3 : n >= 2) return 0;
+    let v = 0;
+    for (const b of bench) {
+      if (!this.ok(b)) continue;
+      if (k === 'stealthrock' || k === 'spikes') { const a = {}, z = {}; a[k] = n; z[k] = n + 1; v += this.hazard(b, Object.assign({}, c, z)) - this.hazard(b, Object.assign({}, c, a)); continue; }
+      const B = this.spec(b), t = B.spec.types || this.D.species[b.species].types;
+      if (!this.grounded(B, {})) continue;
+      if (k === 'stickyweb') { v += 6; continue; }
+      if (t.includes('Poison') || t.includes('Steel') || b.status) continue;
+      v += n >= 1 ? ST_COST.tox : ST_COST.psn;
+    }
+    return 0.6 * v;
+  };
+  // 相手が持っていそうな「重い変化技」(状態異常・ねむけ・やどりぎ・設置技)。見えた技 + 型の見込みで足りない分(全部で4つまで)。
+  // ちょうはつ・とつげきチョッキ・技の固定のあいだは使えない
+  P.likelyStatus = function (m) {
+    const D = this.D;
+    if (m.locked || (m.vol || []).includes('taunt') || (m.item === 'assaultvest' && !m.itemGone)) return [];
+    const bl = new Set(m.blocked || []), all = (m.moves || []).filter(x => D.moves[x] && !bl.has(x));
+    if (all.length < 4) {
+      const odds = this.moveOdds(m), s = D.species[m.species], u = D.usage && s ? D.usage[s.base] : null;
+      const order = odds ? Object.keys(odds).sort((a, b) => odds[b] - odds[a]) : (u ? u.moves.map(x => x[0]) : []);
+      for (const k of order) { if (all.length >= 4) break; if (D.moves[k] && !all.includes(k) && !bl.has(k)) all.push(k); }
+    }
+    return all.filter(x => { const mv = D.moves[x]; return mv.cat === 'Status' && (ST_COST[mv.status] || mv.vol === 'yawn' || mv.vol === 'leechseed' || HAZ_SIDE.has(mv.side)); });
+  };
   // ---- 1ターン先の試算 ----
   // 相手は「今の自分の場のポケモンに一番効く技」を選びやすいとみなし、各候補の1ターン後のHP差の期待値を返す
+  // cv4: 相手の重い変化技(状態異常・ねむけ・やどりぎ・設置技)も入れる。交代は、相手に読まれる見込み(3割)では交代先にいちばん効く技を受ける。
+  //      自分が倒されたときは、次のポケモンを攻撃を受けずに出せる分(控えのいちばん受けの軽いポケモンが受けるはずだったダメージ)を引く(切る判断)。
+  //      自分の変化技(状態異常など)と設置技の値も入れる(設置技は tactics から、こちらに移す)
   P.lookahead = function (scn, tau, detail) {
     const out = scn.cands.map(() => 0), v2 = cvOf(scn) >= 2;
     const det = {opMoves: [], pb: [], per: scn.cands.map(() => [])};
@@ -846,28 +930,43 @@
     if (!this.ok(me) || !this.ok(op)) { if (detail) { det.values = out; return det; } return out; }
     const meConds = F.meConds || {}, opConds = F.opConds || {};
     const A = this.spec(me), O = this.spec(op);
-    const opMoves = this.likelyMoves(op);
+    const v4 = cvOf(scn) >= 4;
+    const opMoves = this.likelyMoves(op).concat(v4 ? this.likelyStatus(op) : []);
     const KO = 50; // 倒す・倒されるの重み(HPの%に換算)
-    // 相手の技の選び方
-    const vsMe = opMoves.map(mid => { const x = this.strike(O, A, mid, F, false, v2); return x.r ? (v2 ? x.d : meanOf(x.r)) / A.mx * 100 : 0; });
-    const t = tau || 15, mx = Math.max(0, ...vsMe);
-    let pb = vsMe.map(v => Math.exp((v - mx) / t)); const z = pb.reduce((a, b) => a + b, 0) || 1; pb = pb.map(x => x / z);
+    const bench = (scn.me.bench || []).filter(b => this.ok(b));
+    // cv4: 相手の重い変化技の重さ(受ける側ごと)と、設置技の重さ(相手が最後の1匹なら、もう長くは続かないので半分)
+    const rest = scn.op.rest || null, opLast = !!rest && !(rest.seen || []).length && !rest.unseen;
+    const hzOn = mid => v4 ? this.hazardCost(mid, bench, meConds) * (opLast ? 0.5 : 1) : 0;
+    const stOn = (X, mid) => v4 ? this.statusCost(X, O, mid, F, meConds) + hzOn(mid) : 0;
+    // 相手の技の選び方(X に一番効く技を選びやすい)
+    const valVs = X => opMoves.map(mid => { if (v4 && this.D.moves[mid].cat === 'Status') return stOn(X, mid); const x = this.strike(O, X, mid, F, false, v2); return x.r ? (v2 ? x.d : meanOf(x.r)) / X.mx * 100 : 0; });
+    const t = tau || 15;
+    const soft = vs => { const mx = Math.max(0, ...vs); let q = vs.map(v => Math.exp((v - mx) / t)); const z = q.reduce((a, b) => a + b, 0) || 1; return q.map(x => x / z); };
+    const vsMe = valVs(A), pb = soft(vsMe);
     det.opMoves = opMoves; det.pb = pb; det.vsMe = vsMe;
     const opHp = O.cur / O.mx * 100, myHp = A.cur / A.mx * 100;
     const ab = X => this.K.abilityId(X.spec);
+    // cv4: 交代を読まれる見込みと、倒されたあとに控えをただで出せる分
+    const QSW = v4 ? 0.3 : 0;
+    const swIn = bench.map(b => this.switchIn(b, meConds));
+    let free = 0;
+    if (v4 && swIn.length) free = Math.min(...swIn.map(Bs => opMoves.reduce((a, bmid, bi) => { if (this.D.moves[bmid].cat === 'Status') return a; const x = this.strike(O, Bs, bmid, F, false, v2); return a + pb[bi] * Math.min(Bs.cur, x.d) / Bs.mx * 100; }, 0)));
+    det.free = free;
     scn.cands.forEach((c, i) => {
       if (!opMoves.length) return;
       let v = 0;
+      // 交代: 相手の技の選び方は、読まれていなければ今の場のポケモンに、読まれていれば交代先に一番効く技
+      let pbS = null, BsC = null;
+      if (c.kind === 'switch') { const b = scn.me.bench[c.b]; if (!this.ok(b)) return; BsC = this.switchIn(b, meConds); pbS = QSW ? soft(valVs(BsC)).map((q, k) => (1 - QSW) * pb[k] + QSW * q) : pb; }
       opMoves.forEach((bmid, bi) => {
-        const pbi = pb[bi], bm = this.D.moves[bmid];
+        const pbi = c.kind === 'switch' ? pbS[bi] : pb[bi], bm = this.D.moves[bmid];
         if (c.kind === 'switch') {
-          const b = scn.me.bench[c.b]; if (!this.ok(b)) return;
-          const Bs = this.switchIn(b, meConds), hz = Bs.hz;
+          const Bs = BsC, hz = Bs.hz;
           const x = this.strike(O, Bs, bmid, F, false, v2);
-          const dm = Math.min(Bs.cur + hz, x.d + hz), ko = Bs.cur <= 0 ? 1 : x.k;
-          // 交代先が受けるダメージ(交代先の最大HPに対する%)と、倒される危険
-          v += pbi * (-(dm / Bs.mx * 100) - KO * ko);
-          det.per[i].push({move: bmid, p: pbi, taken: dm / Bs.mx * 100, koed: ko});
+          const dm = Math.min(Bs.cur + hz, x.d + hz), ko = Bs.cur <= 0 ? 1 : x.k, sc = stOn(Bs, bmid);
+          // 交代先が受けるダメージ(交代先の最大HPに対する%)と、倒される危険(cv4: 変化技の重さも)
+          v += pbi * (-(dm / Bs.mx * 100) - KO * ko - sc);
+          det.per[i].push({move: bmid, p: pbi, taken: dm / Bs.mx * 100, koed: ko, st: sc});
           return;
         }
         const m = this.D.moves[c.id]; if (!m) return;
@@ -898,8 +997,16 @@
         const selfA = v3 ? this.selfFx(A, O, c.id, pFirst, dA, dB, kB, myHp, myDealt) : side(fxA, myDealt, A.mx, O.mx, myHp, opDealt, A.spec.item, m.cat, A, O, c.id, dA);
         const selfB = v3 ? this.selfFx(O, A, bmid, 1 - pFirst, dB, dA, kA, opHp, opDealt) : side(fxB, opDealt, O.mx, A.mx, opHp, myDealt, O.spec.item, bm.cat, O, A, bmid, dB);
         const trapA = m.vol === 'partiallytrapped' && !(op.vol || []).includes('partiallytrapped') && dA > 0 ? (A.spec.item === 'bindingband' ? 100 / 6 : 12.5) * (1 - myKo) : 0;
-        v += pbi * (myDealt - opDealt + KO * (myKo - opKo) + selfA - selfB + trapA);
-        det.per[i].push({move: bmid, p: pbi, first: pFirst, dealt: myDealt, taken: opDealt, ko: myKo, koed: opKo, self: selfA, opSelf: selfB, trap: trapA});
+        // cv4: 相手の変化技は、先に倒されなければ受ける。自分の変化技(状態異常など)と設置技は、先に倒されなければ相手が受ける。
+        //      倒されたときは、次のポケモンをただで出せる分を引く
+        let stB = 0, stA = 0;
+        if (v4) {
+          if (bm.cat === 'Status') stB = (1 - pFirst * kA) * stOn(A, bmid);
+          if (m.cat === 'Status') stA = (1 - (1 - pFirst) * kB) * (this.statusCost(O, A, c.id, F, opConds) + this.myHazard(scn, c.id));
+        }
+        const koMe = v4 && bench.length ? KO - free : KO;
+        v += pbi * (myDealt - opDealt + KO * myKo - koMe * opKo + selfA - selfB + trapA + stA - stB);
+        det.per[i].push({move: bmid, p: pbi, first: pFirst, dealt: myDealt, taken: opDealt, ko: myKo, koed: opKo, self: selfA, opSelf: selfB, trap: trapA, st: stB, myst: stA});
       });
       out[i] = v;
     });
@@ -915,8 +1022,11 @@
   //   こだわり系の持ち物は、このターンに選んだ技に次のターンも固定 / であいがしら・ねこだましは次のターンには使えない /
   //   つるぎのまいなどの積み技、りゅうせいぐんなどの能力ダウンは、次のターンの能力に入れる /
   //   とんぼがえり・クイックターン・ボルトチェンジは、控えのいちばん有利なポケモンに引いて次のターンを戦う
+  // cv4: 相手は、次のターンに倒されそうなら控えに引く(控えがいるとき)。引かれたら、倒す分と与えるダメージの半分はなくなる。
+  //      引く見込みは「倒される確率 × 0.6」(倒されそうな組み合わせに交代で出しても、相手が居座るとは限らない)
   P.lookahead2 = function (scn, tau, opt) {
-    const v2 = !!(opt && opt.v >= 2), c2 = cvOf(scn) >= 2, c3 = cvOf(scn) >= 3;
+    const v2 = !!(opt && opt.v >= 2), c2 = cvOf(scn) >= 2, c3 = cvOf(scn) >= 3, c4 = cvOf(scn) >= 4;
+    const rest = scn.op && scn.op.rest, opBench = !!rest && ((rest.seen || []).length > 0 || (rest.unseen || 0) > 0);
     const out = scn.cands.map(() => 0);
     const F = scn.field, me = this.ok(scn.me.active) ? this.form(scn.me.active) : null, op = this.ok(scn.op.active) ? this.form(scn.op.active) : null;
     if (!this.ok(op)) return out;
@@ -939,7 +1049,7 @@
       let best = -Infinity;
       for (const mid of (xMoves.length ? xMoves : [null])) {
         const m = mid ? this.D.moves[mid] : null; if (mid && !m) continue;
-        let v = 0;
+        let v = 0, ko = 0, dealt = 0;
         opMoves.forEach((b, bi) => {
           const first = this.order(X, O, F, meConds, opConds, m ? pri(X, mid) : 0, pri(O, b)), pF = first === 0.5 ? 0.5 : first;
           const xb = this.strike(O, X, b, F, false, c2, xCur);
@@ -950,8 +1060,11 @@
           const myKo = pF * kA + (1 - pF) * (1 - kB) * kA, opKo = (1 - pF) * kB + pF * (1 - kA) * kB;
           // v3: 吸収技などの回復・反動・いのちのたま・接触のダメージ
           const fxv = c3 ? (mid ? this.selfFx(X, O, mid, pF, dA, dB, kB, xHp, myDealt) : 0) - this.selfFx(O, X, b, 1 - pF, dB, dA, kA, oHp, opDealt) : 0;
-          v += pb[bi] * (myDealt - opDealt + KO * (myKo - opKo) + fxv);
+          v += pb[bi] * (myDealt - opDealt + KO * myKo - koMe * opKo + fxv);
+          ko += pb[bi] * myKo; dealt += pb[bi] * myDealt;
         });
+        // cv4: 倒されそうなら、相手は控えに引く見込みがある(引かれたら倒す分と、与えるダメージの半分はなくなる)
+        if (c4 && opBench) { const ps = 0.6 * ko; v -= ps * (KO * ko + 0.5 * dealt); }
         if (v > best) best = v;
       }
       return best;
@@ -959,6 +1072,12 @@
     const A = this.ok(me) ? this.spec(me) : null;
     // このターンの、相手の技の選び方(今の自分の場のポケモンに一番効く技を選びやすい)
     const pbNow = A ? choose(A) : null;
+    // cv4: 自分が倒されたときは、次のポケモンを攻撃を受けずに出せる(控えのいちばん受けの軽いポケモンが受けるはずだったダメージの分、軽くする)
+    let koMe = KO;
+    if (c4 && pbNow) {
+      const sw = (scn.me.bench || []).filter(b => this.ok(b)).map(b => this.switchIn(b, meConds));
+      if (sw.length) koMe = KO - Math.min(...sw.map(Bs => opMoves.reduce((a, bmid, bi) => { const x = this.strike(O, Bs, bmid, F, false, c2); return a + pbNow[bi] * Math.min(Bs.cur, x.d) / Bs.mx * 100; }, 0)));
+    }
     // 交代先が出たあと次のターンに戦う見込み(hit: このターンに相手の技を受けるか)。交代と、とんぼがえりなどで使う
     // 出てくるときは設置技のダメージ(とねばねばネット)を受け、次のターンに動くときは、メガシンカできるならメガシンカ後の姿(HPは同じ割合)
     const benchValue = (b, hit, oCur) => {
@@ -1033,6 +1152,19 @@
   // ステルスロック・まきびし: まだ出てきていない相手・控えの相手が、出てくるたびに受けるダメージ(HPの%)
   // 返り値: {values: 候補と同じ順(HPの%に換算), why: [{kind, ...} or null]}
   const SUCKER = new Set(['suckerpunch', 'thunderclap']);
+  // 自分の設置技の値: 相手のこれから出てくるポケモン(見えた控え + まだ見えていない数)が受けるダメージ(%)の合計 × 0.7
+  P.myHazard = function (scn, mid) {
+    const D = this.D, m = D.moves[mid], rest = scn.op && scn.op.rest, opConds = (scn.field || {}).opConds || {};
+    if (!m || !rest || (m.side !== 'stealthrock' && m.side !== 'spikes')) return 0;
+    const layers = m.side === 'spikes' ? (opConds.spikes || 0) : (opConds.stealthrock ? 1 : 0);
+    if (m.side === 'stealthrock' ? layers >= 1 : layers >= 3) return 0;
+    const inc = sp => { const a = {}, b = {}; a[m.side] = layers; b[m.side] = layers + 1; return this.hazard({species: sp, item: null}, b) - this.hazard({species: sp, item: null}, a); };
+    let v = 0, n = 0;
+    for (const sp of rest.seen || []) if (D.species[sp]) { v += inc(sp); n++; }
+    v += (rest.unseen || 0) * (m.side === 'stealthrock' ? 12.5 : [12.5, 100 / 6 - 12.5, 25 - 100 / 6][layers] * 0.8);
+    n += rest.unseen || 0;
+    return n ? 0.7 * v : 0;
+  };
   P.tactics = function (scn, opt) {
     opt = opt || {};
     const D = this.D, out = scn.cands.map(() => 0), why = scn.cands.map(() => null);
@@ -1058,7 +1190,8 @@
         why[i] = {kind: 'sucker', pFail, loss: -out[i]};
         return;
       }
-      if ((m.side === 'stealthrock' || m.side === 'spikes') && rest) {
+      // cv4 では設置技の値は1ターン先の試算(lookahead)に入れるので、ここでは数えない
+      if ((m.side === 'stealthrock' || m.side === 'spikes') && rest && cvOf(scn) < 4) {
         const layers = m.side === 'spikes' ? (opConds.spikes || 0) : (opConds.stealthrock ? 1 : 0);
         if (m.side === 'stealthrock' ? layers >= 1 : layers >= 3) return;
         const inc = sp => { const a = {}, b = {}; a[m.side] = layers; b[m.side] = layers + 1; return this.hazard({species: sp, item: null}, b) - this.hazard({species: sp, item: null}, a); };

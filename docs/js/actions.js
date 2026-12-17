@@ -73,7 +73,7 @@ document.addEventListener('click',ev=>{
   else if(act==='exportcsv')exportRecordsCSV();
   else if(act==='errclear'){S.errLog=[];save();openSettings();}
   else if(act==='guideagain'){S.guideDone=false;S.guideBattle=false;S.guideTurn=false;save();closeForm();location.hash='#pick';rerender();toast('選出の画面の上に、使い方を出しました',2500);}
-  else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);}
+  else if(act==='pref'){let v=el.dataset.v;if(v==='true')v=true;else if(v==='false')v=false;PREF[el.dataset.k]=v;try{localStorage.setItem(PKEY,JSON.stringify(PREF));}catch(e){}applyPrefs();openSettings();keepAwake(view()==='battle'&&!!S.battle);if(el.dataset.k==='rl')rerender();}
   else if(act==='qfill'){const t=$(el.dataset.t);if(t){t.value=el.dataset.v;t.dispatchEvent(new Event('input',{bubbles:true}));}
     // 先に動いて倒したなら、相手は動けていない
     if(el.dataset.t==='tOA'&&el.dataset.v==='0'&&formCtx&&formCtx.first==='me'&&!formCtx.opAct){formCtx.opAct='__status';for(const b of document.querySelectorAll('#tActC [data-act="tact"]'))b.classList.toggle('on',b.dataset.v==='__status');}}
