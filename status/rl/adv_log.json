@@ -41,6 +41,20 @@
     "rows": 6961,
     "seconds": 2169
    }
+  },
+  {
+   "started": "2026-12-17T17:44:08+09:00",
+   "accepted": false,
+   "decisions": 1685,
+   "trials": null,
+   "confirm": null,
+   "error": null,
+   "rollout": {
+    "games": 953,
+    "decisions": 1685,
+    "rows": 8068,
+    "seconds": 2175
+   }
   }
  ]
 }
