@@ -125,6 +125,7 @@ select,input[type=search],input[type=number],input[type=file]{min-height:44px;bo
 .ms .who2{font-size:11px;color:var(--sub);font-weight:800;display:flex;gap:4px;align-items:center;justify-content:space-between}
 .ms .mn{font-weight:800;font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms .mn small{color:var(--acc);font-size:12px}
+.ms .mn small.wl{color:var(--sub);border:1px solid currentColor;border-radius:6px;padding:0 4px;font-size:11px;font-weight:700;opacity:.85}
 .ms .mt{display:flex;gap:3px;flex-wrap:wrap}.ms .mt .t{font-size:11px;padding:0 5px}
 .ms .hpbar{height:8px;margin:3px 0 0}
 .ms .mh{font-size:13px;font-weight:800}

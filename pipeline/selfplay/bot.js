@@ -151,7 +151,7 @@ class Bot {
     const opSeen = [...O.mons.values()].filter(m => m.seen);
     const opRest = {seen: opSeen.filter(m => m !== om && !m.fainted).map(m => m.species), unseen: Math.max(0, 3 - opSeen.length)};
     const scn = {field: {weather: bs.weather, terrain: bs.terrain, trickroom: bs.trickroom, gravity: !!bs.gravity, meConds: Object.assign({}, S.conds), opConds: Object.assign({}, O.conds)},
-      cv: this.pol.cv || 4,
+      cv: this.pol.cv || 5,
       me: {active: mine(active, true), bench: switches.map(m => mine(m, false))},
       op: {active: {species: om.species, hp: om.hp, status: om.status, vol: [...om.vol], boosts: Object.assign({}, om.boosts), moves: om.moves.slice(), item: opIt,
         abilityNow: null, typesNow: om.types ? om.types.slice() : null, alliesDown: [...O.mons.values()].filter(m => m.fainted).length, itemGone: !!om.item_gone, ability: om.ability || null,
@@ -159,6 +159,8 @@ class Bot {
         // アプリと同じ: 型の見込みのいちばん高い型(5割以上)の、いちばん多い振り方(なければ標準の型)
         set: (() => { try { return CF.guessSet({species: om.species, item: opIt, itemGone: !!om.item_gone, moves: om.moves.slice(), ability: om.ability || null, canMega: !om.mega && !O.used_mega, sideMega: !om.mega && !!O.used_mega}); } catch (e) { return null; } })(),
         // アプリと同じ: 出てすぐしか使えない技(ねこだまし・であいがしら・たたみがえし)は、2ターン目から相手の候補に入れない
+        // アプリと同じ: 前のターンの技(続けて使うと失敗しやすい まもる の見込みなどに使う)
+        metroLast: om.last_move || null,
         canMega: !om.mega && !O.used_mega, blocked: (om.turns_in || 1) > 1 ? ['fakeout', 'firstimpression', 'matblock'] : [], locked: CHOICE.has(opIt) && !om.item_gone && om.last_move && om.moves.includes(om.last_move) ? om.last_move : null}, rest: opRest},
       cands: cands.moves.map(id => ({kind: 'move', id})).concat(switches.map((_, b) => ({kind: 'switch', b}))), forced};
 

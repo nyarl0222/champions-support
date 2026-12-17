@@ -24,6 +24,33 @@ function oppAttackMoves(op){
     if(odds)Object.keys(odds).filter(k=>!op.moves.includes(k)&&dm(k)&&odds[k]>=0.3).sort((a,b)=>odds[b]-odds[a]).slice(0,Math.max(0,4-op.moves.length)).forEach(k=>out.push({id:k,seen:false,share:odds[k]}));}
   return out;
 }
+// 相手の戦い方の見立て: 耐久型か(上位勢の型の振り方・性格から)と、粘るための技(回復・まもる・状態異常)・ターンの終わりの回復
+const EOT_JA={leftovers:'たべのこし',blacksludge:'くろいヘドロ',poisonheal:'ポイズンヒール',regenerator:'さいせいりょく(交代で回復)'};
+function oppRole(op){
+  if(!op)return null;
+  try{const ev=oppEvidence(op),r=CF.roleOf(ev),mv=CF.likely4(Object.assign({},ev,{blocked:oppBlocked(op)}));
+    const heal=mv.filter(x=>CalcFeat.isHeal(x,D.moves[x])),prot=mv.filter(x=>CalcFeat.isProtect(D.moves[x]));
+    const st=mv.filter(x=>{const m=D.moves[x];return m&&m.cat==='Status'&&(['tox','psn','brn','par','slp'].includes(m.status)||m.vol==='yawn'||m.vol==='leechseed');});
+    const ab=op.ability||r.ability,it=op.itemGone?null:(op.item||r.item),eot=[];
+    if(ab==='poisonheal')eot.push(EOT_JA.poisonheal+(it==='toxicorb'?`(${itn('toxicorb')})`:''));
+    if(ab==='regenerator')eot.push(EOT_JA.regenerator);
+    if(it==='leftovers')eot.push(EOT_JA.leftovers);
+    if(it==='blacksludge'&&(sp(op.species).types||[]).includes('Poison'))eot.push(EOT_JA.blacksludge);
+    const kind=r.bulk>=0.7?'wall':r.bulk>=0.4?'mid':'atk';
+    return{kind,wall:r.wall,bulk:r.bulk,heal,prot,st,eot};
+  }catch(e){return null;}
+}
+function roleRow(op){
+  const R=oppRole(op);if(!R)return '';
+  const lab=R.kind==='wall'?'耐久型':R.kind==='mid'?'耐久と攻撃の中間':'攻撃型';
+  const bits=[];
+  if(R.heal.length)bits.push('回復 '+R.heal.map(mvn).join('・'));
+  if(R.prot.length)bits.push(R.prot.map(mvn).join('・'));
+  if(R.st.length)bits.push('状態異常 '+R.st.map(mvn).join('・'));
+  if(R.eot.length)bits.push(R.eot.join('・'));
+  const tip=R.kind==='wall'?'回復しきれないダメージを続けて入れるか、状態異常・積み技で崩すのが基本です。交代しても回復されるだけのことが多いです。'+(calcVer()>=5?'おすすめは、相手の回復・まもるも入れて計算しています。':''):'';
+  return `<div class="infr"><span>戦い方</span><b>${esc(lab)}${R.kind!=='atk'?'(HP・防御・特防に多く振った型が多い)':''}</b>${bits.length?`<small>${esc(bits.join(' / '))}</small>`:''}${tip?`<small>${esc(tip)}</small>`:''}</div>`;
+}
 // 相手 → 自分の、何発で倒されるかの見立て(相手は型の見込みのいちばん多い型、自分は正確な型)
 function threatKo(id){
   try{const sc=cachedByBattle('koscn',()=>{const scn=scenarioNow({moves:[]},true,[]);return{O:CF.spec(CF.form(scn.op.active)),Me:CF.spec(CF.form(scn.me.active)),f:scn.field};});
@@ -123,7 +150,7 @@ function setBox(m){
 }
 // 型の見込みの追加の表示: 特性の見込み・自分より先に動く見込み・見込みの移り変わり・自分の対戦で見たもの
 function setExtras(m,post){
-  let h='';const s=sp(m.species),ev=oppEvidence(m);
+  let h=roleRow(m);const s=sp(m.species),ev=oppEvidence(m);
   // 特性(2つ以上あって、まだ分かっていないとき)
   if(!s.mega&&!m.ability&&new Set(s.ab).size>1){const o={};for(const {set:k,p} of post)for(const [a,c] of k.abil||[])o[a]=(o[a]||0)+p*c/Math.max(1,k.nAbil);
     const L=Object.entries(o).sort((a,b)=>b[1]-a[1]).filter(x=>x[1]>=0.01);if(L.length)h+=`<div class="infr"><span>特性</span><b>${L.map(([a,p])=>`${esc(abName(a))} ${pctTxt(p)}`).join(' / ')}</b></div>`;}

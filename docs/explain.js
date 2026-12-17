@@ -339,11 +339,14 @@
         const mv = esc(this.mn(x.move));
         // 変化技(状態異常・ねむけ・設置技)は、受けたときの重さ(HPの%に換算)も出す
         const stTxt = x.st > 0.5 ? `、受ける${mv}の重さ 約${r0(x.st)}%分` : x.st < -0.5 ? `(${mv}は受けても得)` : '';
-        if (c.kind === 'switch') return `相手が${mv}を選んだら(見込み ${pc(x.p)}): 交代先が約${r0(x.taken)}%を受ける${x.koed > 0 ? `、倒される確率 ${pc(x.koed)}` : ''}${stTxt}`;
+        // 相手の回復(回復技・たべのこし・ポイズンヒール など)
+        const hlTxt = x.heal > 0.5 ? `、相手が約${r0(x.heal)}%回復` : '';
+        if (c.kind === 'switch') return `相手が${mv}を選んだら(見込み ${pc(x.p)}): 交代先が約${r0(x.taken)}%を受ける${x.koed > 0 ? `、倒される確率 ${pc(x.koed)}` : ''}${stTxt}${hlTxt}`;
         const bits = [];
+        if (x.blocked) bits.push('こちらの技は止められる');
         if (x.ko > 0) bits.push(`倒せる確率 ${pc(x.ko)}`);
         if (x.koed > 0) bits.push(`倒される確率 ${pc(x.koed)}`);
-        bits.push(`与える約${r0(x.dealt)}%・受ける約${r0(x.taken)}%${stTxt}`);
+        bits.push(`与える約${r0(x.dealt)}%・受ける約${r0(x.taken)}%${stTxt}${hlTxt}`);
         if (x.myst > 0.5) bits.push(`こちらの技の重さ 約${r0(x.myst)}%分`);
         return `相手が${mv}を選んだら(見込み ${pc(x.p)}): ${bits.join('、')}`;
       }));
