@@ -55,6 +55,57 @@
     "rows": 8068,
     "seconds": 2175
    }
+  },
+  {
+   "started": "2026-12-18T17:09:35+09:00",
+   "accepted": false,
+   "decisions": 3096,
+   "trials": [
+    {
+     "w": 16.0,
+     "diff": -0.0033,
+     "se": 0.0113,
+     "pairs": 300,
+     "changed": 190
+    },
+    {
+     "w": 32.0,
+     "diff": 0.0075,
+     "se": 0.0125,
+     "pairs": 300,
+     "changed": 251
+    },
+    {
+     "w": 64.0,
+     "diff": 0.0242,
+     "se": 0.0132,
+     "pairs": 300,
+     "changed": 291
+    }
+   ],
+   "confirm": {
+    "w": 64.0,
+    "diff": 0.0195,
+    "se": 0.0103,
+    "pairs": 500,
+    "changed": 489
+   },
+   "error": null,
+   "train": {
+    "rows": 14719,
+    "decisions": 3096,
+    "valCorr": 0.16029726275292627,
+    "wBest": 32.0,
+    "gain": 0.00619196891784668,
+    "chooseBest": 0.6188080310821533,
+    "choosePicked": 0.45588234066963196
+   },
+   "rollout": {
+    "games": 785,
+    "decisions": 1411,
+    "rows": 6651,
+    "seconds": 2169
+   }
   }
  ]
 }
