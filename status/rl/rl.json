@@ -744,6 +744,90 @@
    "error": null,
    "rows": 955240,
    "games": 23945
+  },
+  {
+   "started": "2026-12-19T15:07:24+09:00",
+   "accepted": false,
+   "acceptedKind": null,
+   "confirm": {
+    "kind": "new",
+    "w": 2.0,
+    "diff": 0.0125,
+    "se": 0.0078,
+    "pairs": 500,
+    "changed": 237
+   },
+   "trials": [
+    {
+     "kind": "new",
+     "w": 2.0,
+     "diff": 0.0125,
+     "se": 0.0109,
+     "pairs": 300,
+     "changed": 157,
+     "winA": 0.5125
+    },
+    {
+     "kind": "new",
+     "w": 4.0,
+     "diff": 0.0083,
+     "se": 0.0106,
+     "pairs": 300,
+     "changed": 154,
+     "winA": 0.5083
+    },
+    {
+     "kind": "new",
+     "w": 8.0,
+     "diff": 0.0071,
+     "se": 0.0117,
+     "pairs": 300,
+     "changed": 205,
+     "winA": 0.5071
+    },
+    {
+     "kind": "reweight",
+     "w": 0.0,
+     "diff": -0.0483,
+     "se": 0.0134,
+     "pairs": 300,
+     "changed": 259,
+     "winA": 0.4517
+    },
+    {
+     "kind": "reweight",
+     "w": 2.0,
+     "diff": 0.0017,
+     "se": 0.0104,
+     "pairs": 300,
+     "changed": 128,
+     "winA": 0.5017
+    },
+    {
+     "kind": "reweight",
+     "w": 8.0,
+     "diff": -0.0121,
+     "se": 0.0101,
+     "pairs": 300,
+     "changed": 138,
+     "winA": 0.4879
+    }
+   ],
+   "vsBase": {
+    "winA": 0.5328,
+    "se": 0.0091,
+    "games": 3000,
+    "user": 0.6853,
+    "time": "2026-12-19T17:06+09:00"
+   },
+   "demoted": null,
+   "imitation": {
+    "updated": "2026-12-19 09:49",
+    "valTop1": 0.7581612612134402
+   },
+   "error": null,
+   "rows": 1263142,
+   "games": 16970
   }
  ],
  "w": 4.0,
@@ -751,11 +835,11 @@
  "updated": "2026-12-17T17:38+09:00",
  "valAuc": 0.8342497304431638,
  "vsBase": {
-  "winA": 0.5323,
+  "winA": 0.5328,
   "se": 0.0091,
   "games": 3000,
-  "user": 0.6678,
-  "time": "2026-12-18T17:09+09:00"
+  "user": 0.6853,
+  "time": "2026-12-19T17:06+09:00"
  },
  "wPrev": 32.0
 }
