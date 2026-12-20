@@ -828,18 +828,102 @@
    "error": null,
    "rows": 1263142,
    "games": 16970
+  },
+  {
+   "started": "2026-12-20T15:11:44+09:00",
+   "accepted": true,
+   "acceptedKind": "new",
+   "confirm": {
+    "kind": "new",
+    "w": 8.0,
+    "diff": 0.0265,
+    "se": 0.0087,
+    "pairs": 500,
+    "changed": 337
+   },
+   "trials": [
+    {
+     "kind": "new",
+     "w": 2.0,
+     "diff": 0.0058,
+     "se": 0.0098,
+     "pairs": 300,
+     "changed": 155,
+     "winA": 0.5058
+    },
+    {
+     "kind": "new",
+     "w": 4.0,
+     "diff": 0.0117,
+     "se": 0.0099,
+     "pairs": 300,
+     "changed": 152,
+     "winA": 0.5117
+    },
+    {
+     "kind": "new",
+     "w": 8.0,
+     "diff": 0.0283,
+     "se": 0.0112,
+     "pairs": 300,
+     "changed": 186,
+     "winA": 0.5283
+    },
+    {
+     "kind": "reweight",
+     "w": 0.0,
+     "diff": -0.0308,
+     "se": 0.0116,
+     "pairs": 300,
+     "changed": 245,
+     "winA": 0.4692
+    },
+    {
+     "kind": "reweight",
+     "w": 2.0,
+     "diff": -0.0025,
+     "se": 0.009,
+     "pairs": 300,
+     "changed": 103,
+     "winA": 0.4975
+    },
+    {
+     "kind": "reweight",
+     "w": 8.0,
+     "diff": -0.0133,
+     "se": 0.0086,
+     "pairs": 300,
+     "changed": 118,
+     "winA": 0.4867
+    }
+   ],
+   "vsBase": {
+    "winA": 0.5545,
+    "se": 0.0091,
+    "games": 3000,
+    "user": 0.7555,
+    "time": "2026-12-20T16:39+09:00"
+   },
+   "demoted": null,
+   "imitation": {
+    "updated": "2026-12-20 13:51",
+    "valTop1": 0.7568677290057679
+   },
+   "error": null,
+   "rows": 1402627,
+   "games": 36402
   }
  ],
- "w": 4.0,
- "version": 4,
- "updated": "2026-12-17T17:38+09:00",
- "valAuc": 0.8342497304431638,
+ "w": 8.0,
+ "version": 5,
+ "updated": "2026-12-20T16:34+09:00",
+ "valAuc": 0.8370434310874726,
  "vsBase": {
-  "winA": 0.5328,
+  "winA": 0.5545,
   "se": 0.0091,
   "games": 3000,
-  "user": 0.6853,
-  "time": "2026-12-19T17:06+09:00"
+  "user": 0.7555,
+  "time": "2026-12-20T16:39+09:00"
  },
  "wPrev": 32.0
 }
