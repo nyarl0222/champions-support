@@ -1,41 +1,41 @@
 {
  "ok": true,
- "started": "2026-12-20T18:31:05.907029+09:00",
+ "started": "2026-12-21T18:38:44.613823+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
  "replays": {
-  "gen9championsbssregmd": 3182,
+  "gen9championsbssregmd": 4657,
   "gen9championsbssregmc": 4265,
   "gen9championsbssregmb": 1310,
   "gen9championsbssregma": 5000
  },
  "usageStats": "2026-11-gen9championsbssregmc-0.json",
- "ingameStats": "ingame-Singles-20261220085051470.json",
+ "ingameStats": "ingame-Singles-20261221071820207.json",
  "reused": {
-  "trainedAt": "2026-12-19T23:51:27.688879+00:00",
-  "ageHours": 9.7
+  "trainedAt": "2026-12-20T22:47:52.434814+00:00",
+  "ageHours": 10.9
  },
  "retrained": false,
- "decisions": 229227,
- "valTop1": 0.7568677290057679,
- "valMaxDmg": 0.5678951999217909,
- "valTop1Cur": 0.783321060382916,
- "pvOverlap": 2.1234366503534527,
- "pvLead": 0.49864056552474173,
+ "decisions": 236464,
+ "valTop1": 0.7601363976083707,
+ "valMaxDmg": 0.5637612107623319,
+ "valTop1Cur": 0.77765590723911,
+ "pvOverlap": 2.156842105263158,
+ "pvLead": 0.5036842105263157,
  "params": {
   "learning_rate": 0.02,
   "num_leaves": 383,
   "min_data_in_leaf": 70,
   "feature_fraction": 0.6,
-  "bagging_fraction": 0.7,
-  "lambda_l2": 3.0,
-  "cat_smooth": 40,
+  "bagging_fraction": 1.0,
+  "lambda_l2": 1.0,
+  "cat_smooth": 80,
   "lambdarank_truncation_level": 8
  },
  "tried": 8,
- "bestIteration": 510,
+ "bestIteration": 563,
  "sampleTeamValid": true,
  "sampleTeamProblems": "",
- "finished": "2026-12-20T18:32:40.664177+09:00"
+ "finished": "2026-12-21T18:41:08.994730+09:00"
 }
