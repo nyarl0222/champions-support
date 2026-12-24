@@ -1,6 +1,6 @@
 {
- "ok": false,
- "started": "2026-12-24T10:10:05.036516+09:00",
+ "ok": true,
+ "started": "2026-12-25T07:47:27.120576+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
@@ -11,30 +11,31 @@
   "gen9championsbssregma": 5000
  },
  "usageStats": "2026-11-gen9championsbssregmc-0.json",
- "ingameStats": "ingame-Singles-20261223215559023.json",
+ "ingameStats": "ingame-Singles-20261224221349801.json",
  "reused": {
-  "trainedAt": "2026-12-23T15:46:33.991705+00:00",
-  "ageHours": 9.4
+  "trainedAt": "2026-12-24T17:42:45.957698+00:00",
+  "ageHours": 5.1
  },
  "retrained": false,
- "decisions": 309465,
- "valTop1": 0.7513293883450137,
- "valMaxDmg": 0.5157754083608301,
- "valTop1Cur": 0.756017556017556,
- "pvOverlap": 2.261992619926199,
- "pvLead": 0.5575645756457565,
+ "decisions": 309490,
+ "valTop1": 0.7532973621103117,
+ "valMaxDmg": 0.5157782864617397,
+ "valTop1Cur": 0.7571296723580988,
+ "pvOverlap": 2.2621681415929205,
+ "pvLead": 0.5601032448377581,
  "params": {
   "learning_rate": 0.02,
   "num_leaves": 383,
   "min_data_in_leaf": 70,
-  "feature_fraction": 0.6,
-  "bagging_fraction": 1.0,
+  "feature_fraction": 0.7,
+  "bagging_fraction": 0.7,
   "lambda_l2": 1.0,
   "cat_smooth": 80,
-  "lambdarank_truncation_level": 8
+  "lambdarank_truncation_level": 1
  },
- "tried": 5,
- "bestIteration": 694,
- "error": "CalledProcessError: Command '['node', 'tools/parity_test.js']' returned non-zero exit status 1.",
- "finished": "2026-12-24T10:11:42.837277+09:00"
+ "tried": 4,
+ "bestIteration": 1087,
+ "sampleTeamValid": true,
+ "sampleTeamProblems": "",
+ "finished": "2026-12-25T07:49:36.170042+09:00"
 }
