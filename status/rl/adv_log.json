@@ -356,6 +356,29 @@
     "rows": 9296,
     "seconds": 2176
    }
+  },
+  {
+   "started": "2026-12-25T08:22:20+09:00",
+   "accepted": false,
+   "decisions": 13281,
+   "trials": null,
+   "confirm": null,
+   "error": null,
+   "train": {
+    "rows": 63520,
+    "decisions": 13281,
+    "valCorr": 0.15400792390634643,
+    "wBest": 0.0,
+    "gain": 0.0,
+    "chooseBest": 0.6049981117248535,
+    "choosePicked": 0.447073370218277
+   },
+   "rollout": {
+    "games": 559,
+    "decisions": 1001,
+    "rows": 4743,
+    "seconds": 2187
+   }
   }
  ]
 }
