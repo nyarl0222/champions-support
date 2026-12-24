@@ -13,7 +13,7 @@
   ]
  },
  "oneMega": true,
- "date": "2026-12-23 12:21",
+ "date": "2026-12-24 09:28",
  "team": "my_team.txt",
  "format": "gen9championsbssregmd",
  "policyVersion": 6,
@@ -2015,316 +2015,316 @@
    "label": "ラティオス: こだわりメガネ → こだわりスカーフ",
    "kind": "item",
    "key": "it:latios:choicespecs>choicescarf",
-   "n": 284,
-   "diff": 0.081,
-   "se": 0.0252,
-   "win": 0.7711
-  },
-  {
-   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
-   "kind": "ev",
-   "key": "ev:golisopod:spe",
-   "n": 284,
-   "diff": 0.0423,
-   "se": 0.0204,
-   "win": 0.7218
+   "n": 310,
+   "diff": 0.1065,
+   "se": 0.0249,
+   "win": 0.7774
   },
   {
    "label": "ラティオス: こだわりメガネ → ラティオスナイト",
    "kind": "item",
    "key": "it:latios:choicespecs>latiosite",
-   "n": 282,
-   "diff": 0.039,
-   "se": 0.0281,
-   "win": 0.7234
+   "n": 312,
+   "diff": 0.0449,
+   "se": 0.0279,
+   "win": 0.7179
+  },
+  {
+   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
+   "kind": "ev",
+   "key": "ev:golisopod:spe",
+   "n": 312,
+   "diff": 0.0417,
+   "se": 0.0194,
+   "win": 0.7147
   },
   {
    "label": "ラティオス: マジカルフレイム → クイックターン",
    "kind": "move",
    "key": "mv:latios:mysticalfire>flipturn",
-   "n": 282,
-   "diff": 0.0319,
-   "se": 0.0154,
-   "win": 0.7163
-  },
-  {
-   "label": "グソクムシャ: すばやさ 60→81(アシレーヌ・ギルガルドの80抜き。耐久から21)",
-   "kind": "ev",
-   "key": "spd:golisopod:81",
-   "n": 282,
-   "diff": 0.0248,
-   "se": 0.0191,
-   "win": 0.7092
+   "n": 312,
+   "diff": 0.0385,
+   "se": 0.0149,
+   "win": 0.7147
   },
   {
    "label": "ラティオス: マジカルフレイム → 10まんボルト",
    "kind": "move",
    "key": "mv:latios:mysticalfire>thunderbolt",
-   "n": 282,
-   "diff": 0.023,
-   "se": 0.0138,
-   "win": 0.7074
+   "n": 312,
+   "diff": 0.0369,
+   "se": 0.0143,
+   "win": 0.7099
   },
   {
-   "label": "マスカーニャ: トリプルアクセル → はたきおとす",
-   "kind": "move",
-   "key": "mv:meowscarada:tripleaxel>knockoff",
-   "n": 280,
-   "diff": 0.0214,
-   "se": 0.0159,
-   "win": 0.7107
+   "label": "グソクムシャ: すばやさ 60→81(アシレーヌ・ギルガルドの80抜き。耐久から21)",
+   "kind": "ev",
+   "key": "spd:golisopod:81",
+   "n": 310,
+   "diff": 0.0258,
+   "se": 0.0182,
+   "win": 0.7
   },
   {
    "label": "ヒードラン: ふうせん → ヒードランナイト",
    "kind": "item",
    "key": "it:heatran:airballoon>heatranite",
-   "n": 282,
-   "diff": 0.0195,
-   "se": 0.0306,
-   "win": 0.7039
-  },
-  {
-   "label": "ヒードラン: ふうせん → たべのこし",
-   "kind": "item",
-   "key": "it:heatran:airballoon>leftovers",
-   "n": 282,
-   "diff": 0.0177,
-   "se": 0.0248,
-   "win": 0.7021
-  },
-  {
-   "label": "マスカーニャ: トリプルアクセル → トリックフラワー",
-   "kind": "move",
-   "key": "mv:meowscarada:tripleaxel>flowertrick",
-   "n": 284,
-   "diff": 0.0176,
-   "se": 0.0145,
-   "win": 0.7077
-  },
-  {
-   "label": "グソクムシャ: インファイト → アクアジェット",
-   "kind": "move",
-   "key": "mv:golisopod:closecombat>aquajet",
-   "n": 284,
-   "diff": 0.0141,
-   "se": 0.0186,
-   "win": 0.7042
-  },
-  {
-   "label": "アシレーヌ: アクアジェット → エナジーボール",
-   "kind": "move",
-   "key": "mv:primarina:aquajet>energyball",
-   "n": 282,
-   "diff": 0.0106,
-   "se": 0.0137,
-   "win": 0.695
+   "n": 312,
+   "diff": 0.0208,
+   "se": 0.0289,
+   "win": 0.6971
   },
   {
    "label": "ラティオス: マジカルフレイム → れいとうビーム",
    "kind": "move",
    "key": "mv:latios:mysticalfire>icebeam",
-   "n": 284,
-   "diff": 0.0106,
-   "se": 0.0136,
-   "win": 0.7007
+   "n": 310,
+   "diff": 0.0194,
+   "se": 0.0137,
+   "win": 0.6935
+  },
+  {
+   "label": "マスカーニャ: トリプルアクセル → はたきおとす",
+   "kind": "move",
+   "key": "mv:meowscarada:tripleaxel>knockoff",
+   "n": 310,
+   "diff": 0.0194,
+   "se": 0.0151,
+   "win": 0.6903
+  },
+  {
+   "label": "マスカーニャ: トリプルアクセル → トリックフラワー",
+   "kind": "move",
+   "key": "mv:meowscarada:tripleaxel>flowertrick",
+   "n": 310,
+   "diff": 0.0161,
+   "se": 0.0141,
+   "win": 0.6903
   },
   {
    "label": "マスカーニャ: トリプルアクセル → とんぼがえり",
    "kind": "move",
    "key": "mv:meowscarada:tripleaxel>uturn",
-   "n": 284,
-   "diff": 0.0106,
-   "se": 0.0154,
-   "win": 0.7007
-  },
-  {
-   "label": "グソクムシャ: インファイト → きゅうけつ",
-   "kind": "move",
-   "key": "mv:golisopod:closecombat>leechlife",
-   "n": 282,
-   "diff": 0.0071,
-   "se": 0.0195,
-   "win": 0.6915
+   "n": 310,
+   "diff": 0.0129,
+   "se": 0.0144,
+   "win": 0.6839
   },
   {
    "label": "ヒードラン: ステルスロック → マグマストーム",
    "kind": "move",
    "key": "mv:heatran:stealthrock>magmastorm",
-   "n": 282,
-   "diff": 0.0071,
-   "se": 0.0159,
-   "win": 0.6915
+   "n": 312,
+   "diff": 0.0096,
+   "se": 0.0154,
+   "win": 0.6859
+  },
+  {
+   "label": "ヒードラン: ふうせん → たべのこし",
+   "kind": "item",
+   "key": "it:heatran:airballoon>leftovers",
+   "n": 312,
+   "diff": 0.0096,
+   "se": 0.0234,
+   "win": 0.6827
   },
   {
    "label": "ヒードラン: ステルスロック → ちょうはつ",
    "kind": "move",
    "key": "mv:heatran:stealthrock>taunt",
-   "n": 284,
-   "diff": 0.007,
-   "se": 0.007,
-   "win": 0.6972
+   "n": 310,
+   "diff": 0.0065,
+   "se": 0.0065,
+   "win": 0.6806
   },
   {
    "label": "ガブリアス: だいちのちから → りゅうのはどう",
    "kind": "move",
    "key": "mv:garchomp:earthpower>dragonpulse",
-   "n": 284,
-   "diff": 0.0035,
-   "se": 0.0137,
-   "win": 0.6937
+   "n": 310,
+   "diff": 0.0065,
+   "se": 0.0129,
+   "win": 0.6774
+  },
+  {
+   "label": "グソクムシャ: インファイト → アクアジェット",
+   "kind": "move",
+   "key": "mv:golisopod:closecombat>aquajet",
+   "n": 310,
+   "diff": 0.0032,
+   "se": 0.0191,
+   "win": 0.6742
+  },
+  {
+   "label": "アシレーヌ: アクアジェット → エナジーボール",
+   "kind": "move",
+   "key": "mv:primarina:aquajet>energyball",
+   "n": 312,
+   "diff": 0.0032,
+   "se": 0.0132,
+   "win": 0.6795
+  },
+  {
+   "label": "グソクムシャ: インファイト → きゅうけつ",
+   "kind": "move",
+   "key": "mv:golisopod:closecombat>leechlife",
+   "n": 312,
+   "diff": 0,
+   "se": 0.0198,
+   "win": 0.6763
   },
   {
    "label": "アシレーヌ: すばやさに振り切る(H32 B20 C14 → H20 C14 S32)",
    "kind": "ev",
    "key": "ev:primarina:spe",
-   "n": 284,
+   "n": 310,
    "diff": 0,
-   "se": 0.0229,
-   "win": 0.6901
+   "se": 0.0209,
+   "win": 0.671
   },
   {
    "label": "ヒードラン: ステルスロック → ふんえん",
    "kind": "move",
    "key": "mv:heatran:stealthrock>lavaplume",
-   "n": 284,
+   "n": 310,
    "diff": 0,
-   "se": 0.0086,
-   "win": 0.6901
-  },
-  {
-   "label": "ガブリアス: だいちのちから → みがわり",
-   "kind": "move",
-   "key": "mv:garchomp:earthpower>substitute",
-   "n": 282,
-   "diff": -0.0035,
-   "se": 0.0128,
-   "win": 0.6809
+   "se": 0.0079,
+   "win": 0.671
   },
   {
    "label": "ガブリアス: だいちのちから → だいもんじ",
    "kind": "move",
    "key": "mv:garchomp:earthpower>fireblast",
-   "n": 281,
-   "diff": -0.0036,
-   "se": 0.0155,
-   "win": 0.6833
+   "n": 312,
+   "diff": -0.0032,
+   "se": 0.014,
+   "win": 0.6699
   },
   {
-   "label": "グソクムシャ: インファイト → つるぎのまい",
+   "label": "ガブリアス: だいちのちから → みがわり",
    "kind": "move",
-   "key": "mv:golisopod:closecombat>swordsdance",
-   "n": 284,
-   "diff": -0.0106,
-   "se": 0.0209,
-   "win": 0.6796
-  },
-  {
-   "label": "アシレーヌ: アクアジェット → アンコール",
-   "kind": "move",
-   "key": "mv:primarina:aquajet>encore",
-   "n": 284,
-   "diff": -0.0141,
-   "se": 0.0111,
-   "win": 0.6761
-  },
-  {
-   "label": "アシレーヌ: アクアジェット → めいそう",
-   "kind": "move",
-   "key": "mv:primarina:aquajet>calmmind",
-   "n": 284,
-   "diff": -0.0141,
-   "se": 0.0111,
-   "win": 0.6761
-  },
-  {
-   "label": "アシレーヌ: とくこうに振り切る(H32 B20 C14 → H32 B2 C32)",
-   "kind": "ev",
-   "key": "ev:primarina:spa",
-   "n": 284,
-   "diff": -0.0158,
-   "se": 0.0206,
-   "win": 0.6743
-  },
-  {
-   "label": "アシレーヌ: とつげきチョッキ → オボンのみ",
-   "kind": "item",
-   "key": "it:primarina:assaultvest>sitrusberry",
-   "n": 282,
-   "diff": -0.0177,
-   "se": 0.0191,
-   "win": 0.6667
-  },
-  {
-   "label": "アシレーヌ: とつげきチョッキ → たべのこし",
-   "kind": "item",
-   "key": "it:primarina:assaultvest>leftovers",
-   "n": 282,
-   "diff": -0.0177,
-   "se": 0.0177,
-   "win": 0.6667
+   "key": "mv:garchomp:earthpower>substitute",
+   "n": 312,
+   "diff": -0.0032,
+   "se": 0.0116,
+   "win": 0.6731
   },
   {
    "label": "入れ替え: アシレーヌ → ヘイラッシャ(たべのこし・ウェーブタックル・のろい・ねむる・ゆきなだれ)",
    "kind": "swap",
    "key": "sw:primarina>dondozo",
-   "n": 280,
-   "diff": -0.0179,
-   "se": 0.0337,
-   "win": 0.6714
+   "n": 310,
+   "diff": -0.0065,
+   "se": 0.0323,
+   "win": 0.6645
   },
   {
-   "label": "ヒードラン: すばやさに振り切る(H31 C32 S3 → H2 C32 S32)",
+   "label": "グソクムシャ: インファイト → つるぎのまい",
+   "kind": "move",
+   "key": "mv:golisopod:closecombat>swordsdance",
+   "n": 312,
+   "diff": -0.0096,
+   "se": 0.0215,
+   "win": 0.6603
+  },
+  {
+   "label": "アシレーヌ: とくこうに振り切る(H32 B20 C14 → H32 B2 C32)",
    "kind": "ev",
-   "key": "ev:heatran:spe",
-   "n": 284,
-   "diff": -0.0317,
-   "se": 0.0219,
-   "win": 0.6585
+   "key": "ev:primarina:spa",
+   "n": 312,
+   "diff": -0.0112,
+   "se": 0.019,
+   "win": 0.6587
   },
   {
-   "label": "ヒードラン: すばやさ 100→108(ゴリランダーの107抜き。耐久から8)",
-   "kind": "ev",
-   "key": "spd:heatran:108",
-   "n": 282,
-   "diff": -0.0355,
-   "se": 0.0149,
-   "win": 0.6525
+   "label": "アシレーヌ: とつげきチョッキ → オボンのみ",
+   "kind": "item",
+   "key": "it:primarina:assaultvest>sitrusberry",
+   "n": 312,
+   "diff": -0.0128,
+   "se": 0.0176,
+   "win": 0.6603
   },
   {
-   "label": "選出: メガストーン持ちを2匹選ぶことも許す",
-   "kind": "rule",
-   "key": "rule:mega",
-   "n": 285,
-   "diff": -0.0386,
-   "se": 0.0181,
-   "win": 0.6386
+   "label": "アシレーヌ: とつげきチョッキ → たべのこし",
+   "kind": "item",
+   "key": "it:primarina:assaultvest>leftovers",
+   "n": 312,
+   "diff": -0.0128,
+   "se": 0.0164,
+   "win": 0.6635
+  },
+  {
+   "label": "アシレーヌ: アクアジェット → アンコール",
+   "kind": "move",
+   "key": "mv:primarina:aquajet>encore",
+   "n": 312,
+   "diff": -0.016,
+   "se": 0.0106,
+   "win": 0.6538
+  },
+  {
+   "label": "アシレーヌ: アクアジェット → めいそう",
+   "kind": "move",
+   "key": "mv:primarina:aquajet>calmmind",
+   "n": 310,
+   "diff": -0.0161,
+   "se": 0.0107,
+   "win": 0.6548
   },
   {
    "label": "入れ替え: アシレーヌ → カイリュー(じゃくてんほけん・じしん・しんそく・りゅうのまい・げきりん)",
    "kind": "swap",
    "key": "sw:primarina>dragonite",
-   "n": 284,
-   "diff": -0.0458,
-   "se": 0.0335,
-   "win": 0.6444
+   "n": 310,
+   "diff": -0.0258,
+   "se": 0.0332,
+   "win": 0.6452
+  },
+  {
+   "label": "ヒードラン: すばやさに振り切る(H31 C32 S3 → H2 C32 S32)",
+   "kind": "ev",
+   "key": "ev:heatran:spe",
+   "n": 310,
+   "diff": -0.029,
+   "se": 0.0206,
+   "win": 0.6452
+  },
+  {
+   "label": "選出: メガストーン持ちを2匹選ぶことも許す",
+   "kind": "rule",
+   "key": "rule:mega",
+   "n": 312,
+   "diff": -0.0353,
+   "se": 0.0172,
+   "win": 0.6378
   },
   {
    "label": "入れ替え: アシレーヌ → ミミッキュ(いのちのたま・じゃれつく・かげうち・つるぎのまい・シャドークロー)",
    "kind": "swap",
    "key": "sw:primarina>mimikyu",
-   "n": 282,
-   "diff": -0.0532,
-   "se": 0.037,
-   "win": 0.6312
+   "n": 310,
+   "diff": -0.0355,
+   "se": 0.0361,
+   "win": 0.6387
+  },
+  {
+   "label": "ヒードラン: すばやさ 100→108(ゴリランダーの107抜き。耐久から8)",
+   "kind": "ev",
+   "key": "spd:heatran:108",
+   "n": 309,
+   "diff": -0.0356,
+   "se": 0.014,
+   "win": 0.6375
   },
   {
    "label": "入れ替え: アシレーヌ → ラグラージ(オボンのみ・クイックターン・あくび・ステルスロック・じしん)",
    "kind": "swap",
    "key": "sw:primarina>swampert",
-   "n": 282,
-   "diff": -0.1135,
-   "se": 0.0338,
-   "win": 0.5745
+   "n": 310,
+   "diff": -0.1065,
+   "se": 0.0322,
+   "win": 0.5677
   }
  ],
  "stage2": [
@@ -2332,40 +2332,40 @@
    "label": "ラティオス: こだわりメガネ → こだわりスカーフ",
    "kind": "item",
    "key": "it:latios:choicespecs>choicescarf",
-   "n": 1295,
-   "diff": 0.034,
-   "se": 0.0127,
-   "win": 0.7236
-  },
-  {
-   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
-   "kind": "ev",
-   "key": "ev:golisopod:spe",
-   "n": 1304,
-   "diff": -0.0061,
-   "se": 0.0101,
-   "win": 0.684
+   "n": 1364,
+   "diff": 0.0337,
+   "se": 0.0124,
+   "win": 0.7243
   },
   {
    "label": "ラティオス: こだわりメガネ → ラティオスナイト",
    "kind": "item",
    "key": "it:latios:choicespecs>latiosite",
-   "n": 1294,
-   "diff": -0.0073,
-   "se": 0.0136,
-   "win": 0.682
+   "n": 1364,
+   "diff": -0.0114,
+   "se": 0.0133,
+   "win": 0.6807
+  },
+  {
+   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
+   "kind": "ev",
+   "key": "ev:golisopod:spe",
+   "n": 1364,
+   "diff": -0.0037,
+   "se": 0.0097,
+   "win": 0.6862
   },
   {
    "label": "ラティオス: マジカルフレイム → クイックターン",
    "kind": "move",
    "key": "mv:latios:mysticalfire>flipturn",
-   "n": 1308,
-   "diff": 0.0069,
-   "se": 0.0059,
-   "win": 0.6972
+   "n": 1367,
+   "diff": 0.0044,
+   "se": 0.0058,
+   "win": 0.695
   }
  ],
- "seconds": 2071,
+ "seconds": 2070,
  "teamText": "Golisopod (M) @ Golisopite\nAbility: Emergency Exit\nLevel: 50\nEVs: 31 HP / 32 Atk / 3 SpD\nAdamant Nature\n- First Impression\n- Sucker Punch\n- Close Combat\n- Iron Head\n\nPrimarina (M) @ Assault Vest\nAbility: Torrent\nLevel: 50\nEVs: 32 HP / 20 Def / 14 SpA\nModest Nature\n- Sparkling Aria\n- Moonblast\n- Aqua Jet\n- Flip Turn\n\nLatios (M) @ Choice Specs\nAbility: Levitate\nLevel: 50\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Draco Meteor\n- Luster Purge\n- Mystical Fire\n- Aura Sphere\n\nHeatran (F) @ Air Balloon\nAbility: Flash Fire\nLevel: 50\nEVs: 31 HP / 32 SpA / 3 Spe\nModest Nature\n- Flamethrower\n- Flash Cannon\n- Earth Power\n- Stealth Rock\n\nGarchomp (F) @ Garchompite Z\nAbility: Rough Skin\nLevel: 50\nEVs: 2 HP / 32 SpA / 32 Spe\nTimid Nature\n- Flamethrower\n- Earth Power\n- Draco Meteor\n- Power Gem\n\nMeowscarada (M) @ Choice Band\nAbility: Protean\nLevel: 50\nEVs: 2 HP / 32 Atk / 32 Spe\nAdamant Nature\n- Thunder Punch\n- Low Kick\n- Triple Axel\n- Foul Play\n",
  "history": [
   {
@@ -2463,16 +2463,16 @@
    "win": 0.6843,
    "games": 3000,
    "policyVersion": 6
+  },
+  {
+   "date": "2026-12-24 09:28",
+   "win": 0.6843,
+   "games": 3000,
+   "policyVersion": 6
   }
  ],
  "variantHistory": {
   "it:heatran:airballoon>leftovers": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0473,
-    "se": 0.011,
-    "n": 1470
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0207,
@@ -2526,6 +2526,12 @@
     "diff": 0.0177,
     "se": 0.0248,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0096,
+    "se": 0.0234,
+    "n": 312
    }
   ],
   "sw:latios>dragonite": [
@@ -2549,12 +2555,6 @@
    }
   ],
   "ev:golisopod:spe": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0197,
-    "se": 0.0094,
-    "n": 1471
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0134,
@@ -2608,15 +2608,15 @@
     "diff": -0.0061,
     "se": 0.0101,
     "n": 1304
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0037,
+    "se": 0.0097,
+    "n": 1364
    }
   ],
   "mv:latios:mysticalfire>thunderbolt": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.002,
-    "se": 0.0022,
-    "n": 1504
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0067,
@@ -2670,15 +2670,15 @@
     "diff": 0.023,
     "se": 0.0138,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0369,
+    "se": 0.0143,
+    "n": 312
    }
   ],
   "ev:primarina:spe": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0121,
-    "se": 0.0177,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0051,
@@ -2732,15 +2732,15 @@
     "diff": 0,
     "se": 0.0229,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0,
+    "se": 0.0209,
+    "n": 310
    }
   ],
   "mv:latios:mysticalfire>icebeam": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0091,
-    "se": 0.0052,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0101,
@@ -2794,15 +2794,15 @@
     "diff": 0.0106,
     "se": 0.0136,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0194,
+    "se": 0.0137,
+    "n": 310
    }
   ],
   "it:latios:choicespecs>choicescarf": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0091,
-    "se": 0.0068,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0068,
@@ -2856,6 +2856,12 @@
     "diff": 0.034,
     "se": 0.0127,
     "n": 1295
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0337,
+    "se": 0.0124,
+    "n": 1364
    }
   ],
   "mv:garchomp:earthpower>dragonpulse": [
@@ -2906,15 +2912,15 @@
     "diff": 0.0035,
     "se": 0.0137,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0065,
+    "se": 0.0129,
+    "n": 310
    }
   ],
   "it:latios:choicespecs>latiosite": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0077,
-    "se": 0.0096,
-    "n": 326
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0135,
@@ -2968,15 +2974,15 @@
     "diff": -0.0073,
     "se": 0.0136,
     "n": 1294
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0114,
+    "se": 0.0133,
+    "n": 1364
    }
   ],
   "mv:latios:mysticalfire>flipturn": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0061,
-    "se": 0.0075,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0101,
@@ -3030,15 +3036,15 @@
     "diff": 0.0069,
     "se": 0.0059,
     "n": 1308
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0044,
+    "se": 0.0058,
+    "n": 1367
    }
   ],
   "spd:golisopod:81": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0061,
-    "se": 0.0188,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0034,
@@ -3092,15 +3098,15 @@
     "diff": 0.0248,
     "se": 0.0191,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0258,
+    "se": 0.0182,
+    "n": 310
    }
   ],
   "mv:primarina:aquajet>energyball": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": 0.0045,
-    "se": 0.0122,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0169,
@@ -3154,6 +3160,12 @@
     "diff": 0.0106,
     "se": 0.0137,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0032,
+    "se": 0.0132,
+    "n": 312
    }
   ],
   "mv:meowscarada:foulplay>flowertrick": [
@@ -3185,12 +3197,6 @@
    }
   ],
   "mv:heatran:stealthrock>magmastorm": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0046,
-    "se": 0.007,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0068,
@@ -3244,15 +3250,15 @@
     "diff": 0.0071,
     "se": 0.0159,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0096,
+    "se": 0.0154,
+    "n": 312
    }
   ],
   "ev:primarina:spa": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0061,
-    "se": 0.0197,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0,
@@ -3306,6 +3312,12 @@
     "diff": -0.0158,
     "se": 0.0206,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0112,
+    "se": 0.019,
+    "n": 312
    }
   ],
   "mv:heatran:stealthrock>lavaplume": [
@@ -3356,6 +3368,12 @@
     "diff": 0,
     "se": 0.0086,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0,
+    "se": 0.0079,
+    "n": 310
    }
   ],
   "mv:meowscarada:foulplay>knockoff": [
@@ -3373,12 +3391,6 @@
    }
   ],
   "mv:primarina:aquajet>encore": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0091,
-    "se": 0.0068,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0134,
@@ -3432,15 +3444,15 @@
     "diff": -0.0141,
     "se": 0.0111,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.016,
+    "se": 0.0106,
+    "n": 312
    }
   ],
   "mv:primarina:aquajet>calmmind": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0091,
-    "se": 0.0068,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0135,
@@ -3494,6 +3506,12 @@
     "diff": -0.0141,
     "se": 0.0111,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0161,
+    "se": 0.0107,
+    "n": 310
    }
   ],
   "mv:garchomp:earthpower>substitute": [
@@ -3544,15 +3562,15 @@
     "diff": -0.0035,
     "se": 0.0128,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0032,
+    "se": 0.0116,
+    "n": 312
    }
   ],
   "rule:mega": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0107,
-    "se": 0.0154,
-    "n": 326
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0235,
@@ -3606,15 +3624,15 @@
     "diff": -0.0386,
     "se": 0.0181,
     "n": 285
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0353,
+    "se": 0.0172,
+    "n": 312
    }
   ],
   "spd:heatran:108": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0122,
-    "se": 0.0122,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0136,
@@ -3668,15 +3686,15 @@
     "diff": -0.0355,
     "se": 0.0149,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0356,
+    "se": 0.014,
+    "n": 309
    }
   ],
   "it:primarina:assaultvest>sitrusberry": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0184,
-    "se": 0.0122,
-    "n": 326
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0403,
@@ -3730,6 +3748,12 @@
     "diff": -0.0177,
     "se": 0.0191,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0128,
+    "se": 0.0176,
+    "n": 312
    }
   ],
   "sw:latios>cinderace": [
@@ -3800,6 +3824,12 @@
     "diff": -0.0036,
     "se": 0.0155,
     "n": 281
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0032,
+    "se": 0.014,
+    "n": 312
    }
   ],
   "sw:latios>gyarados": [
@@ -3847,12 +3877,6 @@
    }
   ],
   "it:primarina:assaultvest>leftovers": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0457,
-    "se": 0.0131,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0304,
@@ -3906,15 +3930,15 @@
     "diff": -0.0177,
     "se": 0.0177,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0128,
+    "se": 0.0164,
+    "n": 312
    }
   ],
   "it:heatran:airballoon>heatranite": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0457,
-    "se": 0.029,
-    "n": 328
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": 0.0203,
@@ -3968,6 +3992,12 @@
     "diff": 0.0195,
     "se": 0.0306,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0208,
+    "se": 0.0289,
+    "n": 312
    }
   ],
   "sw:latios>archaludon": [
@@ -4015,12 +4045,6 @@
    }
   ],
   "ev:heatran:spe": [
-   {
-    "date": "2026-12-14 12:30",
-    "diff": -0.0667,
-    "se": 0.0193,
-    "n": 330
-   },
    {
     "date": "2026-12-16 00:20",
     "diff": -0.0068,
@@ -4074,6 +4098,12 @@
     "diff": -0.0317,
     "se": 0.0219,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.029,
+    "se": 0.0206,
+    "n": 310
    }
   ],
   "sw:latios>dondozo": [
@@ -4170,6 +4200,12 @@
     "diff": 0.0176,
     "se": 0.0145,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0161,
+    "se": 0.0141,
+    "n": 310
    }
   ],
   "mv:meowscarada:tripleaxel>uturn": [
@@ -4220,6 +4256,12 @@
     "diff": 0.0106,
     "se": 0.0154,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0129,
+    "se": 0.0144,
+    "n": 310
    }
   ],
   "mv:meowscarada:tripleaxel>knockoff": [
@@ -4270,6 +4312,12 @@
     "diff": 0.0214,
     "se": 0.0159,
     "n": 280
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0194,
+    "se": 0.0151,
+    "n": 310
    }
   ],
   "sw:latios>goodra": [
@@ -4334,6 +4382,12 @@
     "diff": 0.0071,
     "se": 0.0195,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0,
+    "se": 0.0198,
+    "n": 312
    }
   ],
   "mv:golisopod:closecombat>swordsdance": [
@@ -4390,6 +4444,12 @@
     "diff": -0.0106,
     "se": 0.0209,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0096,
+    "se": 0.0215,
+    "n": 312
    }
   ],
   "mv:golisopod:closecombat>aquajet": [
@@ -4446,6 +4506,12 @@
     "diff": 0.0141,
     "se": 0.0186,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0032,
+    "se": 0.0191,
+    "n": 310
    }
   ],
   "sw:latios>latias": [
@@ -4554,6 +4620,12 @@
     "diff": 0.007,
     "se": 0.007,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": 0.0065,
+    "se": 0.0065,
+    "n": 310
    }
   ],
   "sw:heatran>mimikyu": [
@@ -4600,6 +4672,12 @@
     "diff": -0.0532,
     "se": 0.037,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0355,
+    "se": 0.0361,
+    "n": 310
    }
   ],
   "sw:primarina>archaludon": [
@@ -4632,6 +4710,12 @@
     "diff": -0.0179,
     "se": 0.0337,
     "n": 280
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0065,
+    "se": 0.0323,
+    "n": 310
    }
   ],
   "sw:primarina>dragonite": [
@@ -4640,6 +4724,12 @@
     "diff": -0.0458,
     "se": 0.0335,
     "n": 284
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.0258,
+    "se": 0.0332,
+    "n": 310
    }
   ],
   "sw:primarina>swampert": [
@@ -4648,299 +4738,332 @@
     "diff": -0.1135,
     "se": 0.0338,
     "n": 282
+   },
+   {
+    "date": "2026-12-24 09:28",
+    "diff": -0.1065,
+    "se": 0.0322,
+    "n": 310
    }
   ]
  },
  "zGood": 2.498,
  "pooled": [
   {
-   "key": "it:heatran:airballoon>leftovers",
-   "label": "ヒードラン: ふうせん → たべのこし",
-   "kind": "item",
-   "nights": 10,
-   "n": 4458,
-   "diff": 0.0194,
-   "se": 0.0061
-  },
-  {
    "key": "mv:latios:mysticalfire>thunderbolt",
    "label": "ラティオス: マジカルフレイム → 10まんボルト",
    "kind": "move",
    "nights": 10,
-   "n": 6505,
-   "diff": 0.0049,
-   "se": 0.0017
+   "n": 5313,
+   "diff": 0.0095,
+   "se": 0.0025
   },
   {
    "key": "mv:latios:mysticalfire>flipturn",
    "label": "ラティオス: マジカルフレイム → クイックターン",
    "kind": "move",
    "nights": 10,
-   "n": 4333,
-   "diff": 0.0063,
-   "se": 0.0024
-  },
-  {
-   "key": "mv:latios:mysticalfire>icebeam",
-   "label": "ラティオス: マジカルフレイム → れいとうビーム",
-   "kind": "move",
-   "nights": 10,
-   "n": 3941,
-   "diff": 0.0055,
-   "se": 0.0024
+   "n": 5372,
+   "diff": 0.006,
+   "se": 0.0023
   },
   {
    "key": "it:latios:choicespecs>choicescarf",
    "label": "ラティオス: こだわりメガネ → こだわりスカーフ",
    "kind": "item",
    "nights": 10,
-   "n": 4661,
-   "diff": 0.0069,
-   "se": 0.0039
+   "n": 5695,
+   "diff": 0.0095,
+   "se": 0.0045
+  },
+  {
+   "key": "mv:latios:mysticalfire>icebeam",
+   "label": "ラティオス: マジカルフレイム → れいとうビーム",
+   "kind": "move",
+   "nights": 10,
+   "n": 3921,
+   "diff": 0.0051,
+   "se": 0.0026
   },
   {
    "key": "mv:meowscarada:tripleaxel>knockoff",
    "label": "マスカーニャ: トリプルアクセル → はたきおとす",
    "kind": "move",
-   "nights": 8,
-   "n": 2553,
-   "diff": 0.0077,
-   "se": 0.0062
+   "nights": 9,
+   "n": 2863,
+   "diff": 0.0094,
+   "se": 0.0057
   },
   {
-   "key": "it:latios:choicespecs>latiosite",
-   "label": "ラティオス: こだわりメガネ → ラティオスナイト",
+   "key": "it:heatran:airballoon>leftovers",
+   "label": "ヒードラン: ふうせん → たべのこし",
    "kind": "item",
    "nights": 10,
-   "n": 4885,
-   "diff": 0.0024,
-   "se": 0.0039
+   "n": 3300,
+   "diff": 0.0071,
+   "se": 0.0071
   },
   {
    "key": "mv:meowscarada:tripleaxel>uturn",
    "label": "マスカーニャ: トリプルアクセル → とんぼがえり",
    "kind": "move",
-   "nights": 8,
-   "n": 3414,
-   "diff": 0.0022,
-   "se": 0.0048
+   "nights": 9,
+   "n": 3724,
+   "diff": 0.0033,
+   "se": 0.0046
   },
   {
    "key": "mv:golisopod:closecombat>leechlife",
    "label": "グソクムシャ: インファイト → きゅうけつ",
    "kind": "move",
-   "nights": 9,
-   "n": 2041,
-   "diff": 0.0027,
-   "se": 0.0068
+   "nights": 10,
+   "n": 2353,
+   "diff": 0.0024,
+   "se": 0.0065
   },
   {
    "key": "ev:primarina:spa",
    "label": "アシレーヌ: とくこうに振り切る(H32 B20 C14 → H32 B2 C32)",
    "kind": "ev",
    "nights": 10,
-   "n": 3525,
-   "diff": 0.0018,
-   "se": 0.0054
+   "n": 3507,
+   "diff": 0.0013,
+   "se": 0.0053
   },
   {
    "key": "mv:golisopod:closecombat>swordsdance",
    "label": "グソクムシャ: インファイト → つるぎのまい",
    "kind": "move",
-   "nights": 9,
-   "n": 3140,
-   "diff": 0.0009,
-   "se": 0.0055
+   "nights": 10,
+   "n": 3452,
+   "diff": 0.0003,
+   "se": 0.0053
   },
   {
-   "key": "ev:golisopod:spe",
-   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
-   "kind": "ev",
+   "key": "it:latios:choicespecs>latiosite",
+   "label": "ラティオス: こだわりメガネ → ラティオスナイト",
+   "kind": "item",
    "nights": 10,
-   "n": 4529,
-   "diff": -0.0002,
-   "se": 0.0051
+   "n": 5923,
+   "diff": 0.0002,
+   "se": 0.004
   },
   {
    "key": "mv:garchomp:earthpower>dragonpulse",
    "label": "ガブリアス: だいちのちから → りゅうのはどう",
    "kind": "move",
-   "nights": 8,
-   "n": 2848,
-   "diff": -0.0011,
-   "se": 0.0042
-  },
-  {
-   "key": "mv:golisopod:closecombat>aquajet",
-   "label": "グソクムシャ: インファイト → アクアジェット",
-   "kind": "move",
    "nights": 9,
-   "n": 3128,
-   "diff": -0.0021,
-   "se": 0.0058
+   "n": 3158,
+   "diff": -0.0004,
+   "se": 0.004
   },
   {
    "key": "spd:golisopod:81",
    "label": "グソクムシャ: すばやさ 60→81(アシレーヌ・ギルガルドの80抜き。耐久から21)",
    "kind": "ev",
    "nights": 10,
-   "n": 2358,
-   "diff": -0.003,
+   "n": 2340,
+   "diff": -0.001,
    "se": 0.0057
   },
   {
-   "key": "mv:garchomp:earthpower>substitute",
-   "label": "ガブリアス: だいちのちから → みがわり",
+   "key": "mv:golisopod:closecombat>aquajet",
+   "label": "グソクムシャ: インファイト → アクアジェット",
    "kind": "move",
-   "nights": 8,
-   "n": 1996,
-   "diff": -0.0032,
-   "se": 0.0036
+   "nights": 10,
+   "n": 3438,
+   "diff": -0.0016,
+   "se": 0.0055
   },
   {
    "key": "mv:meowscarada:tripleaxel>flowertrick",
    "label": "マスカーニャ: トリプルアクセル → トリックフラワー",
    "kind": "move",
-   "nights": 8,
-   "n": 3593,
-   "diff": -0.0042,
-   "se": 0.0047
+   "nights": 9,
+   "n": 3903,
+   "diff": -0.0022,
+   "se": 0.0044
   },
   {
-   "key": "ev:primarina:spe",
-   "label": "アシレーヌ: すばやさに振り切る(H32 B20 C14 → H20 C14 S32)",
-   "kind": "ev",
-   "nights": 10,
-   "n": 3904,
-   "diff": -0.0066,
-   "se": 0.0055
+   "key": "sw:primarina>dondozo",
+   "label": "入れ替え: アシレーヌ → ヘイラッシャ(たべのこし・ウェーブタックル・のろい・ねむる・ゆきなだれ)",
+   "kind": "swap",
+   "nights": 2,
+   "n": 590,
+   "diff": -0.012,
+   "se": 0.0233
   },
   {
    "key": "it:heatran:airballoon>heatranite",
    "label": "ヒードラン: ふうせん → ヒードランナイト",
    "kind": "item",
    "nights": 10,
-   "n": 2363,
-   "diff": -0.0166,
+   "n": 2347,
+   "diff": -0.0085,
    "se": 0.0102
+  },
+  {
+   "key": "mv:garchomp:earthpower>substitute",
+   "label": "ガブリアス: だいちのちから → みがわり",
+   "kind": "move",
+   "nights": 9,
+   "n": 2308,
+   "diff": -0.0032,
+   "se": 0.0034
   },
   {
    "key": "mv:heatran:stealthrock>taunt",
    "label": "ヒードラン: ステルスロック → ちょうはつ",
    "kind": "move",
-   "nights": 6,
-   "n": 1275,
-   "diff": -0.0055,
-   "se": 0.0032
+   "nights": 7,
+   "n": 1585,
+   "diff": -0.0031,
+   "se": 0.0029
   },
   {
-   "key": "mv:heatran:stealthrock>lavaplume",
-   "label": "ヒードラン: ステルスロック → ふんえん",
-   "kind": "move",
-   "nights": 8,
-   "n": 1902,
-   "diff": -0.0048,
-   "se": 0.0023
-  },
-  {
-   "key": "sw:primarina>mimikyu",
-   "label": "入れ替え: アシレーヌ → ミミッキュ(いのちのたま・じゃれつく・かげうち・つるぎのまい・シャドークロー)",
-   "kind": "swap",
-   "nights": 2,
-   "n": 472,
-   "diff": -0.0577,
-   "se": 0.0273
+   "key": "ev:golisopod:spe",
+   "label": "グソクムシャ: すばやさに振り切る(H31 A32 D3 → H2 A32 S32)",
+   "kind": "ev",
+   "nights": 10,
+   "n": 4422,
+   "diff": -0.0071,
+   "se": 0.0051
   },
   {
    "key": "ev:heatran:spe",
    "label": "ヒードラン: すばやさに振り切る(H31 C32 S3 → H2 C32 S32)",
    "kind": "ev",
    "nights": 10,
-   "n": 2356,
-   "diff": -0.0143,
-   "se": 0.0066
+   "n": 2336,
+   "diff": -0.0096,
+   "se": 0.0067
   },
   {
-   "key": "spd:heatran:108",
-   "label": "ヒードラン: すばやさ 100→108(ゴリランダーの107抜き。耐久から8)",
+   "key": "ev:primarina:spe",
+   "label": "アシレーヌ: すばやさに振り切る(H32 B20 C14 → H20 C14 S32)",
    "kind": "ev",
    "nights": 10,
-   "n": 2349,
-   "diff": -0.0097,
-   "se": 0.0044
+   "n": 3884,
+   "diff": -0.0079,
+   "se": 0.0055
+  },
+  {
+   "key": "sw:primarina>dragonite",
+   "label": "入れ替え: アシレーヌ → カイリュー(じゃくてんほけん・じしん・しんそく・りゅうのまい・げきりん)",
+   "kind": "swap",
+   "nights": 2,
+   "n": 594,
+   "diff": -0.0357,
+   "se": 0.0236
   },
   {
    "key": "mv:heatran:stealthrock>magmastorm",
    "label": "ヒードラン: ステルスロック → マグマストーム",
    "kind": "move",
    "nights": 10,
-   "n": 2364,
-   "diff": -0.0062,
-   "se": 0.0028
+   "n": 2348,
+   "diff": -0.0059,
+   "se": 0.003
+  },
+  {
+   "key": "mv:heatran:stealthrock>lavaplume",
+   "label": "ヒードラン: ステルスロック → ふんえん",
+   "kind": "move",
+   "nights": 9,
+   "n": 2212,
+   "diff": -0.0044,
+   "se": 0.0022
+  },
+  {
+   "key": "sw:primarina>mimikyu",
+   "label": "入れ替え: アシレーヌ → ミミッキュ(いのちのたま・じゃれつく・かげうち・つるぎのまい・シャドークロー)",
+   "kind": "swap",
+   "nights": 3,
+   "n": 782,
+   "diff": -0.0496,
+   "se": 0.0218
   },
   {
    "key": "mv:primarina:aquajet>energyball",
    "label": "アシレーヌ: アクアジェット → エナジーボール",
    "kind": "move",
    "nights": 10,
-   "n": 2372,
-   "diff": -0.0107,
-   "se": 0.0047
+   "n": 2354,
+   "diff": -0.0112,
+   "se": 0.0048
   },
   {
    "key": "it:primarina:assaultvest>sitrusberry",
    "label": "アシレーヌ: とつげきチョッキ → オボンのみ",
    "kind": "item",
    "nights": 10,
-   "n": 2360,
-   "diff": -0.0159,
-   "se": 0.0057
-  },
-  {
-   "key": "mv:garchomp:earthpower>fireblast",
-   "label": "ガブリアス: だいちのちから → だいもんじ",
-   "kind": "move",
-   "nights": 8,
-   "n": 1989,
-   "diff": -0.0122,
-   "se": 0.0042
-  },
-  {
-   "key": "mv:primarina:aquajet>encore",
-   "label": "アシレーヌ: アクアジェット → アンコール",
-   "kind": "move",
-   "nights": 10,
-   "n": 2370,
-   "diff": -0.0108,
-   "se": 0.0032
-  },
-  {
-   "key": "mv:primarina:aquajet>calmmind",
-   "label": "アシレーヌ: アクアジェット → めいそう",
-   "kind": "move",
-   "nights": 10,
-   "n": 2363,
-   "diff": -0.0109,
-   "se": 0.0032
+   "n": 2346,
+   "diff": -0.0148,
+   "se": 0.0061
   },
   {
    "key": "it:primarina:assaultvest>leftovers",
    "label": "アシレーヌ: とつげきチョッキ → たべのこし",
    "kind": "item",
    "nights": 10,
-   "n": 2366,
-   "diff": -0.0223,
-   "se": 0.0058
+   "n": 2350,
+   "diff": -0.0161,
+   "se": 0.006
+  },
+  {
+   "key": "spd:heatran:108",
+   "label": "ヒードラン: すばやさ 100→108(ゴリランダーの107抜き。耐久から8)",
+   "kind": "ev",
+   "nights": 10,
+   "n": 2330,
+   "diff": -0.012,
+   "se": 0.0044
+  },
+  {
+   "key": "mv:garchomp:earthpower>fireblast",
+   "label": "ガブリアス: だいちのちから → だいもんじ",
+   "kind": "move",
+   "nights": 9,
+   "n": 2301,
+   "diff": -0.0114,
+   "se": 0.004
+  },
+  {
+   "key": "mv:primarina:aquajet>encore",
+   "label": "アシレーヌ: アクアジェット → アンコール",
+   "kind": "move",
+   "nights": 10,
+   "n": 2354,
+   "diff": -0.0118,
+   "se": 0.0034
+  },
+  {
+   "key": "mv:primarina:aquajet>calmmind",
+   "label": "アシレーヌ: アクアジェット → めいそう",
+   "kind": "move",
+   "nights": 10,
+   "n": 2343,
+   "diff": -0.0118,
+   "se": 0.0034
+  },
+  {
+   "key": "sw:primarina>swampert",
+   "label": "入れ替え: アシレーヌ → ラグラージ(オボンのみ・クイックターン・あくび・ステルスロック・じしん)",
+   "kind": "swap",
+   "nights": 2,
+   "n": 592,
+   "diff": -0.1098,
+   "se": 0.0233
   },
   {
    "key": "rule:mega",
    "label": "選出: メガストーン持ちを2匹選ぶことも許す",
    "kind": "rule",
    "nights": 10,
-   "n": 2367,
-   "diff": -0.0247,
-   "se": 0.0055
+   "n": 2353,
+   "diff": -0.0276,
+   "se": 0.0056
   }
  ],
- "zPooled": 3.163
+ "zPooled": 3.189
 }
