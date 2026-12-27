@@ -1,6 +1,6 @@
 {
  "ok": true,
- "started": "2026-12-27T08:59:04.635699+09:00",
+ "started": "2026-12-27T09:30:03.233982+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
@@ -14,7 +14,7 @@
  "ingameStats": "ingame-Singles-20261226192808626.json",
  "reused": {
   "trainedAt": "2026-12-26T15:53:28.503196+00:00",
-  "ageHours": 8.1
+  "ageHours": 8.6
  },
  "retrained": false,
  "decisions": 309752,
@@ -37,5 +37,5 @@
  "bestIteration": 1437,
  "sampleTeamValid": true,
  "sampleTeamProblems": "",
- "finished": "2026-12-27T09:00:10.237675+09:00"
+ "finished": "2026-12-27T09:31:08.678636+09:00"
 }
