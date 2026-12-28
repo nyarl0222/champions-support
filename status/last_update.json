@@ -1,6 +1,6 @@
 {
- "ok": true,
- "started": "2026-12-28T09:56:18.163103+09:00",
+ "ok": false,
+ "started": "2026-12-29T07:56:21.333245+09:00",
  "format": "gen9championsbssregmd",
  "prevFormat": "gen9championsbssregmc",
  "formatName": "シングル Reg M-D",
@@ -10,32 +10,6 @@
   "gen9championsbssregmb": 1310,
   "gen9championsbssregma": 5000
  },
- "usageStats": "2026-11-gen9championsbssregmc-0.json",
- "ingameStats": "ingame-Singles-20261227230957872.json",
- "reused": {
-  "trainedAt": "2026-12-27T13:55:31.557865+00:00",
-  "ageHours": 11.0
- },
- "retrained": false,
- "decisions": 309803,
- "valTop1": 0.7504951032256314,
- "valMaxDmg": 0.5151786440953854,
- "valTop1Cur": 0.7554385161438059,
- "pvOverlap": 2.2602134707397865,
- "pvLead": 0.569377990430622,
- "params": {
-  "learning_rate": 0.02,
-  "num_leaves": 383,
-  "min_data_in_leaf": 150,
-  "feature_fraction": 0.5,
-  "bagging_fraction": 0.7,
-  "lambda_l2": 1.0,
-  "cat_smooth": 80,
-  "lambdarank_truncation_level": 1
- },
- "tried": 4,
- "bestIteration": 999,
- "sampleTeamValid": true,
- "sampleTeamProblems": "",
- "finished": "2026-12-28T09:58:19.571444+09:00"
+ "error": "HTTPError: HTTP Error 503: Backend.max_conn reached",
+ "finished": "2026-12-29T07:57:02.663454+09:00"
 }
