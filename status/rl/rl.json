@@ -1584,18 +1584,102 @@
    "error": null,
    "rows": 1519783,
    "games": 24729
+  },
+  {
+   "started": "2026-12-29T09:48:39+09:00",
+   "accepted": true,
+   "acceptedKind": "new",
+   "confirm": {
+    "kind": "new",
+    "w": 8.0,
+    "diff": 0.019,
+    "se": 0.0085,
+    "pairs": 500,
+    "changed": 322
+   },
+   "trials": [
+    {
+     "kind": "new",
+     "w": 8.0,
+     "diff": 0.0467,
+     "se": 0.0104,
+     "pairs": 300,
+     "changed": 199,
+     "winA": 0.5467
+    },
+    {
+     "kind": "new",
+     "w": 16.0,
+     "diff": 0.0229,
+     "se": 0.0116,
+     "pairs": 300,
+     "changed": 213,
+     "winA": 0.5229
+    },
+    {
+     "kind": "new",
+     "w": 32.0,
+     "diff": -0.0163,
+     "se": 0.0116,
+     "pairs": 300,
+     "changed": 233,
+     "winA": 0.4838
+    },
+    {
+     "kind": "reweight",
+     "w": 0.0,
+     "diff": -0.0358,
+     "se": 0.015,
+     "pairs": 300,
+     "changed": 367,
+     "winA": 0.4642
+    },
+    {
+     "kind": "reweight",
+     "w": 8.0,
+     "diff": 0.0042,
+     "se": 0.0097,
+     "pairs": 300,
+     "changed": 140,
+     "winA": 0.5042
+    },
+    {
+     "kind": "reweight",
+     "w": 32.0,
+     "diff": -0.0154,
+     "se": 0.0087,
+     "pairs": 300,
+     "changed": 104,
+     "winA": 0.4846
+    }
+   ],
+   "vsBase": {
+    "winA": 0.5575,
+    "se": 0.0091,
+    "games": 3000,
+    "user": 0.7182,
+    "time": "2026-12-29T11:26+09:00"
+   },
+   "demoted": null,
+   "imitation": {
+    "updated": "2026-12-29 01:33",
+    "valTop1": 0.752584031903638
+   },
+   "error": null,
+   "rows": 1744435,
+   "games": 27270
   }
  ],
- "w": 16.0,
- "version": 7,
- "updated": "2026-12-28T07:34+09:00",
- "valAuc": 0.8319069239601904,
+ "w": 8.0,
+ "version": 8,
+ "updated": "2026-12-29T11:21+09:00",
+ "valAuc": 0.8336064415958556,
  "vsBase": {
-  "winA": 0.557,
+  "winA": 0.5575,
   "se": 0.0091,
   "games": 3000,
-  "user": 0.7039,
-  "time": "2026-12-28T07:41+09:00"
+  "user": 0.7182,
+  "time": "2026-12-29T11:26+09:00"
  },
  "wPrev": 32.0
 }
