@@ -661,6 +661,29 @@
     "rows": 5638,
     "seconds": 2173
    }
+  },
+  {
+   "started": "2027-01-01T08:50:01+09:00",
+   "accepted": false,
+   "decisions": 19453,
+   "trials": null,
+   "confirm": null,
+   "error": null,
+   "train": {
+    "rows": 93360,
+    "decisions": 19453,
+    "valCorr": 0.15983900600931214,
+    "wBest": 0.0,
+    "gain": 0.0,
+    "chooseBest": 0.6066930890083313,
+    "choosePicked": 0.45056480169296265
+   },
+   "rollout": {
+    "games": 592,
+    "decisions": 1062,
+    "rows": 5031,
+    "seconds": 2200
+   }
   }
  ]
 }
