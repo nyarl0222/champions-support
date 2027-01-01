@@ -2,11 +2,11 @@
  "best": {
   "learning_rate": 0.02,
   "num_leaves": 383,
-  "min_data_in_leaf": 150,
+  "min_data_in_leaf": 70,
   "feature_fraction": 0.5,
   "bagging_fraction": 0.7,
   "lambda_l2": 1.0,
-  "cat_smooth": 80,
+  "cat_smooth": 20,
   "lambdarank_truncation_level": 1
  },
  "history": [
@@ -5564,7 +5564,78 @@
      }
     }
    ]
+  },
+  {
+   "time": "2026-12-31T11:04:08+00:00",
+   "n_decisions": 317447,
+   "tried": [
+    {
+     "acc": 0.75205,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 150,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 0.7,
+      "lambda_l2": 1.0,
+      "cat_smooth": 80,
+      "lambdarank_truncation_level": 1
+     }
+    },
+    {
+     "acc": 0.75231,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 150,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 0.7,
+      "lambda_l2": 1.0,
+      "cat_smooth": 80,
+      "lambdarank_truncation_level": 8
+     }
+    },
+    {
+     "acc": 0.75293,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 150,
+      "feature_fraction": 0.3,
+      "bagging_fraction": 0.7,
+      "lambda_l2": 1.0,
+      "cat_smooth": 80,
+      "lambdarank_truncation_level": 1
+     }
+    },
+    {
+     "acc": 0.74873,
+     "params": {
+      "learning_rate": 0.03,
+      "num_leaves": 383,
+      "min_data_in_leaf": 150,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 0.7,
+      "lambda_l2": 1.0,
+      "cat_smooth": 80,
+      "lambdarank_truncation_level": 1
+     }
+    },
+    {
+     "acc": 0.75442,
+     "params": {
+      "learning_rate": 0.02,
+      "num_leaves": 383,
+      "min_data_in_leaf": 70,
+      "feature_fraction": 0.5,
+      "bagging_fraction": 0.7,
+      "lambda_l2": 1.0,
+      "cat_smooth": 20,
+      "lambdarank_truncation_level": 1
+     }
+    }
+   ]
   }
  ],
- "best_acc": 0.7497971986371749
+ "best_acc": 0.7544216622319612
 }
